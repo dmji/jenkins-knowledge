@@ -61,5 +61,9 @@
         }
       }
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dmji/jenkins-knowledge.git"
   }
 }

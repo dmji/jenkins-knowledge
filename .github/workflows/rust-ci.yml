@@ -110,6 +110,15 @@ jobs:
           npm --prefix editors/vscode test
           xvfb-run -a npm --prefix editors/vscode run test:host
 
+      - name: Package and inspect platform-independent VSIX
+        working-directory: editors/vscode
+        run: |
+          mkdir -p ../../target
+          npx --yes @vscode/vsce@3.6.2 package --out ../../target/jenkins-knowledge-0.1.0.vsix
+          test -s ../../target/jenkins-knowledge-0.1.0.vsix
+          unzip -l ../../target/jenkins-knowledge-0.1.0.vsix | grep -q 'extension/out/extension.js'
+          unzip -l ../../target/jenkins-knowledge-0.1.0.vsix | grep -q 'extension/node_modules/vscode-languageclient/package.json'
+
   scanner-portability:
     name: Shared Library scanner portability (${{ matrix.os }})
     strategy:
