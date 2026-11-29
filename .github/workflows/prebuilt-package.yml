@@ -16,6 +16,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
+      - "editors/vscode/**"
   push:
     branches: [master]
     tags: ["v*"]
@@ -233,10 +234,34 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  build-vscode-extension:
+    name: Platform-independent VS Code extension
+    if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && startsWith(inputs.release_tag, 'v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+      - name: Build and package VS Code extension
+        working-directory: editors/vscode
+        run: |
+          npm ci
+          npm run compile
+          npx --yes @vscode/vsce@3.6.2 package --out ../../target/jenkins-knowledge-0.1.0.vsix
+          test -s ../../target/jenkins-knowledge-0.1.0.vsix
+      - name: Upload platform-independent VSIX
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vscode-extension
+          path: target/jenkins-knowledge-0.1.0.vsix
+          if-no-files-found: error
+          retention-days: 30
+
   publish-github-release:
     name: Publish versioned GitHub Release assets
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && startsWith(inputs.release_tag, 'v'))
-    needs: [build-prebuilt-package, build-runtime-binaries]
+    needs: [build-prebuilt-package, build-runtime-binaries, build-vscode-extension]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -264,6 +289,11 @@ jobs:
           pattern: tools-*
           path: target/runtime-assets
           merge-multiple: true
+      - name: Download platform-independent VS Code extension
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: vscode-extension
+          path: target/vscode-extension
       - name: Require the selected version tag to point to master
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
@@ -277,6 +307,8 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: bash tests/jenkins-2.356/package-prebuilt-release.sh "$RELEASE_TAG" target/prebuilt-package target/release "$(git rev-parse HEAD)"
+      - name: Verify VS Code extension asset
+        run: test -s target/vscode-extension/jenkins-knowledge-0.1.0.vsix
       - name: Verify complete platform tool bundle matrix
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
@@ -315,6 +347,21 @@ jobs:
           package metadata, and declared SHA-256 checksums when opening a package.
           This is a format/schema compatibility check, not a guarantee that a
           reference package describes a different Jenkins installation.
+
+          ## VS Code extension
+
+          Download `jenkins-knowledge-0.1.0.vsix` from this release. In VS Code,
+          open the Extensions view, select the `...` menu, choose
+          **Extensions: Install from VSIX...**, and select the downloaded file.
+          The VSIX is platform-independent and is published once for all supported
+          operating systems; it does not include platform binaries or a Knowledge
+          Package. Install the matching platform tool bundle and configure
+          `jenkinsKnowledge.serverPath` to its `jenkins-lsp` executable and
+          `jenkinsKnowledge.packagePath` to a Knowledge Package directory.
+          The package may be the reference package from this release or one built
+          from your own Jenkins instance. The extension requires both the
+          `jenkins-lsp` executable and a valid Knowledge Package to provide
+          Jenkins catalog features.
           EOF
       - name: Publish or append verified assets without losing existing assets
         env:
@@ -330,7 +377,20 @@ jobs:
               sed -n '/^## Platform tool bundles$/,$p' target/release/RELEASE-NOTES.md >> target/release/EXISTING-RELEASE-NOTES.md
               gh release edit "$RELEASE_TAG" --notes-file target/release/EXISTING-RELEASE-NOTES.md
             fi
-            gh release upload "$RELEASE_TAG" "$PACKAGE" "$CHECKSUM" target/runtime-assets/*.tar.gz target/runtime-assets/*.tar.gz.sha256 --clobber
+            if ! grep -q '^## VS Code extension          else
+            gh release create "$RELEASE_TAG" \
+              "$PACKAGE" "$CHECKSUM" \
+              target/runtime-assets/*.tar.gz target/runtime-assets/*.tar.gz.sha256 \
+              target/vscode-extension/jenkins-knowledge-0.1.0.vsix \
+              --verify-tag \
+              --title "Jenkins Knowledge $RELEASE_TAG — Jenkins 2.356 / Java 17" \
+              --notes-file target/release/RELEASE-NOTES.md
+          fi
+ target/release/EXISTING-RELEASE-NOTES.md; then
+              sed -n '/^## VS Code extension$/,$p' target/release/RELEASE-NOTES.md >> target/release/EXISTING-RELEASE-NOTES.md
+              gh release edit "$RELEASE_TAG" --notes-file target/release/EXISTING-RELEASE-NOTES.md
+            fi
+            gh release upload "$RELEASE_TAG" "$PACKAGE" "$CHECKSUM" target/runtime-assets/*.tar.gz target/runtime-assets/*.tar.gz.sha256 target/vscode-extension/jenkins-knowledge-0.1.0.vsix --clobber
           else
             gh release create "$RELEASE_TAG" \
               "$PACKAGE" "$CHECKSUM" \
