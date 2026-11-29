@@ -246,6 +246,7 @@ jobs:
       - name: Build and package VS Code extension
         working-directory: editors/vscode
         run: |
+          mkdir -p ../../target
           npm ci
           npm run compile
           npx --yes @vscode/vsce@3.6.2 package --out ../../target/jenkins-knowledge-0.1.0.vsix
