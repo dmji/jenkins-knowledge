@@ -1,5 +1,16 @@
 # Jenkins Knowledge for VS Code
 
+## Install a release VSIX
+
+Download `jenkins-knowledge-0.1.0.vsix` from the [GitHub Releases](https://github.com/dmji/jenkins-knowledge/releases) page. In VS Code, open the Extensions view, select the `...` menu, choose **Extensions: Install from VSIX...**, and select the downloaded file. The VSIX is platform-independent.
+
+The extension requires two separate runtime inputs:
+
+- The `jenkins-lsp` executable from the platform-specific tool bundle matching your operating system and CPU architecture.
+- A valid Knowledge Package directory, either the published reference package or one built from your own Jenkins instance.
+
+Configure `jenkinsKnowledge.serverPath` and `jenkinsKnowledge.packagePath` as described below. The VSIX does not bundle either dependency.
+
 This is a thin VS Code client for the Rust language server in `crates/jenkins-lsp`. It coexists with installed Groovy tooling; ordinary Groovy parsing and language features remain the responsibility of that tooling. Jenkins catalog completions, hover, navigation, and diagnostics are restricted to Jenkinsfile documents.
 
 ## Build
