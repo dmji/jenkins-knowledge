@@ -251,6 +251,8 @@ jobs:
           npm run compile
           npx --yes @vscode/vsce@3.6.2 package --out ../../target/jenkins-knowledge-0.1.0.vsix
           test -s ../../target/jenkins-knowledge-0.1.0.vsix
+          unzip -l ../../target/jenkins-knowledge-0.1.0.vsix | grep -q 'extension/out/extension.js'
+          unzip -l ../../target/jenkins-knowledge-0.1.0.vsix | grep -q 'extension/node_modules/vscode-languageclient/package.json'
       - name: Upload platform-independent VSIX
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
