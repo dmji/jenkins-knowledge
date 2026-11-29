@@ -2,7 +2,9 @@
 
 The repository's VS Code extension is a thin client for the Rust **jenkins-lsp** executable. It uses the Language Server Protocol over stdio and reads a selected local Knowledge Package through Runtime. It does not start Builder or connect to Jenkins/Git.
 
-Use jenkins-lsp from the extracted platform tool bundle and build the VS Code extension from the repository root:
+Install the platform-independent VS Code extension from a GitHub Release using **Extensions: Install from VSIX...**. The VSIX is shared by all supported platforms and does not include `jenkins-lsp` or a Knowledge Package. Download the matching platform tool bundle and select a valid Knowledge Package (either the reference package or one collected from your own Jenkins). Configure `jenkinsKnowledge.serverPath` to the extracted `jenkins-lsp` executable and `jenkinsKnowledge.packagePath` to the package directory.
+
+To build the extension from source instead, use the following commands:
 
 ~~~sh
 cd editors/vscode
