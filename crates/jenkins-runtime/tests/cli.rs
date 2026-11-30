@@ -193,25 +193,53 @@ fn cli_resolves_symbols_and_reads_complete_or_bounded_source() {
     let expected = "def call(Map config) {\n    println config\n}\n";
 
     let files = run(&package, &["source-files", "--source", "platform-lib"]);
-    assert!(files.status.success(), "{}", String::from_utf8_lossy(&files.stderr));
+    assert!(
+        files.status.success(),
+        "{}",
+        String::from_utf8_lossy(&files.stderr)
+    );
     let files: Value = serde_json::from_slice(&files.stdout).unwrap();
     assert_eq!(files["profile"], "fixture-profile");
     assert_eq!(files["total"], 2);
     assert_eq!(files["files"][0]["relativePath"], "resources/config.bin");
     assert_eq!(files["hasMore"], false);
-    let source_page = run(&package, &["source-files", "--source", "platform-lib", "--limit", "1"]);
+    let source_page = run(
+        &package,
+        &["source-files", "--source", "platform-lib", "--limit", "1"],
+    );
     let source_page: Value = serde_json::from_slice(&source_page.stdout).unwrap();
     assert_eq!(source_page["hasMore"], true);
     assert_eq!(source_page["nextOffset"], 1);
-    let next_page = run(&package, &["source-files", "--source", "platform-lib", "--limit", "1", "--offset", "1"]);
+    let next_page = run(
+        &package,
+        &[
+            "source-files",
+            "--source",
+            "platform-lib",
+            "--limit",
+            "1",
+            "--offset",
+            "1",
+        ],
+    );
     let next_page: Value = serde_json::from_slice(&next_page.stdout).unwrap();
-    assert_eq!(next_page["files"][0]["relativePath"], "vars/deployApp.groovy");
+    assert_eq!(
+        next_page["files"][0]["relativePath"],
+        "vars/deployApp.groovy"
+    );
 
     let mapping = run(&package, &["symbol-source", "platform-lib:deployApp"]);
-    assert!(mapping.status.success(), "{}", String::from_utf8_lossy(&mapping.stderr));
+    assert!(
+        mapping.status.success(),
+        "{}",
+        String::from_utf8_lossy(&mapping.stderr)
+    );
     let mapping: Value = serde_json::from_slice(&mapping.stdout).unwrap();
     assert_eq!(mapping["sourcePayloadAvailable"], true);
-    assert_eq!(mapping["files"][0]["revision"], "0123456789abcdef0123456789abcdef01234567");
+    assert_eq!(
+        mapping["files"][0]["revision"],
+        "0123456789abcdef0123456789abcdef01234567"
+    );
 
     let full = run(&package, &["source", package_path]);
     assert!(full.status.success(), "{}", String::from_utf8_lossy(&full.stderr));
@@ -220,28 +248,67 @@ fn cli_resolves_symbols_and_reads_complete_or_bounded_source() {
     assert_eq!(full["complete"], true);
     assert_eq!(full["truncated"], false);
 
-    let binary = run(&package, &["source", "sources/0123456789abcdef/resources/config.bin"]);
-    assert!(binary.status.success(), "{}", String::from_utf8_lossy(&binary.stderr));
+    let binary = run(
+        &package,
+        &["source", "sources/0123456789abcdef/resources/config.bin"],
+    );
+    assert!(
+        binary.status.success(),
+        "{}",
+        String::from_utf8_lossy(&binary.stderr)
+    );
     let binary: Value = serde_json::from_slice(&binary.stdout).unwrap();
     assert_eq!(binary["encoding"], "hex");
     assert_eq!(binary["contentHex"], "00ff01");
 
-    let range = run(&package, &["source", package_path, "--start-line", "2", "--end-line", "2"]);
-    assert!(range.status.success(), "{}", String::from_utf8_lossy(&range.stderr));
+    let range = run(
+        &package,
+        &[
+            "source",
+            package_path,
+            "--start-line",
+            "2",
+            "--end-line",
+            "2",
+        ],
+    );
+    assert!(
+        range.status.success(),
+        "{}",
+        String::from_utf8_lossy(&range.stderr)
+    );
     let range: Value = serde_json::from_slice(&range.stdout).unwrap();
     assert_eq!(range["content"], "    println config\n");
     assert_eq!(range["complete"], false);
     assert_eq!(range["range"]["startLine"], 2);
 
     let partial = run(&package, &["source", package_path, "--max-bytes", "8"]);
-    assert!(partial.status.success(), "{}", String::from_utf8_lossy(&partial.stderr));
+    assert!(
+        partial.status.success(),
+        "{}",
+        String::from_utf8_lossy(&partial.stderr)
+    );
     let partial: Value = serde_json::from_slice(&partial.stdout).unwrap();
     assert_eq!(partial["truncated"], true);
     assert_eq!(partial["complete"], false);
     assert_eq!(partial["nextByteOffset"], 8);
 
-    let continued = run(&package, &["source", package_path, "--max-bytes", "8", "--byte-offset", "8"]);
-    assert!(continued.status.success(), "{}", String::from_utf8_lossy(&continued.stderr));
+    let continued = run(
+        &package,
+        &[
+            "source",
+            package_path,
+            "--max-bytes",
+            "8",
+            "--byte-offset",
+            "8",
+        ],
+    );
+    assert!(
+        continued.status.success(),
+        "{}",
+        String::from_utf8_lossy(&continued.stderr)
+    );
     let continued: Value = serde_json::from_slice(&continued.stdout).unwrap();
     assert_eq!(continued["startByteOffset"], 8);
     assert_eq!(continued["content"], "(Map con");
@@ -257,7 +324,11 @@ fn cli_resolves_symbols_and_reads_complete_or_bounded_source() {
     assert_eq!(second_page["returned"], 1);
 
     let human = run(&package, &["--format", "text", "source", package_path]);
-    assert!(human.status.success(), "{}", String::from_utf8_lossy(&human.stderr));
+    assert!(
+        human.status.success(),
+        "{}",
+        String::from_utf8_lossy(&human.stderr)
+    );
     assert!(String::from_utf8_lossy(&human.stdout).contains("def call(Map config)"));
 }
 
