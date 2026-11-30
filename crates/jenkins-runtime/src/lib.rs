@@ -1970,4 +1970,50 @@ mod tests {
         assert_eq!(page.results[0]["name"], "deployApp");
     }
 
+
+    #[test]
+    fn validates_shared_library_source_manifest_and_payload() {
+        let directory = tempfile::tempdir().unwrap();
+        write_package(directory.path());
+        let path = "sources/0123456789abcdef/vars/deployApp.groovy";
+        let payload = b"def call() { return 'ok' }\\n";
+        let source_path = directory.path().join(path);
+        fs::create_dir_all(source_path.parent().unwrap()).unwrap();
+        fs::write(&source_path, payload).unwrap();
+        let manifest_path = directory.path().join("manifest.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        let digest = hex(&Sha256::digest(payload));
+        manifest["checksums"][path] = Value::String(digest.clone());
+        manifest["sourceFiles"] = serde_json::json!([{
+            "path": path,
+            "sourceId": "platform-lib",
+            "repository": "https://example.invalid/platform-lib",
+            "revision": "0123456789abcdef0123456789abcdef01234567",
+            "relativePath": "vars/deployApp.groovy",
+            "size": payload.len(),
+            "sha256": digest
+        }]);
+        fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+        assert!(Runtime::open(directory.path()).is_ok());
+    }
+
+    #[test]
+    fn rejects_unsafe_shared_library_source_paths() {
+        let directory = tempfile::tempdir().unwrap();
+        write_package(directory.path());
+        let manifest_path = directory.path().join("manifest.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        manifest["sourceFiles"] = serde_json::json!([{
+            "path": "sources/../outside.groovy",
+            "sourceId": "platform-lib",
+            "repository": "https://example.invalid/platform-lib",
+            "revision": "0123456789abcdef0123456789abcdef01234567",
+            "relativePath": "vars/deployApp.groovy",
+            "size": 1,
+            "sha256": "0".repeat(64)
+        }]);
+        fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+        let error = Runtime::open(directory.path()).unwrap_err().to_string();
+        assert!(error.contains("unsafe Shared Library source path"));
+    }
 }
