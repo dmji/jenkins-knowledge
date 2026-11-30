@@ -7,9 +7,9 @@ Build and distribute verified Jenkins Pipeline API knowledge for IDEs and AI age
 The application has two deliberately separate stages:
 
 1. **Administrative collection (Builder):** an administrator maintains the controller and Shared Library profile and explicitly runs collection. Builder uses the configured Jenkins/Git credentials, gathers and validates source snapshots, and publishes a versioned Knowledge Package. Refresh is always an explicit administrative action.
-2. **User queries (Runtime, LSP, MCP):** users query a selected, already-built Knowledge Package. This stage is offline and read-only: it does not contact Jenkins or Git, access collection credentials, invoke Builder, refresh data, or mutate the package.
+2. **User queries (Runtime CLI/Skill, LSP, optional MCP):** users query a selected, already-built Knowledge Package. This stage is offline and read-only: it does not contact Jenkins or Git, access collection credentials, invoke Builder, refresh data, or mutate the package.
 
-The **Catalog** is the canonical, versioned contract between these stages. Profiles select the exact controller snapshot and library revisions included in a package. Generated Groovy stubs, MCP resources, and documentation are derived from the catalog; they are not the source of truth.
+The **Catalog** is the canonical, versioned contract between these stages. Profiles select the exact controller snapshot and library revisions included in a package. Generated Groovy stubs, Runtime CLI results, MCP resources, and documentation are derived from the catalog; they are not the source of truth.
 
 See [the architecture and trust-boundary document](docs/architecture.md).
 
@@ -37,7 +37,7 @@ editors/vscode/ Thin VS Code extension host
 
 ## Implementation language and toolchain
 
-Rust is the primary implementation language. Builder, Runtime, MCP server, CLI, catalog validation, scanners, and package tooling are implemented in Rust. Groovy is limited to Jenkins/Groovy compatibility, generated stubs, and fixtures. The VS Code extension host is a thin TypeScript layer required by the VS Code API.
+Rust is the primary implementation language. Builder, Runtime, optional MCP server, CLI, catalog validation, scanners, and package tooling are implemented in Rust. Groovy is limited to Jenkins/Groovy compatibility, generated stubs, and fixtures. The VS Code extension host is a thin TypeScript layer required by the VS Code API.
 
 The root Cargo workspace includes all eight Rust crates. The pinned stable toolchain installs `rustfmt` and `clippy`. No Gradle/JVM build system is used.
 

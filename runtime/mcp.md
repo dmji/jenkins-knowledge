@@ -1,4 +1,6 @@
-# Read-only MCP server
+# Optional read-only MCP server
+
+For OpenCode, the recommended default is the portable Skill plus Runtime CLI in [docs/reference-deployment/integration/opencode-skill.md](../docs/reference-deployment/integration/opencode-skill.md); MCP is not required for that workflow. Keep this server for clients that need native MCP tools/resources.
 
 The jenkins-mcp binary exposes one validated Knowledge Package over the Model Context Protocol (MCP) stdio transport. It belongs to the user-query stage and reads the selected package only: it never connects to Jenkins or Git, starts collection, invokes Builder, accesses collection credentials, refreshes knowledge, executes Pipeline steps, or modifies package files.
 
@@ -14,6 +16,8 @@ cargo run --manifest-path crates/jenkins-runtime/Cargo.toml --bin jenkins-mcp --
 A package is mandatory. JENKINS_KNOWLEDGE_PACKAGE may be used instead. One server process serves exactly one package/profile. To switch profiles, launch another process with that profile's package; results never mix library versions.
 
 ## MCP client configuration
+
+For the current OpenCode configuration shape, see [the optional OpenCode MCP guide](../docs/reference-deployment/integration/mcp.md). The generic `mcpServers` example below is for clients that use that configuration convention, not OpenCode.
 
 ```json
 {
@@ -60,3 +64,5 @@ Valid confidence values are `verified`, `inferred`, and `unknown`. The default r
 - jenkins://catalog/profiles/{profile} — selected profile metadata; only the loaded profile is served.
 
 The server implements initialize, ping, tools/list, tools/call, resources/list, and resources/read over newline-delimited JSON-RPC stdio. It exposes no mutation tools or resource subscriptions.
+
+The current MCP tool set exposes catalog details and source provenance, not full Shared Library source content. Use the Runtime CLI's `symbol-source` and `source` commands for pinned implementation reads. MCP remains a thin adapter over Runtime query methods; it does not duplicate catalog or source-resolution logic.

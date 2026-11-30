@@ -2,7 +2,7 @@
 
 **Build or consume a versioned Jenkins Knowledge Package — with or without administering Jenkins.**
 
-Jenkins Knowledge separates administrator-controlled collection from developer queries. Builder reads the configured Jenkins controller and optional Shared Libraries, then produces an immutable Knowledge Package. Runtime, MCP, and LSP-compatible editors use that package locally — without Jenkins credentials, Git access, or background collection.
+Jenkins Knowledge separates administrator-controlled collection from developer queries. Builder reads the configured Jenkins controller and optional Shared Libraries, then produces an immutable Knowledge Package. Runtime CLI/Skill, LSP-compatible editors, and optional MCP clients use that package locally — without Jenkins credentials, Git access, or background collection.
 
 <div class="guide-summary">
   <div><strong>For administrators</strong><span>Collect and publish an evidence-backed package from an existing controller</span></div>
@@ -19,7 +19,9 @@ Both paths produce the same package contract and use the same offline Runtime. T
 
 ## Reference material
 
-- [LSP and MCP interfaces]({{ '/interfaces.html' | relative_url }}) — editor assistance, MCP tools/resources, and a complete OpenCode setup.
+- [Editor and agent interfaces]({{ '/interfaces.html' | relative_url }}) — LSP, the recommended OpenCode Skill-first CLI workflow, and optional MCP tools/resources.
+- [OpenCode Skill-first setup]({{ '/reference-deployment/integration/opencode-skill.html' | relative_url }}) — install the portable Skill and select a local Knowledge Package.
+- [Skill-first vs MCP evaluation]({{ '/skill-first-evaluation.html' | relative_url }}) — realistic task coverage, call counts, context footprint, and operational trade-offs.
 - [Architecture and trust boundaries]({{ '/architecture.html' | relative_url }}) — why collection and consumption are separate.
 - [Catalog contract]({{ '/catalog-contract.html' | relative_url }}) — package schema, evidence, coverage, and completeness semantics.
 - [Prebuilt package releases]({{ '/prebuilt-packages.html' | relative_url }}) — download, verify, extract, and use the versioned Jenkins 2.356 reference package.
