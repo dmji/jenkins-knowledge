@@ -43,7 +43,7 @@ See [MCP server documentation](mcp.md) for tool and resource schemas. MCP `searc
 
 ## Shared Library source retrieval
 
-The Runtime exposes the same bounded source index and file reader to CLI, MCP, and LSP consumers. Use the symbol ID to resolve exact file provenance, then read the package-relative payload path:
+The Runtime exposes a bounded source index and file reader through the CLI; the public Runtime methods can also be reused by future MCP/LSP adapters. Use the symbol ID to resolve exact file provenance, then read the package-relative payload path:
 
 ```sh
 jenkins-runtime --package ./package search deployApp --source-kind shared-library
