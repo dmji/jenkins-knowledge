@@ -1440,6 +1440,9 @@ pub fn build_package_with_options(profile_path: &Path, output: &Path, refresh: b
     let mut source_package_paths = HashSet::new();
     for (source_id, repository, revision, files) in shared_library_snapshots {
         let source_key = hex(&Sha256::digest(source_id.as_bytes()));
+        if !catalog["sources"].as_array().into_iter().flatten().any(|source| source["id"].as_str() == Some(source_id.as_str())) {
+            continue;
+        }
         for file in files {
             let relative = Path::new(&file.path);
             if relative.is_absolute() || relative.components().any(|part| !matches!(part, std::path::Component::Normal(_)))

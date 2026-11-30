@@ -1520,4 +1520,28 @@ class Service<T> extends BaseService implements Runnable, Closeable {
         assert_ne!(first.catalog["snapshotId"], second.catalog["snapshotId"]);
     }
 
+
+    #[test]
+    fn preserves_tracked_source_files_from_vars_src_and_resources() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join("vars")).unwrap();
+        fs::create_dir_all(temp.path().join("src/example")).unwrap();
+        fs::create_dir_all(temp.path().join("resources/config")).unwrap();
+        fs::write(temp.path().join("vars/deploy.groovy"), "def call() { return 'ok' }\\n").unwrap();
+        fs::write(temp.path().join("src/example/Deploy.groovy"), "package example\\nclass Deploy {}\\n").unwrap();
+        fs::write(temp.path().join("resources/config/default.yml"), "timeout: 30\\n").unwrap();
+
+        let result = scan_checkout(
+            &config("main"),
+            temp.path(),
+            "0123456789abcdef0123456789abcdef01234567",
+        ).unwrap();
+        let paths: Vec<_> = result.source_files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, vec![
+            "resources/config/default.yml",
+            "src/example/Deploy.groovy",
+            "vars/deploy.groovy",
+        ]);
+        assert_eq!(result.source_files[0].content, b"timeout: 30\\n");
+    }
 }
