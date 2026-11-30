@@ -367,12 +367,11 @@ fn cli_supports_realistic_plugin_pipeline_and_missing_evidence_workflows() {
     let controller = run_dir(&package, &["controller"]);
     assert!(controller.status.success());
     let controller: Value = serde_json::from_slice(&controller.stdout).unwrap();
-    assert_eq!(controller["profile"], "deep");
-    assert!(!controller["controller"].is_null());
+    assert_eq!(controller["controller"]["identity"]["id"], "controller-fixture");
     let plugins = run_dir(&package, &["plugins"]);
     assert!(plugins.status.success());
     let plugins: Value = serde_json::from_slice(&plugins.stdout).unwrap();
-    assert!(!plugins["plugins"]["items"].as_array().unwrap().is_empty());
+    assert!(!plugins["plugins"].as_array().unwrap().is_empty());
     let step = run_dir(&package, &["step", "sh"]);
     assert!(step.status.success());
     let step: Value = serde_json::from_slice(&step.stdout).unwrap();
