@@ -92,11 +92,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         limit,
     };
     let output = match command.as_str() {
-        "search" | "list" => json!({
-            "profile": runtime.profile(),
-            "limit": search_options.limit,
-            "results": runtime.search_with_options(&search_options)
-        }),
+        "search" | "list" => {
+            let page = runtime.search_page(&search_options, offset)?;
+            json!({
+                "profile": runtime.profile(),
+                "offset": page.offset,
+                "limit": page.limit,
+                "total": page.total,
+                "returned": page.results.len(),
+                "hasMore": page.has_more,
+                "nextOffset": if page.has_more { Some(page.offset + page.results.len()) } else { None },
+                "results": page.results
+            })
+        },
         "coverage" => json!({"profile": runtime.profile(), "coverage": runtime.coverage()}),
         "compatibility" => runtime.compatibility_report(None),
         "controller" => json!({"profile": runtime.profile(), "controller": runtime.controller_details()}),
@@ -115,13 +123,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "library-symbols" => { options.source_kind = Some("shared-library".into()); "symbols" }
                 _ => { options.source_kind = Some("plugin".into()); "symbols" }
             };
-            let page = runtime.search_page(&options, 0)?;
+            let page = runtime.search_page(&options, offset)?;
             let results = if matches!(command.as_str(), "steps" | "types") {
                 page.results.iter().filter_map(|symbol| symbol["id"].as_str().and_then(|id| {
                     if command == "steps" { runtime.pipeline_step(id).ok() } else { runtime.get(id).ok() }
                 })).collect::<Vec<_>>()
             } else { page.results };
-            let mut response = json!({"profile": runtime.profile(), "total": page.total, "limit": page.limit, "hasMore": page.has_more});
+            let mut response = json!({"profile": runtime.profile(), "offset": page.offset, "total": page.total, "returned": page.results.len(), "limit": page.limit, "hasMore": page.has_more, "nextOffset": if page.has_more { Some(page.offset + page.results.len()) } else { None }});
             response[result_key] = json!(results);
             response
         },
