@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{fs, process::Command};
+use std::{fs, path::Path, process::Command};
 
 fn package() -> tempfile::TempDir {
     let directory = tempfile::tempdir().unwrap();
@@ -87,13 +87,17 @@ fn package() -> tempfile::TempDir {
     directory
 }
 
-fn run(package: &tempfile::TempDir, args: &[&str]) -> std::process::Output {
+fn run_dir(package: &Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_jenkins-runtime"))
         .arg("--package")
-        .arg(package.path())
+        .arg(package)
         .args(args)
         .output()
         .unwrap()
+}
+
+fn run(package: &tempfile::TempDir, args: &[&str]) -> std::process::Output {
+    run_dir(package.path(), args)
 }
 
 #[test]
@@ -342,4 +346,47 @@ fn cli_rejects_unsafe_source_paths() {
     let output = run(&package, &["source", "sources/../outside.groovy"]);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("unsafe checksum path"));
+}
+
+#[test]
+fn cli_supports_realistic_plugin_pipeline_and_missing_evidence_workflows() {
+    let package = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../jenkins-contract-tests/tests/fixtures/primary");
+
+    // Discover a plugin API and inspect its exact signature.
+    let plugin_search = run_dir(&package, &["search", "build", "--source-kind", "plugin"]);
+    assert!(plugin_search.status.success());
+    let plugin_search: Value = serde_json::from_slice(&plugin_search.stdout).unwrap();
+    assert_eq!(plugin_search["results"].as_array().unwrap().len(), 2);
+    let plugin_detail = run_dir(&package, &["get", "plugin-a:step:build"]);
+    assert!(plugin_detail.status.success());
+    let plugin_detail: Value = serde_json::from_slice(&plugin_detail.stdout).unwrap();
+    assert_eq!(plugin_detail["signature"], "build(String job)");
+
+    // Inspect the selected controller profile, plugin inventory, and a Pipeline step.
+    let controller = run_dir(&package, &["controller"]);
+    assert!(controller.status.success());
+    let controller: Value = serde_json::from_slice(&controller.stdout).unwrap();
+    assert_eq!(controller["profile"], "deep");
+    assert!(!controller["controller"].is_null());
+    let plugins = run_dir(&package, &["plugins"]);
+    assert!(plugins.status.success());
+    let plugins: Value = serde_json::from_slice(&plugins.stdout).unwrap();
+    assert!(!plugins["plugins"]["items"].as_array().unwrap().is_empty());
+    let step = run_dir(&package, &["step", "sh"]);
+    assert!(step.status.success());
+    let step: Value = serde_json::from_slice(&step.stdout).unwrap();
+    assert_eq!(step["signature"], "sh(String script)");
+    let compatibility = run_dir(&package, &["compatibility"]);
+    assert!(compatibility.status.success());
+    let compatibility: Value = serde_json::from_slice(&compatibility.stdout).unwrap();
+    assert!(compatibility["status"].is_string());
+
+    // Absence from this package is not evidence that the API is absent from Jenkins.
+    let missing = run_dir(&package, &["search", "definitelyMissingApi", "--source-kind", "plugin"]);
+    assert!(missing.status.success());
+    let missing: Value = serde_json::from_slice(&missing.stdout).unwrap();
+    assert!(missing["results"].as_array().unwrap().is_empty());
+    let unknown = run_dir(&package, &["get", "plugin-a:step:definitelyMissingApi"]);
+    assert!(!unknown.status.success());
 }
