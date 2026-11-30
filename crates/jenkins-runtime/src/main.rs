@@ -191,7 +191,8 @@ fn render_text(command: &str, output: &Value) -> String {
                 return "No packaged source files found.".into();
             }
             files.iter().map(|file| format!(
-                "{}  {} bytes  {} @ {}",
+                "{} ({})  {} bytes  {} @ {}",
+                file["path"].as_str().unwrap_or("?"),
                 file["relativePath"].as_str().unwrap_or("?"),
                 file["size"].as_u64().unwrap_or_default(),
                 file["sourceId"].as_str().unwrap_or("?"),
