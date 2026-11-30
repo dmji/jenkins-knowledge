@@ -144,7 +144,7 @@ fn render_text(command: &str, output: &Value) -> String {
         "source" => {
             let file = &output["file"];
             let mut rendered = format!(
-                "{} [{} @ {}]\\n",
+                "{} [{} @ {}]\n",
                 file["relativePath"].as_str().unwrap_or("source"),
                 file["sourceId"].as_str().unwrap_or("unknown source"),
                 file["revision"].as_str().unwrap_or("unknown revision")
@@ -152,13 +152,13 @@ fn render_text(command: &str, output: &Value) -> String {
             if let Some(content) = output["content"].as_str() {
                 rendered.push_str(content);
             } else if let Some(content) = output["contentHex"].as_str() {
-                rendered.push_str("Binary source (hex):\\n");
+                rendered.push_str("Binary source (hex):\n");
                 rendered.push_str(content);
             }
             if output["truncated"] == true {
-                rendered.push_str(&format!("\\n[truncated; continue at byte {}]", output["nextByteOffset"]));
+                rendered.push_str(&format!("\n[truncated; continue at byte {}]", output["nextByteOffset"]));
             } else if output["complete"] == false && output["range"].is_null() {
-                rendered.push_str("\\n[partial source]");
+                rendered.push_str("\n[partial source]");
             }
             rendered
         }
@@ -173,7 +173,7 @@ fn render_text(command: &str, output: &Value) -> String {
                 file["size"].as_u64().unwrap_or_default(),
                 file["sourceId"].as_str().unwrap_or("?"),
                 file["revision"].as_str().unwrap_or("?")
-            )).collect::<Vec<_>>().join("\\n")
+            )).collect::<Vec<_>>().join("\n")
         }
         "symbol-source" => {
             let symbol = &output["symbol"];
@@ -196,7 +196,7 @@ fn render_text(command: &str, output: &Value) -> String {
                     ));
                 }
             }
-            lines.join("\\n")
+            lines.join("\n")
         }
         "get" | "step" => {
             let mut lines = vec![format!(
@@ -207,17 +207,18 @@ fn render_text(command: &str, output: &Value) -> String {
             )];
             if let Some(signature) = output["signature"].as_str() { lines.push(signature.into()); }
             if let Some(description) = output["description"].as_str() { lines.push(description.into()); }
-            lines.join("\\n")
+            lines.join("\n")
         }
         "search" | "list" | "steps" | "globals" | "declarative" | "types" | "library-symbols" | "plugin-symbols" => {
-            let results = output["results"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            let key = match command { "steps" => "steps", "globals" => "globals", "declarative" => "constructs", "types" => "types", "library-symbols" | "plugin-symbols" => "symbols", _ => "results" };
+            let results = output[key].as_array().map(Vec::as_slice).unwrap_or(&[]);
             if results.is_empty() { return "No matching symbols.".into(); }
             results.iter().map(|item| format!(
                 "{}  [{}]  {}",
                 item["name"].as_str().unwrap_or("?"),
                 item["id"].as_str().unwrap_or("?"),
                 item["signature"].as_str().unwrap_or("")
-            )).collect::<Vec<_>>().join("\\n")
+            )).collect::<Vec<_>>().join("\n")
         }
         _ => serde_json::to_string_pretty(output).unwrap_or_else(|_| output.to_string()),
     }
