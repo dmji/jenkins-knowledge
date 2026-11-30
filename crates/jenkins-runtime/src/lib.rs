@@ -245,6 +245,7 @@ impl Runtime {
             .map_err(|e| RuntimeError(format!("invalid catalog '{catalog_name}': {e}")))?;
         validate_package_metadata(&catalog, &manifest)
             .map_err(|e| RuntimeError(format!("invalid package metadata: {e}")))?;
+        validate_source_files(&manifest, &catalog, package_dir)?;
         let expected = manifest
             .get("catalogSchemaVersion")
             .and_then(Value::as_str)
@@ -1076,6 +1077,68 @@ fn resolve_package_file(package_dir: &Path, name: &str) -> Result<PathBuf, Runti
         )));
     }
     Ok(resolved)
+}
+
+fn validate_source_files(manifest: &Value, catalog: &Value, package_dir: &Path) -> Result<(), RuntimeError> {
+    let Some(entries) = manifest.get("sourceFiles") else { return Ok(()); };
+    let entries = entries.as_array().ok_or_else(|| RuntimeError("manifest.sourceFiles must be an array".into()))?;
+    if entries.len() > MAX_CHECKSUM_ENTRIES {
+        return Err(RuntimeError(format!("source file entry count exceeds limit ({MAX_CHECKSUM_ENTRIES})")));
+    }
+    let checksums = manifest["checksums"].as_object()
+        .ok_or_else(|| RuntimeError("manifest.checksums must be an object".into()))?;
+    let sources: BTreeMap<&str, &Value> = catalog["sources"].as_array().into_iter().flatten()
+        .filter_map(|source| source["id"].as_str().map(|id| (id, source)))
+        .collect();
+    let mut seen_paths = BTreeMap::new();
+    let mut seen_sources = BTreeMap::new();
+    for entry in entries {
+        let path = entry["path"].as_str().filter(|value| !value.is_empty())
+            .ok_or_else(|| RuntimeError("sourceFiles entry path must be a non-empty string".into()))?;
+        let source_id = entry["sourceId"].as_str().filter(|value| !value.is_empty())
+            .ok_or_else(|| RuntimeError(format!("sourceFiles entry '{path}' has no sourceId")))?;
+        let revision = entry["revision"].as_str().unwrap_or_default();
+        let relative = entry["relativePath"].as_str().unwrap_or_default();
+        let digest = entry["sha256"].as_str().unwrap_or_default();
+        let repository = entry["repository"].as_str().unwrap_or_default();
+        let size = entry["size"].as_u64()
+            .ok_or_else(|| RuntimeError(format!("sourceFiles entry '{path}' has invalid size")))?;
+        if !path.starts_with("sources/") || path.contains('\\') || path.contains('\0')
+            || Path::new(path).is_absolute()
+            || Path::new(path).components().any(|part| !matches!(part, Component::Normal(_))) {
+            return Err(RuntimeError(format!("unsafe Shared Library source path '{path}'")));
+        }
+        if !["vars/", "src/", "resources/"].iter().any(|prefix| relative.starts_with(prefix))
+            || relative.contains('\\') || relative.contains('\0')
+            || Path::new(relative).is_absolute()
+            || Path::new(relative).components().any(|part| !matches!(part, Component::Normal(_))) {
+            return Err(RuntimeError(format!("unsafe Shared Library relative path '{relative}'")));
+        }
+        if !seen_paths.insert(path.to_owned(), ()) {
+            return Err(RuntimeError(format!("duplicate Shared Library source path '{path}'")));
+        }
+        let source = sources.get(source_id)
+            .ok_or_else(|| RuntimeError(format!("sourceFiles entry '{path}' references unknown source '{source_id}'")))?;
+        if source["kind"] != "shared-library" || source["revision"].as_str() != Some(revision)
+            || source["url"].as_str() != Some(repository) {
+            return Err(RuntimeError(format!("sourceFiles entry '{path}' provenance does not match catalog source '{source_id}'")));
+        }
+        if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            || checksums.get(path).and_then(Value::as_str) != Some(digest) {
+            return Err(RuntimeError(format!("sourceFiles entry '{path}' has no matching checksum")));
+        }
+        let file_path = resolve_package_file(package_dir, path)?;
+        let metadata = fs::metadata(&file_path)
+            .map_err(|e| RuntimeError(format!("cannot inspect source file '{path}': {e}")))?;
+        if metadata.len() != size {
+            return Err(RuntimeError(format!("source file size mismatch for '{path}'")));
+        }
+        let identity = format!("{source_id}\n{relative}");
+        if !seen_sources.insert(identity.clone(), ()) {
+            return Err(RuntimeError(format!("duplicate Shared Library relative path '{relative}' for source '{source_id}'")));
+        }
+    }
+    Ok(())
 }
 
 fn hex(bytes: &[u8]) -> String {

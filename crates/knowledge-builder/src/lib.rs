@@ -1443,7 +1443,7 @@ pub fn build_package_with_options(profile_path: &Path, output: &Path, refresh: b
         for file in files {
             let relative = Path::new(&file.path);
             if relative.is_absolute() || relative.components().any(|part| !matches!(part, std::path::Component::Normal(_)))
-                || file.path.contains('\\\\') || file.path.contains('\\0') {
+                || file.path.contains('\\') || file.path.contains('\0') {
                 return Err(BuildError::Source(format!("unsafe Shared Library source path '{}'", file.path)));
             }
             let package_path = format!("sources/{}/{}", &source_key[..16], file.path);
