@@ -248,13 +248,13 @@ fn collect_snapshot_files(
             continue;
         }
         if metadata.is_dir() {
-            if entry.file_name().to_str().is_some_and(|name| matches!(name, ".git" | ".gradle" | ".idea" | "build" | "dist" | "node_modules" | "out" | "target")) {
+            if entry.file_name().to_str().is_some_and(|name| matches!(name, ".git" | ".gradle" | ".idea" | "build" | "dist" | "node_modules" | "out" | "target" | "credentials" | "secrets")) {
                 continue;
             }
             collect_snapshot_files(&path, checkout, depth + 1, output, total_bytes, entry_count, limits)?;
             continue;
         }
-        if !metadata.is_file() {
+        if !metadata.is_file() || is_sensitive_snapshot_file(&path) {
             continue;
         }
         if metadata.len() > limits.file_bytes {
@@ -285,6 +285,15 @@ fn collect_snapshot_files(
         output.push(SourceFile { path: relative, content });
     }
     Ok(())
+}
+
+fn is_sensitive_snapshot_file(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|value| value.to_str()) else { return true; };
+    let name = name.to_ascii_lowercase();
+    matches!(name.as_str(), ".env" | "credentials" | "credentials.xml" | "credentials.yml" | "credentials.yaml" | "secrets" | "secrets.yml" | "secrets.yaml" | "id_rsa" | "id_ed25519")
+        || name.starts_with(".env.")
+        || [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".ppk", ".gpg", ".asc"]
+            .iter().any(|extension| name.ends_with(extension))
 }
 
 pub fn validate_git_url(value: &str) -> Result<(), String> { crate::source_security::validate_git_url(value) }
@@ -1523,6 +1532,26 @@ class Service<T> extends BaseService implements Runnable, Closeable {
         assert_ne!(first.catalog["snapshotId"], second.catalog["snapshotId"]);
     }
 
+
+    #[test]
+    fn excludes_credentials_and_generated_source_directories() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join("resources/build")).unwrap();
+        fs::create_dir_all(temp.path().join("resources/credentials")).unwrap();
+        fs::write(temp.path().join("resources/config.yml"), "mode: safe\\n").unwrap();
+        fs::write(temp.path().join("resources/.env"), "TOKEN=secret\\n").unwrap();
+        fs::write(temp.path().join("resources/server.pem"), "private-key\\n").unwrap();
+        fs::write(temp.path().join("resources/build/generated.txt"), "generated\\n").unwrap();
+        fs::write(temp.path().join("resources/credentials/token.txt"), "secret\\n").unwrap();
+
+        let result = scan_checkout(
+            &config("main"),
+            temp.path(),
+            "0123456789abcdef0123456789abcdef01234567",
+        ).unwrap();
+        let paths: Vec<_> = result.source_files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, vec!["resources/config.yml"]);
+    }
 
     #[test]
     fn preserves_tracked_source_files_from_vars_src_and_resources() {
