@@ -1,10 +1,10 @@
 use jenkins_runtime::{Runtime, SearchOptions, DEFAULT_SEARCH_LIMIT, MAX_SEARCH_RESULTS};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{env, process};
 
 fn usage() {
-    eprintln!("Usage: jenkins-runtime --package <dir|manifest.json> [--profile <name>] <search|list|get|examples|step|steps|globals|declarative|types|library-symbols|plugin-symbols|controller|plugins|sources|coverage|compatibility> [arguments] [--kind <kind>] [--source <source-id>] [--controller <id|name|url>] [--source-kind <kind>] [--plugin <id>] [--owner <name>] [--type <type>] [--context <context>] [--confidence <level>] [--limit <1..100>]");
-    eprintln!("Commands: search <query>, list, get <name-or-id>, examples <name-or-id>, step <step-name>, steps, globals, declarative, types, library-symbols, plugin-symbols, controller, plugins, sources, coverage, compatibility");
+    eprintln!("Usage: jenkins-runtime --package <dir|manifest.json> [--profile <name>] <command> [arguments] [--kind <kind>] [--source <source-id>] [--controller <id|name|url>] [--source-kind <kind>] [--plugin <id>] [--owner <name>] [--type <type>] [--context <context>] [--confidence <level>] [--limit <1..100>] [--offset <0..10000>] [--start-line <n> --end-line <n>] [--max-bytes <1..1048576>] [--format json|text]");
+    eprintln!("Commands: search <query>, list, get <name-or-id>, examples <name-or-id>, step <step-name>, steps, globals, declarative, types, library-symbols, plugin-symbols, controller, plugins, sources, source-files [--source <id>], symbol-source <name-or-id>, source <package-relative-path>, coverage, compatibility");
 }
 
 fn main() {
@@ -15,7 +15,7 @@ fn main() {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let mut args = env::args().skip(1).peekable();
+    let mut args = env::args().skip(1);
     let mut package = None;
     let mut profile = None;
     let mut positional = Vec::new();
@@ -29,6 +29,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut type_name = None;
     let mut confidence = None;
     let mut limit = DEFAULT_SEARCH_LIMIT;
+    let mut offset = 0usize;
+    let mut start_line = None;
+    let mut end_line = None;
+    let mut max_bytes = None;
+    let mut format = "json".to_owned();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--package" | "-p" => package = args.next(),
@@ -43,6 +48,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--type" => type_name = args.next(),
             "--confidence" => confidence = args.next(),
             "--limit" => limit = args.next().ok_or("missing value for --limit")?.parse()?,
+            "--offset" => offset = args.next().ok_or("missing value for --offset")?.parse()?,
+            "--start-line" => start_line = Some(args.next().ok_or("missing value for --start-line")?.parse()?),
+            "--end-line" => end_line = Some(args.next().ok_or("missing value for --end-line")?.parse()?),
+            "--max-bytes" => max_bytes = Some(args.next().ok_or("missing value for --max-bytes")?.parse()?),
+            "--format" => format = args.next().ok_or("missing value for --format")?,
             "-h" | "--help" => {
                 usage();
                 return Ok(());
@@ -53,6 +63,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let package = package.ok_or("missing required --package")?;
     let command = positional.first().ok_or("missing command")?;
     let query = positional.get(1).map(String::as_str).unwrap_or("");
+    if !matches!(format.as_str(), "json" | "text") {
+        return Err("--format must be 'json' or 'text'".into());
+    }
+    if start_line.is_some() != end_line.is_some() {
+        return Err("--start-line and --end-line must be supplied together".into());
+    }
+    let line_range = start_line.zip(end_line);
     let runtime = Runtime::open(package)?;
     if let Some(requested) = profile {
         if requested != runtime.profile() {
@@ -68,7 +85,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let search_options = SearchOptions {
         query: if command == "search" { query.to_owned() } else { String::new() },
-        kind, source, controller, plugin, owner, type_name, confidence,
+        kind, source: source.clone(), controller, plugin, owner, type_name, confidence,
         prefix: None, contexts: context.map(|value| vec![value]), kinds: None, source_kind,
         limit,
     };
@@ -83,6 +100,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "controller" => json!({"profile": runtime.profile(), "controller": runtime.controller_details()}),
         "plugins" => json!({"profile": runtime.profile(), "status": runtime.plugin_inventory_status(), "plugins": runtime.plugins()}),
         "sources" => json!({"profile": runtime.profile(), "sources": runtime.source_details()}),
+        "source-files" => runtime.source_files(source.as_deref(), offset, limit)?,
+        "symbol-source" => runtime.source_for_symbol(query)?,
+        "source" => runtime.read_source_file(query, line_range, max_bytes)?,
         "steps" | "globals" | "declarative" | "types" | "library-symbols" | "plugin-symbols" => {
             let mut options = search_options.clone();
             let result_key = match command.as_str() {
@@ -111,6 +131,94 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             return Err(format!("unknown command '{command}'").into());
         }
     };
-    println!("{}", serde_json::to_string_pretty(&output)?);
+    if format == "text" {
+        println!("{}", render_text(command, &output));
+    } else {
+        println!("{}", serde_json::to_string_pretty(&output)?);
+    }
     Ok(())
+}
+
+fn render_text(command: &str, output: &Value) -> String {
+    match command {
+        "source" => {
+            let file = &output["file"];
+            let mut rendered = format!(
+                "{} [{} @ {}]\\n",
+                file["relativePath"].as_str().unwrap_or("source"),
+                file["sourceId"].as_str().unwrap_or("unknown source"),
+                file["revision"].as_str().unwrap_or("unknown revision")
+            );
+            if let Some(content) = output["content"].as_str() {
+                rendered.push_str(content);
+            } else if let Some(content) = output["contentHex"].as_str() {
+                rendered.push_str("Binary source (hex):\\n");
+                rendered.push_str(content);
+            }
+            if output["truncated"] == true {
+                rendered.push_str(&format!("\\n[truncated; continue at byte {}]", output["nextByteOffset"]));
+            } else if output["complete"] == false && output["range"].is_null() {
+                rendered.push_str("\\n[partial source]");
+            }
+            rendered
+        }
+        "source-files" => {
+            let files = output["files"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            if files.is_empty() {
+                return "No packaged source files found.".into();
+            }
+            files.iter().map(|file| format!(
+                "{}  {} bytes  {} @ {}",
+                file["relativePath"].as_str().unwrap_or("?"),
+                file["size"].as_u64().unwrap_or_default(),
+                file["sourceId"].as_str().unwrap_or("?"),
+                file["revision"].as_str().unwrap_or("?")
+            )).collect::<Vec<_>>().join("\\n")
+        }
+        "symbol-source" => {
+            let symbol = &output["symbol"];
+            let mut lines = vec![format!(
+                "{} [{}] — {}",
+                symbol["name"].as_str().unwrap_or("symbol"),
+                symbol["id"].as_str().unwrap_or("unknown id"),
+                symbol["confidence"].as_str().unwrap_or("unknown confidence")
+            )];
+            let files = output["files"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            if files.is_empty() {
+                lines.push("No matching source payload is included in this package.".into());
+            } else {
+                for file in files {
+                    lines.push(format!(
+                        "{}  [{} @ {}]",
+                        file["path"].as_str().unwrap_or("?"),
+                        file["sourceId"].as_str().unwrap_or("?"),
+                        file["revision"].as_str().unwrap_or("?")
+                    ));
+                }
+            }
+            lines.join("\\n")
+        }
+        "get" | "step" => {
+            let mut lines = vec![format!(
+                "{} [{}] — {}",
+                output["name"].as_str().unwrap_or("symbol"),
+                output["id"].as_str().unwrap_or("unknown id"),
+                output["confidence"].as_str().unwrap_or("unknown confidence")
+            )];
+            if let Some(signature) = output["signature"].as_str() { lines.push(signature.into()); }
+            if let Some(description) = output["description"].as_str() { lines.push(description.into()); }
+            lines.join("\\n")
+        }
+        "search" | "list" | "steps" | "globals" | "declarative" | "types" | "library-symbols" | "plugin-symbols" => {
+            let results = output["results"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            if results.is_empty() { return "No matching symbols.".into(); }
+            results.iter().map(|item| format!(
+                "{}  [{}]  {}",
+                item["name"].as_str().unwrap_or("?"),
+                item["id"].as_str().unwrap_or("?"),
+                item["signature"].as_str().unwrap_or("")
+            )).collect::<Vec<_>>().join("\\n")
+        }
+        _ => serde_json::to_string_pretty(output).unwrap_or_else(|_| output.to_string()),
+    }
 }

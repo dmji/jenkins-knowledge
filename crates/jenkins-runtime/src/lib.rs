@@ -428,7 +428,7 @@ impl Runtime {
             }
             let text = std::str::from_utf8(&contents)
                 .map_err(|_| RuntimeError("line ranges are available only for UTF-8 source files".into()))?;
-            let lines = text.split_inclusive('\\n').collect::<Vec<_>>();
+            let lines = text.split_inclusive('\n').collect::<Vec<_>>();
             if end_line > lines.len() {
                 return Err(RuntimeError(format!("requested end line {end_line} exceeds source line count {}", lines.len())));
             }
@@ -466,7 +466,7 @@ impl Runtime {
                 response["nextByteOffset"] = json!(selected_len);
             }
             if let Ok(text) = std::str::from_utf8(&contents) {
-                response["totalLines"] = json!(text.split_inclusive('\\n').count());
+                response["totalLines"] = json!(text.split_inclusive('\n').count());
             }
         }
         Ok(response)
