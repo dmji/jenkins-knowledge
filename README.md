@@ -107,7 +107,7 @@ Build from a profile. The checked-in fixture profile does not require Jenkins or
 SOURCE_DATE_EPOCH=0 cargo --locked run -p knowledge-builder -- build profiles/fixture.yml target/fixture-package
 ```
 
-The output contains `catalog.json` and `manifest.json`. Profiles may set `collectionProfile: quick|standard|deep` (default `quick`). The manifest records package/catalog schema versions, profile identity, build timestamp, source revisions, source provenance, tool version, a SHA-256 checksum of the catalog, and explicit package-level/per-source collection outcomes. Optional-source failures preserve successful data and mark the package partial; mandatory controller metadata failure aborts the build. The `checksums` object is the complete set of package files covered by integrity verification (currently `catalog.json`); `manifest.json` is not self-checksummed. Runtime verifies every declared file before parsing the catalog and rejects missing files, invalid digests, duplicate entries, unsafe paths, and symbolic links. Set `SOURCE_DATE_EPOCH=0` for a stable timestamp and byte-identical fixture package output. See [Builder documentation](crates/knowledge-builder/README.md) for live collection and credential requirements.
+The output contains `catalog.json`, `manifest.json`, and (when configured Shared Libraries are collected) pinned source payloads under `sources/`. Profiles may set `collectionProfile: quick|standard|deep` (default `quick`). The manifest records package/catalog schema versions, profile identity, build timestamp, source revisions, source provenance, tool version, SHA-256 checksums for the catalog and every source payload, and explicit package-level/per-source collection outcomes. Optional-source failures preserve successful data and mark the package partial; mandatory controller metadata failure aborts the build. The `checksums` object covers every declared payload; `manifest.json` is not self-checksummed. Runtime verifies every declared file before parsing the catalog and rejects missing files, invalid digests, duplicate entries, unsafe paths, and symbolic links. Set `SOURCE_DATE_EPOCH=0` for a stable timestamp and byte-identical fixture package output. See [Builder documentation](crates/knowledge-builder/README.md) for live collection and credential requirements.
 
 ## Read-only Runtime CLI
 
@@ -123,7 +123,11 @@ cargo --locked run -p jenkins-runtime -- --package target/fixture-package step s
 
 The optional `--profile` must match the package manifest; selecting another profile requires selecting its package explicitly. Results include the source snapshot, profile, and confidence.
 
-## Read-only MCP server
+## AI agent workflow: Skill + CLI
+
+Install the portable Skill from `skills/jenkins-knowledge/SKILL.md` into `.opencode/skills/jenkins-knowledge/SKILL.md` and provide the local Runtime executable plus a selected Knowledge Package. The Skill teaches an agent to search catalog evidence, inspect exact symbol details/examples, resolve pinned Shared Library source files, and preserve unknown type/API information. MCP is optional; the CLI can complete the workflow without an MCP server. See [the AI agent workflow and CLI/MCP comparison](docs/ai-agent-workflow.md).
+
+## Read-only MCP server (optional)
 
 Build and launch the MCP stdio server against one explicit Knowledge Package:
 
