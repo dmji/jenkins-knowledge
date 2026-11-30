@@ -2008,6 +2008,54 @@ mod tests {
     }
 
     #[test]
+    fn rejects_shared_library_source_entries_without_checksums() {
+        let directory = tempfile::tempdir().unwrap();
+        write_package(directory.path());
+        let manifest_path = directory.path().join("manifest.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        manifest["sourceFiles"] = serde_json::json!([{
+            "path": "sources/0123456789abcdef/vars/deployApp.groovy",
+            "sourceId": "platform-lib",
+            "repository": "https://example.invalid/platform-lib",
+            "revision": "0123456789abcdef0123456789abcdef01234567",
+            "relativePath": "vars/deployApp.groovy",
+            "size": 1,
+            "sha256": "0".repeat(64)
+        }]);
+        fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+        let error = Runtime::open(directory.path()).unwrap_err().to_string();
+        assert!(error.contains("no matching checksum"));
+    }
+
+    #[test]
+    fn rejects_duplicate_shared_library_source_entries() {
+        let directory = tempfile::tempdir().unwrap();
+        write_package(directory.path());
+        let path = "sources/0123456789abcdef/vars/deployApp.groovy";
+        let payload = b"def call() { return 'ok' }\\n";
+        let source_path = directory.path().join(path);
+        fs::create_dir_all(source_path.parent().unwrap()).unwrap();
+        fs::write(&source_path, payload).unwrap();
+        let manifest_path = directory.path().join("manifest.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        let digest = hex(&Sha256::digest(payload));
+        manifest["checksums"][path] = Value::String(digest.clone());
+        let entry = serde_json::json!({
+            "path": path,
+            "sourceId": "platform-lib",
+            "repository": "https://example.invalid/platform-lib",
+            "revision": "0123456789abcdef0123456789abcdef01234567",
+            "relativePath": "vars/deployApp.groovy",
+            "size": payload.len(),
+            "sha256": digest
+        });
+        manifest["sourceFiles"] = serde_json::json!([entry.clone(), entry]);
+        fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+        let error = Runtime::open(directory.path()).unwrap_err().to_string();
+        assert!(error.contains("duplicate Shared Library source path"));
+    }
+
+    #[test]
     fn rejects_unsafe_shared_library_source_paths() {
         let directory = tempfile::tempdir().unwrap();
         write_package(directory.path());
