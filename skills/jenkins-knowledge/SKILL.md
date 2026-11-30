@@ -12,8 +12,8 @@ Use the selected Jenkins Knowledge Package as the evidence source for Jenkins-sp
 Find the installed `jenkins-runtime` executable and the package directory containing `manifest.json`. Use explicit absolute paths:
 
 ```sh
-RUNTIME=/opt/jenkins-knowledge/bin/jenkins-runtime
-PACKAGE=/srv/jenkins-knowledge/production
+RUNTIME="${JENKINS_KNOWLEDGE_RUNTIME:-/opt/jenkins-knowledge/bin/jenkins-runtime}"
+PACKAGE="${JENKINS_KNOWLEDGE_PACKAGE:-/srv/jenkins-knowledge/production}"
 "$RUNTIME" --package "$PACKAGE" controller
 ```
 
