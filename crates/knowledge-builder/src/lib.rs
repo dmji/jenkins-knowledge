@@ -723,6 +723,7 @@ pub fn build_package_with_options(profile_path: &Path, output: &Path, refresh: b
     let collection_started_at = build_timestamp();
     let mut collection_outcomes = Vec::new();
     let mut catalogs = Vec::new();
+    let mut shared_library_snapshots = Vec::new();
 
     if !profile.fixtures.is_empty() {
         for fixture in &profile.fixtures {
@@ -1184,6 +1185,12 @@ pub fn build_package_with_options(profile_path: &Path, output: &Path, refresh: b
                         "revision": source["revision"],
                         "status": "succeeded"
                     }));
+                    shared_library_snapshots.push((
+                        source["id"].as_str().unwrap_or_default().to_owned(),
+                        source["url"].as_str().unwrap_or_default().to_owned(),
+                        source["revision"].as_str().unwrap_or_default().to_owned(),
+                        result.source_files,
+                    ));
                     catalogs.push((format!("Shared Library '{}'", library.name), result.catalog));
                 }
                 Err(_) => {
@@ -1427,6 +1434,43 @@ pub fn build_package_with_options(profile_path: &Path, output: &Path, refresh: b
     let staging_path = staging.path();
     let catalog_bytes = format!("{}\n", serde_json::to_string_pretty(&catalog).map_err(|e| BuildError::Io(e.to_string()))?);
     fs::write(staging_path.join("catalog.json"), &catalog_bytes).map_err(|e| BuildError::Io(e.to_string()))?;
+    let mut package_checksums = BTreeMap::new();
+    package_checksums.insert("catalog.json".to_owned(), json!(hex(&Sha256::digest(catalog_bytes.as_bytes()))));
+    let mut source_files_manifest = Vec::new();
+    let mut source_package_paths = HashSet::new();
+    for (source_id, repository, revision, files) in shared_library_snapshots {
+        let source_key = hex(&Sha256::digest(source_id.as_bytes()));
+        if !catalog["sources"].as_array().into_iter().flatten().any(|source| source["id"].as_str() == Some(source_id.as_str())) {
+            continue;
+        }
+        for file in files {
+            let relative = Path::new(&file.path);
+            if relative.is_absolute() || relative.components().any(|part| !matches!(part, std::path::Component::Normal(_)))
+                || file.path.contains('\\') || file.path.contains('\0') {
+                return Err(BuildError::Source(format!("unsafe Shared Library source path '{}'", file.path)));
+            }
+            let package_path = format!("sources/{}/{}", &source_key[..16], file.path);
+            if !source_package_paths.insert(package_path.clone()) {
+                return Err(BuildError::Source(format!("duplicate Shared Library source path '{package_path}'")));
+            }
+            let destination = staging_path.join(&package_path);
+            let parent = destination.parent().ok_or_else(|| BuildError::Source("invalid source package path".into()))?;
+            fs::create_dir_all(parent).map_err(|e| BuildError::Io(format!("cannot create source directory: {e}")))?;
+            fs::write(&destination, &file.content).map_err(|e| BuildError::Io(format!("cannot write source file '{package_path}': {e}")))?;
+            let digest = hex(&Sha256::digest(&file.content));
+            package_checksums.insert(package_path.clone(), json!(digest));
+            source_files_manifest.push(json!({
+                "path": package_path,
+                "sourceId": source_id,
+                "repository": source_security::redact_url(&repository),
+                "revision": revision,
+                "relativePath": file.path,
+                "size": file.content.len(),
+                "sha256": digest
+            }));
+        }
+    }
+    source_files_manifest.sort_by(|left, right| left["path"].as_str().cmp(&right["path"].as_str()));
     let mut manifest = json!({
         "packageVersion":"1.0.0",
         "catalogSchemaVersion":"1.0.0",
@@ -1435,7 +1479,8 @@ pub fn build_package_with_options(profile_path: &Path, output: &Path, refresh: b
         "catalog":"catalog.json",
         "sourceRevisions":source_revisions,
         "provenance":provenance,
-        "checksums":{"catalog.json":hex(&Sha256::digest(catalog_bytes.as_bytes()))},
+        "checksums":package_checksums,
+        "sourceFiles":source_files_manifest,
         "toolVersions":{"knowledge-builder":env!("CARGO_PKG_VERSION")},
         "collection": {
             "status": completeness_status,

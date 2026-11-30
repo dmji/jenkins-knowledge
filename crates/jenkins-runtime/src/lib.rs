@@ -16,8 +16,8 @@ pub mod groovy;
 pub const DEFAULT_SEARCH_LIMIT: usize = 50;
 pub const MAX_SEARCH_RESULTS: usize = 100;
 pub const MAX_SEARCH_OFFSET: usize = 10_000;
-const MAX_MANIFEST_BYTES: u64 = 1_048_576;
-const MAX_CHECKSUM_ENTRIES: usize = 10_000;
+const MAX_MANIFEST_BYTES: u64 = 4_194_304;
+const MAX_CHECKSUM_ENTRIES: usize = 20_000;
 const MAX_PACKAGE_FILE_BYTES: u64 = 67_108_864;
 const MAX_PACKAGE_BYTES: u64 = 268_435_456;
 const MAX_CATALOG_SOURCES: usize = 10_000;
@@ -245,6 +245,7 @@ impl Runtime {
             .map_err(|e| RuntimeError(format!("invalid catalog '{catalog_name}': {e}")))?;
         validate_package_metadata(&catalog, &manifest)
             .map_err(|e| RuntimeError(format!("invalid package metadata: {e}")))?;
+        validate_source_files(&manifest, &catalog, package_dir)?;
         let expected = manifest
             .get("catalogSchemaVersion")
             .and_then(Value::as_str)
@@ -1078,6 +1079,78 @@ fn resolve_package_file(package_dir: &Path, name: &str) -> Result<PathBuf, Runti
     Ok(resolved)
 }
 
+fn validate_source_files(manifest: &Value, catalog: &Value, package_dir: &Path) -> Result<(), RuntimeError> {
+    let checksums = manifest["checksums"].as_object()
+        .ok_or_else(|| RuntimeError("manifest.checksums must be an object".into()))?;
+    let Some(entries) = manifest.get("sourceFiles") else {
+        if checksums.keys().any(|path| path.starts_with("sources/")) {
+            return Err(RuntimeError("checksummed Shared Library source payloads require sourceFiles metadata".into()));
+        }
+        return Ok(());
+    };
+    let entries = entries.as_array().ok_or_else(|| RuntimeError("manifest.sourceFiles must be an array".into()))?;
+    if entries.len() > MAX_CHECKSUM_ENTRIES {
+        return Err(RuntimeError(format!("source file entry count exceeds limit ({MAX_CHECKSUM_ENTRIES})")));
+    }
+    let sources: BTreeMap<&str, &Value> = catalog["sources"].as_array().into_iter().flatten()
+        .filter_map(|source| source["id"].as_str().map(|id| (id, source)))
+        .collect();
+    let mut seen_paths = BTreeMap::new();
+    let mut seen_sources = BTreeMap::new();
+    for entry in entries {
+        let path = entry["path"].as_str().filter(|value| !value.is_empty())
+            .ok_or_else(|| RuntimeError("sourceFiles entry path must be a non-empty string".into()))?;
+        let source_id = entry["sourceId"].as_str().filter(|value| !value.is_empty())
+            .ok_or_else(|| RuntimeError(format!("sourceFiles entry '{path}' has no sourceId")))?;
+        let revision = entry["revision"].as_str().unwrap_or_default();
+        let relative = entry["relativePath"].as_str().unwrap_or_default();
+        let digest = entry["sha256"].as_str().unwrap_or_default();
+        let repository = entry["repository"].as_str().unwrap_or_default();
+        let size = entry["size"].as_u64()
+            .ok_or_else(|| RuntimeError(format!("sourceFiles entry '{path}' has invalid size")))?;
+        if !path.starts_with("sources/") || path.contains('\\') || path.contains('\0')
+            || path.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+            || Path::new(path).is_absolute()
+            || Path::new(path).components().any(|part| !matches!(part, Component::Normal(_))) {
+            return Err(RuntimeError(format!("unsafe Shared Library source path '{path}'")));
+        }
+        if !["vars/", "src/", "resources/"].iter().any(|prefix| relative.starts_with(prefix))
+            || relative.contains('\\') || relative.contains('\0')
+            || relative.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+            || Path::new(relative).is_absolute()
+            || Path::new(relative).components().any(|part| !matches!(part, Component::Normal(_))) {
+            return Err(RuntimeError(format!("unsafe Shared Library relative path '{relative}'")));
+        }
+        if seen_paths.insert(path.to_owned(), ()).is_some() {
+            return Err(RuntimeError(format!("duplicate Shared Library source path '{path}'")));
+        }
+        let source = sources.get(source_id)
+            .ok_or_else(|| RuntimeError(format!("sourceFiles entry '{path}' references unknown source '{source_id}'")))?;
+        if source["kind"] != "shared-library" || source["revision"].as_str() != Some(revision)
+            || source["url"].as_str() != Some(repository) {
+            return Err(RuntimeError(format!("sourceFiles entry '{path}' provenance does not match catalog source '{source_id}'")));
+        }
+        if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            || checksums.get(path).and_then(Value::as_str) != Some(digest) {
+            return Err(RuntimeError(format!("sourceFiles entry '{path}' has no matching checksum")));
+        }
+        let file_path = resolve_package_file(package_dir, path)?;
+        let metadata = fs::metadata(&file_path)
+            .map_err(|e| RuntimeError(format!("cannot inspect source file '{path}': {e}")))?;
+        if metadata.len() != size {
+            return Err(RuntimeError(format!("source file size mismatch for '{path}'")));
+        }
+        let identity = format!("{source_id}\n{relative}");
+        if seen_sources.insert(identity.clone(), ()).is_some() {
+            return Err(RuntimeError(format!("duplicate Shared Library relative path '{relative}' for source '{source_id}'")));
+        }
+    }
+    if checksums.keys().any(|path| path.starts_with("sources/") && !seen_paths.contains_key(path)) {
+        return Err(RuntimeError("checksummed Shared Library source payload is missing sourceFiles metadata".into()));
+    }
+    Ok(())
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -1907,4 +1980,98 @@ mod tests {
         assert_eq!(page.results[0]["name"], "deployApp");
     }
 
+
+    #[test]
+    fn validates_shared_library_source_manifest_and_payload() {
+        let directory = tempfile::tempdir().unwrap();
+        write_package(directory.path());
+        let path = "sources/0123456789abcdef/vars/deployApp.groovy";
+        let payload = b"def call() { return 'ok' }\\n";
+        let source_path = directory.path().join(path);
+        fs::create_dir_all(source_path.parent().unwrap()).unwrap();
+        fs::write(&source_path, payload).unwrap();
+        let manifest_path = directory.path().join("manifest.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        let digest = hex(&Sha256::digest(payload));
+        manifest["checksums"][path] = Value::String(digest.clone());
+        manifest["sourceFiles"] = serde_json::json!([{
+            "path": path,
+            "sourceId": "platform-lib",
+            "repository": "https://example.invalid/platform-lib",
+            "revision": "0123456789abcdef0123456789abcdef01234567",
+            "relativePath": "vars/deployApp.groovy",
+            "size": payload.len(),
+            "sha256": digest
+        }]);
+        fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+        assert!(Runtime::open(directory.path()).is_ok());
+    }
+
+    #[test]
+    fn rejects_shared_library_source_entries_without_checksums() {
+        let directory = tempfile::tempdir().unwrap();
+        write_package(directory.path());
+        let manifest_path = directory.path().join("manifest.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        manifest["sourceFiles"] = serde_json::json!([{
+            "path": "sources/0123456789abcdef/vars/deployApp.groovy",
+            "sourceId": "platform-lib",
+            "repository": "https://example.invalid/platform-lib",
+            "revision": "0123456789abcdef0123456789abcdef01234567",
+            "relativePath": "vars/deployApp.groovy",
+            "size": 1,
+            "sha256": "0".repeat(64)
+        }]);
+        fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+        let error = Runtime::open(directory.path()).unwrap_err().to_string();
+        assert!(error.contains("no matching checksum"));
+    }
+
+    #[test]
+    fn rejects_duplicate_shared_library_source_entries() {
+        let directory = tempfile::tempdir().unwrap();
+        write_package(directory.path());
+        let path = "sources/0123456789abcdef/vars/deployApp.groovy";
+        let payload = b"def call() { return 'ok' }\\n";
+        let source_path = directory.path().join(path);
+        fs::create_dir_all(source_path.parent().unwrap()).unwrap();
+        fs::write(&source_path, payload).unwrap();
+        let manifest_path = directory.path().join("manifest.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        let digest = hex(&Sha256::digest(payload));
+        manifest["checksums"][path] = Value::String(digest.clone());
+        let entry = serde_json::json!({
+            "path": path,
+            "sourceId": "platform-lib",
+            "repository": "https://example.invalid/platform-lib",
+            "revision": "0123456789abcdef0123456789abcdef01234567",
+            "relativePath": "vars/deployApp.groovy",
+            "size": payload.len(),
+            "sha256": digest
+        });
+        manifest["sourceFiles"] = serde_json::json!([entry.clone(), entry]);
+        fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+        let error = Runtime::open(directory.path()).unwrap_err().to_string();
+        assert!(error.contains("duplicate Shared Library source path"));
+    }
+
+    #[test]
+    fn rejects_unsafe_shared_library_source_paths() {
+        let directory = tempfile::tempdir().unwrap();
+        write_package(directory.path());
+        let manifest_path = directory.path().join("manifest.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        manifest["sourceFiles"] = serde_json::json!([{
+            "path": "sources/../outside.groovy",
+            "sourceId": "platform-lib",
+            "repository": "https://example.invalid/platform-lib",
+            "revision": "0123456789abcdef0123456789abcdef01234567",
+            "relativePath": "vars/deployApp.groovy",
+            "size": 1,
+            "sha256": "0".repeat(64)
+        }]);
+        fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+        let error = Runtime::open(directory.path()).unwrap_err().to_string();
+        assert!(error.contains("unsafe Shared Library source path"));
+    }
 }

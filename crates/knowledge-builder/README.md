@@ -100,3 +100,7 @@ Set `SOURCE_DATE_EPOCH=0` for a stable timestamp and byte-identical fixture pack
 cargo test --manifest-path crates/knowledge-builder/Cargo.toml --all-targets
 cargo clippy --manifest-path crates/knowledge-builder/Cargo.toml --all-targets -- -D warnings
 ```
+
+## Shared Library source snapshots
+
+For each successfully collected Shared Library, the package preserves regular tracked files from `vars/`, `src/`, and `resources/` under `sources/<source-key>/`. Each manifest `sourceFiles` entry records the package path, source ID, repository, resolved 40-character commit, original relative path, byte size, and SHA-256. Every payload is also listed in `checksums`. The scanner skips symlinks and does not include Git metadata or paths outside those three roots. Snapshot collection fails when the per-file (1 MiB) or aggregate (32 MiB) source limit is exceeded.

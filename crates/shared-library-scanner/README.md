@@ -1,6 +1,6 @@
 # Jenkins Shared Library scanner
 
-Scans configured Jenkins Shared Library Git repositories and emits one canonical catalog per library revision. It reads Groovy source from `vars/` and `src/`; it never executes library code.
+Scans configured Jenkins Shared Library Git repositories and emits one canonical catalog per library revision. Symbol extraction reads Groovy source from `vars/` and `src/`; the package snapshot also preserves regular files under `vars/`, `src/`, and `resources/` so Runtime can expose implementations and resources offline. It never executes library code.
 
 ## Configuration
 
@@ -36,7 +36,7 @@ The optional `--diagnostics <path>` argument writes a versioned JSON object with
 - Each `vars/<name>.groovy` file contributes a `global-variable` symbol named after the file. An adjacent `vars/<name>.txt` file supplies its description when the script has no Groovydoc description; non-empty Groovydoc takes precedence, while its `@example` tags are retained.
 - Explicit `call` and other method declarations are extracted from `vars/` scripts and `src/` classes. Parameter names, explicit types, optional defaults, overloads, preceding Groovydoc descriptions, and `@example` tags are retained when statically visible.
 - Classes declared under `src/` are emitted as `class` symbols.
-- Symbols include file and line provenance. Explicit declarations are marked `verified`; files containing dynamic dispatch/evaluation constructs are marked `inferred`.
+- Symbols include file and line provenance. Explicit declarations are marked `verified`; files containing dynamic dispatch/evaluation constructs are marked `inferred`. Every regular tracked file under `vars/`, `src/`, and `resources/` is retained as a byte-exact source payload; symlinks, credential directories/files (`credentials/`, `secrets/`, `.env*`, private-key/keystore files), and common generated directories (`build/`, `target/`, `dist/`, `out/`, `.gradle/`, `node_modules/`) are excluded. Git metadata and files outside those roots are excluded, and untracked/ignored files are absent from the Git checkout.
 - Dynamic dispatch, metaprogramming, generated methods, runtime inheritance and arbitrary Groovy expressions cannot be resolved without executing code. Such cases are reported in diagnostics rather than guessed. The scanner intentionally does not evaluate Groovy. Current diagnostic codes include `dynamic-groovy-constructs`, `dynamic-global-methods`, and `dynamic-method-dispatch`.
 - The parser is a conservative source heuristic, not a complete Groovy grammar. Its supported declaration subset is:
   - class declarations with a simple identifier and same-line generic, `extends`, and `implements` clauses;
@@ -65,7 +65,7 @@ After each Git operation completes, the scanner performs one bounded directory-s
 | Checkout size sanity threshold | 256 MiB | `JENKINS_KNOWLEDGE_GIT_MAX_CHECKOUT_BYTES` |
 | Git operation timeout | 120 seconds | fixed |
 
-The source traversal limits are independent safeguards against accidental repository growth and expensive local parsing. They are applied before parsing and catalog serialization:
+The source traversal limits also bound the preserved package snapshot. Snapshot files are limited to 1 MiB each and 32 MiB total by default; exceeding a limit fails the scan rather than silently omitting source. The limits are independent safeguards against accidental repository growth and expensive local parsing. They are applied before parsing and catalog serialization:
 
 | Limit | Default | Environment override |
 |---|---:|---|

@@ -26,9 +26,16 @@ pub struct Diagnostic {
 }
 
 #[derive(Debug)]
+pub struct SourceFile {
+    pub path: String,
+    pub content: Vec<u8>,
+}
+
+#[derive(Debug)]
 pub struct ScanResult {
     pub catalog: Value,
     pub diagnostics: Vec<Diagnostic>,
+    pub source_files: Vec<SourceFile>,
 }
 
 #[derive(Debug)]
@@ -97,6 +104,24 @@ fn scan_checkout_with_limits(
     let mut files = Vec::new();
     let mut total_bytes = 0u64;
     let mut entries = 0usize;
+    let mut source_files = Vec::new();
+    let mut snapshot_bytes = 0u64;
+    let mut snapshot_entries = 0usize;
+    for directory in ["vars", "src", "resources"] {
+        let root = canonical_root.join(directory);
+        if root.exists() {
+            collect_snapshot_files(
+                &root,
+                &canonical_root,
+                0,
+                &mut source_files,
+                &mut snapshot_bytes,
+                &mut snapshot_entries,
+                &limits,
+            )?;
+        }
+    }
+    source_files.sort_by(|left, right| left.path.cmp(&right.path));
     for directory in ["vars", "src"] {
         let root = canonical_root.join(directory);
         if root.exists() {
@@ -181,7 +206,94 @@ fn scan_checkout_with_limits(
         .map_err(|e| ScanError::InvalidCatalog(e.to_string()))?;
     catalog_validator::validate_catalog(&catalog, &schema)
         .map_err(|e| ScanError::InvalidCatalog(e.to_string()))?;
-    Ok(ScanResult { catalog, diagnostics })
+    Ok(ScanResult { catalog, diagnostics, source_files })
+}
+
+fn collect_snapshot_files(
+    root: &Path,
+    checkout: &Path,
+    depth: usize,
+    output: &mut Vec<SourceFile>,
+    total_bytes: &mut u64,
+    entry_count: &mut usize,
+    limits: &ScanLimits,
+) -> Result<(), ScanError> {
+    if depth > limits.depth {
+        return Err(ScanError::Io(format!("snapshot depth exceeds limit ({})", limits.depth)));
+    }
+    let metadata = fs::symlink_metadata(root)
+        .map_err(|e| ScanError::Io(format!("cannot inspect snapshot directory: {e}")))?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Ok(());
+    }
+    let directory = root.canonicalize()
+        .map_err(|e| ScanError::Io(format!("cannot resolve snapshot directory: {e}")))?;
+    if !directory.starts_with(checkout) {
+        return Err(ScanError::Io("snapshot directory escaped checkout root".into()));
+    }
+    let mut entries = fs::read_dir(&directory)
+        .map_err(|e| ScanError::Io(format!("cannot read snapshot directory: {e}")))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| ScanError::Io(format!("cannot read snapshot entry: {e}")))?;
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        *entry_count += 1;
+        if *entry_count > limits.entries {
+            return Err(ScanError::Io(format!("snapshot entry count exceeds limit ({})", limits.entries)));
+        }
+        let path = entry.path();
+        let metadata = fs::symlink_metadata(&path)
+            .map_err(|e| ScanError::Io(format!("cannot inspect snapshot path: {e}")))?;
+        if metadata.file_type().is_symlink() {
+            continue;
+        }
+        if metadata.is_dir() {
+            if entry.file_name().to_str().is_some_and(|name| matches!(name, ".git" | ".gradle" | ".idea" | "build" | "dist" | "node_modules" | "out" | "target" | "credentials" | "secrets")) {
+                continue;
+            }
+            collect_snapshot_files(&path, checkout, depth + 1, output, total_bytes, entry_count, limits)?;
+            continue;
+        }
+        if !metadata.is_file() || is_sensitive_snapshot_file(&path) {
+            continue;
+        }
+        if metadata.len() > limits.file_bytes {
+            return Err(ScanError::Io(format!("snapshot file exceeds per-file size limit ({})", limits.file_bytes)));
+        }
+        *total_bytes = total_bytes.saturating_add(metadata.len());
+        if *total_bytes > limits.total_bytes {
+            return Err(ScanError::Io(format!("snapshot exceeds total source size limit ({})", limits.total_bytes)));
+        }
+        if output.len() >= limits.files {
+            return Err(ScanError::Io(format!("snapshot file count exceeds limit ({})", limits.files)));
+        }
+        let canonical = path.canonicalize()
+            .map_err(|e| ScanError::Io(format!("cannot resolve snapshot file: {e}")))?;
+        if !canonical.starts_with(checkout) {
+            return Err(ScanError::Io("snapshot file escaped checkout root".into()));
+        }
+        let relative = canonical.strip_prefix(checkout)
+            .map_err(|e| ScanError::Io(e.to_string()))?;
+        let relative = relative.to_str()
+            .ok_or_else(|| ScanError::Io("snapshot path is not valid UTF-8".into()))?
+            .replace('\\', "/");
+        if relative.is_empty() || relative.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
+            return Err(ScanError::Io("snapshot contains an unsafe relative path".into()));
+        }
+        let content = fs::read(&canonical)
+            .map_err(|_| ScanError::Io(format!("cannot read snapshot file {relative}")))?;
+        output.push(SourceFile { path: relative, content });
+    }
+    Ok(())
+}
+
+fn is_sensitive_snapshot_file(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|value| value.to_str()) else { return true; };
+    let name = name.to_ascii_lowercase();
+    matches!(name.as_str(), ".env" | "credentials" | "credentials.xml" | "credentials.yml" | "credentials.yaml" | "secrets" | "secrets.yml" | "secrets.yaml" | "id_rsa" | "id_ed25519")
+        || name.starts_with(".env.")
+        || [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".ppk", ".gpg", ".asc"]
+            .iter().any(|extension| name.ends_with(extension))
 }
 
 pub fn validate_git_url(value: &str) -> Result<(), String> { crate::source_security::validate_git_url(value) }
@@ -1420,4 +1532,48 @@ class Service<T> extends BaseService implements Runnable, Closeable {
         assert_ne!(first.catalog["snapshotId"], second.catalog["snapshotId"]);
     }
 
+
+    #[test]
+    fn excludes_credentials_and_generated_source_directories() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join("resources/build")).unwrap();
+        fs::create_dir_all(temp.path().join("resources/credentials")).unwrap();
+        fs::write(temp.path().join("resources/config.yml"), "mode: safe\\n").unwrap();
+        fs::write(temp.path().join("resources/.env"), "TOKEN=secret\\n").unwrap();
+        fs::write(temp.path().join("resources/server.pem"), "private-key\\n").unwrap();
+        fs::write(temp.path().join("resources/build/generated.txt"), "generated\\n").unwrap();
+        fs::write(temp.path().join("resources/credentials/token.txt"), "secret\\n").unwrap();
+
+        let result = scan_checkout(
+            &config("main"),
+            temp.path(),
+            "0123456789abcdef0123456789abcdef01234567",
+        ).unwrap();
+        let paths: Vec<_> = result.source_files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, vec!["resources/config.yml"]);
+    }
+
+    #[test]
+    fn preserves_tracked_source_files_from_vars_src_and_resources() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join("vars")).unwrap();
+        fs::create_dir_all(temp.path().join("src/example")).unwrap();
+        fs::create_dir_all(temp.path().join("resources/config")).unwrap();
+        fs::write(temp.path().join("vars/deploy.groovy"), "def call() { return 'ok' }\n").unwrap();
+        fs::write(temp.path().join("src/example/Deploy.groovy"), "package example\nclass Deploy {}\n").unwrap();
+        fs::write(temp.path().join("resources/config/default.yml"), "timeout: 30\n").unwrap();
+
+        let result = scan_checkout(
+            &config("main"),
+            temp.path(),
+            "0123456789abcdef0123456789abcdef01234567",
+        ).unwrap();
+        let paths: Vec<_> = result.source_files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, vec![
+            "resources/config/default.yml",
+            "src/example/Deploy.groovy",
+            "vars/deploy.groovy",
+        ]);
+        assert_eq!(result.source_files[0].content, b"timeout: 30\n");
+    }
 }

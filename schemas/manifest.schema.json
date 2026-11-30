@@ -93,6 +93,24 @@
         "pattern": "^[a-f0-9]{64}$"
       }
     },
+    "sourceFiles": {
+      "type": "array",
+      "description": "Pinned Shared Library files included in this offline package. Every path is also listed in checksums.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "sourceId", "repository", "revision", "relativePath", "size", "sha256"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "sourceId": {"type": "string", "minLength": 1},
+          "repository": {"type": "string", "minLength": 1},
+          "revision": {"type": "string", "pattern": "^[a-fA-F0-9]{40}$"},
+          "relativePath": {"type": "string", "minLength": 1},
+          "size": {"type": "integer", "minimum": 0},
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+        }
+      }
+    },
     "toolVersions": {
       "type": "object",
       "additionalProperties": {

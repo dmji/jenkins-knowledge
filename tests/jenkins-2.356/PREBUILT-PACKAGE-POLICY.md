@@ -9,7 +9,7 @@ A package is accepted only when all of the following hold:
 - Pipeline GDSL and the pinned `gsa-examples` Shared Library source are collected successfully.
 - Runtime opens the package, verifies its checksums, and returns results for the required Pipeline, plugin, and Shared Library smoke queries.
 - No required source is unavailable, permission-denied, failed, or skipped.
-- The package contains only `catalog.json` and `manifest.json`; cache, credentials, and temporary files remain outside the package.
+- The package contains `catalog.json`, `manifest.json`, and only the checksummed source payloads selected from the configured Shared Library (`vars/`, `src/`, and `resources/`). Each payload is pinned to its recorded Git commit and carries source provenance. Cache, credentials, temporary files, symlinks, and generated build output remain outside the package.
 
 ## Explicitly accepted partial outcome
 
