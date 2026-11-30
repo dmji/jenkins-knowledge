@@ -242,7 +242,11 @@ fn cli_resolves_symbols_and_reads_complete_or_bounded_source() {
     );
 
     let full = run(&package, &["source", package_path]);
-    assert!(full.status.success(), "{}", String::from_utf8_lossy(&full.stderr));
+    assert!(
+        full.status.success(),
+        "{}",
+        String::from_utf8_lossy(&full.stderr)
+    );
     let full: Value = serde_json::from_slice(&full.stdout).unwrap();
     assert_eq!(full["content"], expected);
     assert_eq!(full["complete"], true);
