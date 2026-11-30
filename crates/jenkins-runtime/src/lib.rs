@@ -1121,7 +1121,7 @@ fn validate_source_files(manifest: &Value, catalog: &Value, package_dir: &Path) 
             || Path::new(relative).components().any(|part| !matches!(part, Component::Normal(_))) {
             return Err(RuntimeError(format!("unsafe Shared Library relative path '{relative}'")));
         }
-        if !seen_paths.insert(path.to_owned(), ()) {
+        if seen_paths.insert(path.to_owned(), ()).is_some() {
             return Err(RuntimeError(format!("duplicate Shared Library source path '{path}'")));
         }
         let source = sources.get(source_id)
@@ -1141,7 +1141,7 @@ fn validate_source_files(manifest: &Value, catalog: &Value, package_dir: &Path) 
             return Err(RuntimeError(format!("source file size mismatch for '{path}'")));
         }
         let identity = format!("{source_id}\n{relative}");
-        if !seen_sources.insert(identity.clone(), ()) {
+        if seen_sources.insert(identity.clone(), ()).is_some() {
             return Err(RuntimeError(format!("duplicate Shared Library relative path '{relative}' for source '{source_id}'")));
         }
     }
