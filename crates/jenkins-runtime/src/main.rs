@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use std::{env, process};
 
 fn usage() {
-    eprintln!("Usage: jenkins-runtime --package <dir|manifest.json> [--profile <name>] <command> [arguments] [--kind <kind>] [--source <source-id>] [--controller <id|name|url>] [--source-kind <kind>] [--plugin <id>] [--owner <name>] [--type <type>] [--context <context>] [--confidence <level>] [--limit <1..100>] [--offset <0..10000>] [--start-line <n> --end-line <n>] [--max-bytes <1..1048576>] [--format json|text]");
+    eprintln!("Usage: jenkins-runtime --package <dir|manifest.json> [--profile <name>] <command> [arguments] [--kind <kind>] [--source <source-id>] [--controller <id|name|url>] [--source-kind <kind>] [--plugin <id>] [--owner <name>] [--type <type>] [--context <context>] [--confidence <level>] [--limit <1..100>] [--offset <0..10000>] [--start-line <n> --end-line <n>] [--max-bytes <1..1048576>] [--byte-offset <n>] [--format json|text]");
     eprintln!("Commands: search <query>, list, get <name-or-id>, examples <name-or-id>, step <step-name>, steps, globals, declarative, types, library-symbols, plugin-symbols, controller, plugins, sources, source-files [--source <id>], symbol-source <name-or-id>, source <package-relative-path>, coverage, compatibility");
 }
 
@@ -33,6 +33,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut start_line = None;
     let mut end_line = None;
     let mut max_bytes = None;
+    let mut byte_offset = 0usize;
     let mut format = "json".to_owned();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -52,6 +53,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--start-line" => start_line = Some(args.next().ok_or("missing value for --start-line")?.parse()?),
             "--end-line" => end_line = Some(args.next().ok_or("missing value for --end-line")?.parse()?),
             "--max-bytes" => max_bytes = Some(args.next().ok_or("missing value for --max-bytes")?.parse()?),
+            "--byte-offset" => byte_offset = args.next().ok_or("missing value for --byte-offset")?.parse()?,
             "--format" => format = args.next().ok_or("missing value for --format")?,
             "-h" | "--help" => {
                 usage();
@@ -102,7 +104,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "sources" => json!({"profile": runtime.profile(), "sources": runtime.source_details()}),
         "source-files" => runtime.source_files(source.as_deref(), offset, limit)?,
         "symbol-source" => runtime.source_for_symbol(query)?,
-        "source" => runtime.read_source_file(query, line_range, max_bytes)?,
+        "source" => runtime.read_source_file(query, line_range, max_bytes, byte_offset)?,
         "steps" | "globals" | "declarative" | "types" | "library-symbols" | "plugin-symbols" => {
             let mut options = search_options.clone();
             let result_key = match command.as_str() {

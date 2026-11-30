@@ -391,9 +391,13 @@ impl Runtime {
         package_path: &str,
         line_range: Option<(usize, usize)>,
         max_bytes: Option<usize>,
+        byte_offset: usize,
     ) -> Result<Value, RuntimeError> {
-        if line_range.is_some() && max_bytes.is_some() {
-            return Err(RuntimeError("--start-line/--end-line cannot be combined with --max-bytes".into()));
+        if line_range.is_some() && (max_bytes.is_some() || byte_offset > 0) {
+            return Err(RuntimeError("line ranges cannot be combined with byte limits or offsets".into()));
+        }
+        if byte_offset > 0 && max_bytes.is_none() {
+            return Err(RuntimeError("--byte-offset requires --max-bytes".into()));
         }
         let file_path = resolve_package_file(&self.package_dir, package_path)?;
         let file = self.manifest["sourceFiles"].as_array().into_iter().flatten()
@@ -440,16 +444,20 @@ impl Runtime {
             response["range"] = json!({"startLine":start_line,"endLine":end_line});
             response["totalLines"] = json!(lines.len());
         } else {
-            let mut selected_len = contents.len().min(limit);
-            let truncated = contents.len() > limit;
-            if truncated {
-                if let Err(error) = std::str::from_utf8(&contents[..selected_len]) {
-                    if error.error_len().is_none() {
-                        selected_len = error.valid_up_to();
-                    }
+            if byte_offset > contents.len() || (byte_offset == contents.len() && !contents.is_empty()) {
+                return Err(RuntimeError(format!("byte offset {byte_offset} is outside source file ({} bytes)", contents.len())));
+            }
+            let requested_end = byte_offset.saturating_add(limit).min(contents.len());
+            let mut end_offset = requested_end;
+            if let Ok(text) = std::str::from_utf8(&contents) {
+                if !text.is_char_boundary(byte_offset) {
+                    return Err(RuntimeError(format!("byte offset {byte_offset} is not a UTF-8 character boundary")));
+                }
+                while end_offset > byte_offset && !text.is_char_boundary(end_offset) {
+                    end_offset -= 1;
                 }
             }
-            let selected = &contents[..selected_len];
+            let selected = &contents[byte_offset..end_offset];
             match std::str::from_utf8(selected) {
                 Ok(text) => {
                     response["content"] = Value::String(text.to_owned());
@@ -460,10 +468,16 @@ impl Runtime {
                     response["encoding"] = Value::String("hex".into());
                 }
             }
-            response["complete"] = json!(!truncated);
+            let complete = byte_offset == 0 && end_offset == contents.len();
+            let truncated = end_offset < contents.len();
+            response["complete"] = json!(complete);
             response["truncated"] = json!(truncated);
+            response["startByteOffset"] = json!(byte_offset);
+            response["range"] = if complete { Value::Null } else {
+                json!({"startByteOffset":byte_offset,"endByteOffset":end_offset})
+            };
             if truncated {
-                response["nextByteOffset"] = json!(selected_len);
+                response["nextByteOffset"] = json!(end_offset);
             }
             if let Ok(text) = std::str::from_utf8(&contents) {
                 response["totalLines"] = json!(text.split_inclusive('\n').count());

@@ -205,6 +205,12 @@ fn cli_resolves_symbols_and_reads_complete_or_bounded_source() {
     assert_eq!(partial["complete"], false);
     assert_eq!(partial["nextByteOffset"], 8);
 
+    let continued = run(&package, &["source", package_path, "--max-bytes", "8", "--byte-offset", "8"]);
+    assert!(continued.status.success(), "{}", String::from_utf8_lossy(&continued.stderr));
+    let continued: Value = serde_json::from_slice(&continued.stdout).unwrap();
+    assert_eq!(continued["startByteOffset"], 8);
+    assert_eq!(continued["content"], "(Map con");
+
     let human = run(&package, &["--format", "text", "source", package_path]);
     assert!(human.status.success(), "{}", String::from_utf8_lossy(&human.stderr));
     assert!(String::from_utf8_lossy(&human.stdout).contains("def call(Map config)"));
