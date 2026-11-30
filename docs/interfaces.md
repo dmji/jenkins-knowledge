@@ -1,34 +1,42 @@
 ---
-title: LSP and MCP interfaces
+title: Editor and agent interfaces
 ---
 
 # Use Jenkins Knowledge from editors and AI agents
 
 Neovim users can follow the dedicated [Neovim 0.12.6 and LazyVim setup guide]({{ '/neovim.html' | relative_url }}). It uses the same `jenkins-lsp` server described below.
 
-Jenkins Knowledge exposes one selected Knowledge Package through two complementary interfaces:
+Jenkins Knowledge exposes one selected Knowledge Package through three complementary interfaces:
 
 - **Language Server Protocol (LSP)** gives an editor contextual assistance while a developer writes a Jenkinsfile.
-- **Model Context Protocol (MCP)** gives an AI agent or MCP-compatible client structured access to the same catalog.
+- **Skill + Runtime CLI** gives an AI agent an on-demand workflow for targeted search, exact symbol details, pinned Shared Library source, examples, controller/plugin evidence, and compatibility.
+- **Model Context Protocol (MCP)** gives an MCP-compatible client structured access to catalog tools and resources. It is optional for OpenCode and other clients that can invoke the CLI.
 
-Both interfaces use the read-only Runtime. Neither connects to Jenkins or Git, runs a Pipeline, refreshes a package, or substitutes for the administrative Builder. Builder collects the target controller and configured Shared Libraries; the package records the Core/plugin snapshot and evidence that the two interfaces expose.
+All three surfaces use the read-only Runtime and the same selected package. None connects to Jenkins or Git, runs a Pipeline, refreshes a package, or substitutes for the administrative Builder. Builder collects the target controller and configured Shared Libraries; the package records the Core/plugin snapshot and evidence exposed by the consumers.
 
-Use LSP for inline authoring assistance. Use MCP when an agent needs to search, inspect, compare, and explain catalog data. OpenCode consumes MCP; it does not automatically use the LSP integration.
+Use LSP for inline authoring assistance. Use the Skill-first CLI path as the recommended OpenCode workflow. Use MCP only when a client needs native MCP tool/resource discovery or cannot invoke the local CLI.
 
 ## Choose an interface
 
-| Task | LSP in an editor | MCP in an agent |
-|---|---|---|
-| Complete a Pipeline step while typing | Yes, in supported Jenkinsfile documents | Search and retrieve step metadata; no inline completion |
-| Inspect overloads, parameters, and return types | Hover | get_api_details / get_pipeline_step |
-| Navigate to a source definition | Yes, when safe revision-pinned source evidence exists | Returns source provenance; the agent can explain it, but MCP does not open editor navigation |
-| Show evidence-based diagnostics | Yes, for verified context/plugin/CPS/Sandbox evidence | Returns the same evidence in tool results; no live editor diagnostics |
-| Search and paginate the catalog | Custom LSP requests | search_api and list_api |
-| Retrieve catalog usage examples | Through symbol details/hover where available | get_usage_examples |
-| Inspect controller/plugin inventory and package compatibility | Custom LSP requests | get_controller_inventory and get_package_compatibility |
-| Ask an AI agent to use Jenkins-specific context | Not an agent interface | Yes; OpenCode is the worked example below |
+| Task | LSP in an editor | Skill + CLI in an agent | MCP in an agent |
+|---|---|---|---|
+| Complete a Pipeline step while typing | Yes, in supported Jenkinsfile documents | No; query before authoring | No inline completion |
+| Inspect overloads, parameters, and return types | Hover | `get`, `step` | `get_api_details`, `get_pipeline_step` |
+| Inspect a pinned Shared Library implementation | Go to definition when safe source evidence exists | `symbol-source` then `source` | Provenance only; no source-file read tool |
+| Search and paginate the catalog | Custom LSP requests | `search`, `list` | `search_api`, `list_api` |
+| Retrieve catalog usage examples | Through symbol details/hover where available | `examples` | `get_usage_examples` |
+| Inspect controller/plugin inventory and compatibility | Custom LSP requests | `controller`, `plugins`, `compatibility` | `get_controller_inventory`, `get_package_compatibility` |
+| Ask an AI agent to use Jenkins-specific context | Not an agent interface | Recommended for OpenCode | Optional MCP-native integration |
 
-Both interfaces read the same package and preserve its profile, source revisions, confidence, and unknown values. Neither proves that a Pipeline will execute successfully on a live controller.
+All interfaces preserve the package profile, source revisions, confidence, and unknown values. None proves that a Pipeline will execute successfully on a live controller.
+
+## OpenCode: Skill-first CLI integration (recommended)
+
+The portable Skill lives at `.agents/skills/jenkins-knowledge/SKILL.md`. OpenCode discovers this project-compatibility path; no `opencode.json` MCP configuration or persistent server is required. Set `JENKINS_KNOWLEDGE_PACKAGE` in the shell that launches OpenCode and ensure `jenkins-runtime` is on `PATH`.
+
+Start with the [OpenCode Skill-first setup guide]({{ '/reference-deployment/integration/opencode-skill.html' | relative_url }}). The Skill directs the agent to use the selected package, search narrowly, inspect exact symbol details, read pinned Shared Library source when available, and report missing evidence rather than guessing.
+
+The Skill is loaded on demand. It keeps the default context surface to its ID/name/description and loads the full workflow only when selected. The detailed [Skill-first vs MCP evaluation]({{ '/skill-first-evaluation.html' | relative_url }}) compares realistic tasks, call counts, context footprint, and operational complexity.
 
 ## LSP: editor assistance for Jenkinsfiles
 
@@ -239,9 +247,9 @@ A client can search for a step, inspect its exact metadata, and then retrieve ex
 
 These calls return data only if the selected package contains the requested symbol/example. An empty result means the package did not expose a matching entry; it does not prove that the live controller lacks the API.
 
-## OpenCode: first-class AI-agent integration
+## Optional OpenCode MCP integration
 
-OpenCode connects to local MCP servers over stdio. Its current configuration format places named servers under mcp.servers, uses type local, and passes the executable and its arguments as a command array. The server name prefixes tool names. See the official [OpenCode MCP server guide](https://opencode.ai/docs/mcp-servers/), [configuration reference](https://opencode.ai/docs/config/), and [CLI command reference](https://opencode.ai/docs/cli/commands).
+This section is optional. OpenCode can connect to local MCP servers over stdio when native MCP tool/resource discovery is required. Its current configuration format places named servers under mcp.servers, uses type local, and passes the executable and its arguments as a command array. The server name prefixes tool names. The recommended Skill-first workflow above does not need this configuration. See the official [OpenCode MCP server guide](https://opencode.ai/docs/mcp-servers/), [configuration reference](https://opencode.ai/docs/config/), and [CLI command reference](https://opencode.ai/docs/cli/commands).
 
 ### Prerequisites and package selection
 
@@ -374,7 +382,7 @@ Other useful prompts:
 - "Summarize the controller inventory and collection outcomes. Which Core/plugin/Java facts are known, unavailable, or not collected?"
 - "Compare this package with Core 2.480.0, Java 17, and the plugin versions I provide. Report differences and explain why a match does not prove runtime compatibility."
 
-### Troubleshooting OpenCode
+### Troubleshooting optional OpenCode MCP
 
 | Symptom | Check |
 |---|---|
@@ -392,7 +400,7 @@ Other useful prompts:
 - A package is a snapshot. Its collection profile and per-source outcomes determine what the interfaces can know. Missing data remains unknown, not absent.
 - MCP tools and resources expose catalog data; they are not a general Jenkins administration API, shell, Script Console, or build trigger.
 - LSP diagnostics are evidence-based and conservative. They are not a Groovy compiler or complete Pipeline validator.
-- OpenCode uses MCP only. This guide does not claim that OpenCode consumes LSP or that an MCP tool call triggers editor features.
+- OpenCode's recommended path is the Skill + Runtime CLI. MCP remains an optional compatibility interface for clients that require native MCP tools/resources. OpenCode does not automatically consume the LSP integration, and an MCP tool call does not trigger editor features.
 
 ## Implementation references
 
