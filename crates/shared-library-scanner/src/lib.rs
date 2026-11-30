@@ -248,6 +248,9 @@ fn collect_snapshot_files(
             continue;
         }
         if metadata.is_dir() {
+            if entry.file_name().to_str().is_some_and(|name| matches!(name, ".git" | ".gradle" | ".idea" | "build" | "dist" | "node_modules" | "out" | "target")) {
+                continue;
+            }
             collect_snapshot_files(&path, checkout, depth + 1, output, total_bytes, entry_count, limits)?;
             continue;
         }
@@ -1527,9 +1530,9 @@ class Service<T> extends BaseService implements Runnable, Closeable {
         fs::create_dir_all(temp.path().join("vars")).unwrap();
         fs::create_dir_all(temp.path().join("src/example")).unwrap();
         fs::create_dir_all(temp.path().join("resources/config")).unwrap();
-        fs::write(temp.path().join("vars/deploy.groovy"), "def call() { return 'ok' }\\n").unwrap();
-        fs::write(temp.path().join("src/example/Deploy.groovy"), "package example\\nclass Deploy {}\\n").unwrap();
-        fs::write(temp.path().join("resources/config/default.yml"), "timeout: 30\\n").unwrap();
+        fs::write(temp.path().join("vars/deploy.groovy"), "def call() { return 'ok' }\n").unwrap();
+        fs::write(temp.path().join("src/example/Deploy.groovy"), "package example\nclass Deploy {}\n").unwrap();
+        fs::write(temp.path().join("resources/config/default.yml"), "timeout: 30\n").unwrap();
 
         let result = scan_checkout(
             &config("main"),
@@ -1542,6 +1545,6 @@ class Service<T> extends BaseService implements Runnable, Closeable {
             "src/example/Deploy.groovy",
             "vars/deploy.groovy",
         ]);
-        assert_eq!(result.source_files[0].content, b"timeout: 30\\n");
+        assert_eq!(result.source_files[0].content, b"timeout: 30\n");
     }
 }

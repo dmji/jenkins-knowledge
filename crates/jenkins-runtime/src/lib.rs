@@ -1080,13 +1080,18 @@ fn resolve_package_file(package_dir: &Path, name: &str) -> Result<PathBuf, Runti
 }
 
 fn validate_source_files(manifest: &Value, catalog: &Value, package_dir: &Path) -> Result<(), RuntimeError> {
-    let Some(entries) = manifest.get("sourceFiles") else { return Ok(()); };
+    let checksums = manifest["checksums"].as_object()
+        .ok_or_else(|| RuntimeError("manifest.checksums must be an object".into()))?;
+    let Some(entries) = manifest.get("sourceFiles") else {
+        if checksums.keys().any(|path| path.starts_with("sources/")) {
+            return Err(RuntimeError("checksummed Shared Library source payloads require sourceFiles metadata".into()));
+        }
+        return Ok(());
+    };
     let entries = entries.as_array().ok_or_else(|| RuntimeError("manifest.sourceFiles must be an array".into()))?;
     if entries.len() > MAX_CHECKSUM_ENTRIES {
         return Err(RuntimeError(format!("source file entry count exceeds limit ({MAX_CHECKSUM_ENTRIES})")));
     }
-    let checksums = manifest["checksums"].as_object()
-        .ok_or_else(|| RuntimeError("manifest.checksums must be an object".into()))?;
     let sources: BTreeMap<&str, &Value> = catalog["sources"].as_array().into_iter().flatten()
         .filter_map(|source| source["id"].as_str().map(|id| (id, source)))
         .collect();
@@ -1104,12 +1109,14 @@ fn validate_source_files(manifest: &Value, catalog: &Value, package_dir: &Path) 
         let size = entry["size"].as_u64()
             .ok_or_else(|| RuntimeError(format!("sourceFiles entry '{path}' has invalid size")))?;
         if !path.starts_with("sources/") || path.contains('\\') || path.contains('\0')
+            || path.split('/').any(|part| part.is_empty() || part == "." || part == "..")
             || Path::new(path).is_absolute()
             || Path::new(path).components().any(|part| !matches!(part, Component::Normal(_))) {
             return Err(RuntimeError(format!("unsafe Shared Library source path '{path}'")));
         }
         if !["vars/", "src/", "resources/"].iter().any(|prefix| relative.starts_with(prefix))
             || relative.contains('\\') || relative.contains('\0')
+            || relative.split('/').any(|part| part.is_empty() || part == "." || part == "..")
             || Path::new(relative).is_absolute()
             || Path::new(relative).components().any(|part| !matches!(part, Component::Normal(_))) {
             return Err(RuntimeError(format!("unsafe Shared Library relative path '{relative}'")));
@@ -1137,6 +1144,9 @@ fn validate_source_files(manifest: &Value, catalog: &Value, package_dir: &Path) 
         if !seen_sources.insert(identity.clone(), ()) {
             return Err(RuntimeError(format!("duplicate Shared Library relative path '{relative}' for source '{source_id}'")));
         }
+    }
+    if checksums.keys().any(|path| path.starts_with("sources/") && !seen_paths.contains_key(path)) {
+        return Err(RuntimeError("checksummed Shared Library source payload is missing sourceFiles metadata".into()));
     }
     Ok(())
 }
