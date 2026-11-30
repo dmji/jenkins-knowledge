@@ -8,14 +8,15 @@ The loader rejects oversized inputs before parsing or retaining their contents. 
 
 | Limit | Default |
 |---|---:|
-| Manifest JSON | 1 MiB |
-| Checksum entries | 10,000 |
+| Manifest JSON | 4 MiB |
+| Checksum entries | 20,000 |
 | Each checksummed package file | 64 MiB |
 | Aggregate manifest and checksummed files | 256 MiB |
 | Catalog sources | 10,000 |
 | Catalog symbols | 100,000 |
+| Source file output | 1 MiB per read |
 
-The manifest and each checksummed file are read through a bounded reader. Every declared file is checksum-verified, but only the catalog bytes are retained after verification; other file buffers are released before the next file is read. Package paths must remain regular files inside the package directory and cannot traverse symlinks.
+The manifest and each checksummed file are read through a bounded reader. Every declared file is checksum-verified when the package opens. Catalog bytes are retained; source payloads remain on disk and are loaded on demand through the bounded source-read API. Each source read rechecks the declared size and SHA-256. Package paths must remain regular files inside the package directory and cannot traverse symlinks.
 
 Limits are intentionally not user-configurable: changing them changes the maximum resource exposure of every Runtime consumer. Exceeded limits return explicit errors naming the violated ceiling.
 
@@ -75,3 +76,24 @@ jenkins-runtime --package ./knowledge-package sources
 Search/list results also carry controller identity and `executionConstraintsSummary`, with missing evidence explicitly marked `unknown`. `get` and `step` results preserve catalog confidence, evidence, source revision, and profile. They add `members` only when member declarations are linked to a class by `declaringClass` (plus properties embedded in the class record), and `typeReferences` for catalog-declared superclass, interface, return, and parameter types. Each type reference reports `resolved`, `partial`, `ambiguous`, `unknown`, or `inaccessible`; Runtime does not guess a type relationship from a matching word. Member status similarly distinguishes `available`, `partial`, `unknown`, and `inaccessible`. `executionConstraintsSummary` exposes CPS, Sandbox, declared contexts, and plugin availability. Missing evidence is reported as `unknown`, never upgraded to verified. Raw catalog `executionConstraints`, `availability`, `confidence`, and `provenance` remain unchanged.
 
 The MCP server exposes the same filters on `search_api` and `list_api` (`controller`, `sourceKind`, `context` are additive inputs). Read-only resources include controller metadata, plugin inventory, sources, Pipeline steps, globals, Declarative constructs, Groovy types/members, plugin symbols, and Shared Library symbols. Symbol resources are paginated with `?offset=0&limit=50`; `jenkins://catalog/types` and `jenkins://catalog/pipeline-steps` return detailed records. Existing tools and resources remain available.
+
+## Shared Library source retrieval
+
+The package manifest's `sourceFiles` index maps each payload to its Shared Library source ID, repository, resolved commit, original relative path, byte size, and SHA-256. Older packages without this additive index remain valid and report no packaged source payloads.
+
+```sh
+# Find a symbol, then resolve its pinned implementation
+jenkins-runtime --package ./package search deployApp --source-kind shared-library
+jenkins-runtime --package ./package get platform-lib:deployApp
+jenkins-runtime --package ./package symbol-source platform-lib:deployApp
+
+# List files in a library (bounded pages) and read the complete file
+jenkins-runtime --package ./package source-files --source platform-lib --limit 50
+jenkins-runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy
+
+# Read a one-based inclusive line range, or explicitly request a byte-limited partial response
+jenkins-runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --start-line 10 --end-line 30
+jenkins-runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --max-bytes 4096
+```
+
+`source-files` supports `--source`, `--offset`, and `--limit` (1–100). `symbol-source` resolves file-level provenance from the catalog to the matching package payloads. `source` accepts a package-relative payload path; full reads return the complete file or an explicit error. Line ranges are one-based and inclusive and require UTF-8. Binary files are returned as hex. The default/hard output ceiling is 1 MiB per read. An explicit `--max-bytes` may return a partial payload, marked with `truncated: true`, `complete: false`, and `nextByteOffset`; it never presents a partial file as complete. Use `--format text` for concise interactive output; JSON is the default for agents.

@@ -40,3 +40,18 @@ The Jenkins LSP uses Runtime search for completion and hover, preserving the sam
 ## MCP
 
 See [MCP server documentation](mcp.md) for tool and resource schemas. MCP `search_api` and `list_api` expose the same filters and limits as the Runtime API, and `jenkins://catalog/coverage` returns coverage for the loaded profile.
+
+## Shared Library source retrieval
+
+The Runtime exposes the same bounded source index and file reader to CLI, MCP, and LSP consumers. Use the symbol ID to resolve exact file provenance, then read the package-relative payload path:
+
+```sh
+jenkins-runtime --package ./package search deployApp --source-kind shared-library
+jenkins-runtime --package ./package get platform-lib:deployApp
+jenkins-runtime --package ./package symbol-source platform-lib:deployApp
+jenkins-runtime --package ./package source-files --source platform-lib --limit 50
+jenkins-runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy
+jenkins-runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --start-line 10 --end-line 30
+```
+
+Exact reads return the complete file. Optional line ranges are one-based and inclusive; explicit `--max-bytes` responses are marked as truncated and include the next byte offset. Reads are local, checksum-verified, and bounded to 1 MiB. Use `--format text` for interactive output or the default JSON for agent workflows.

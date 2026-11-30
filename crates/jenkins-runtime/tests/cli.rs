@@ -12,7 +12,7 @@ fn package() -> tempfile::TempDir {
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
     let source_path = "sources/0123456789abcdef/vars/deployApp.groovy";
-    let source_contents = b"def call(Map config) {\\n    println config\\n}\\n";
+    let source_contents = b"def call(Map config) {\n    println config\n}\n";
     let source_file = directory.path().join(source_path);
     fs::create_dir_all(source_file.parent().unwrap()).unwrap();
     fs::write(&source_file, source_contents).unwrap();
@@ -169,7 +169,7 @@ fn cli_keeps_profile_isolation_explicit() {
 fn cli_resolves_symbols_and_reads_complete_or_bounded_source() {
     let package = package();
     let package_path = "sources/0123456789abcdef/vars/deployApp.groovy";
-    let expected = "def call(Map config) {\\n    println config\\n}\\n";
+    let expected = "def call(Map config) {\n    println config\n}\n";
 
     let files = run(&package, &["source-files", "--source", "platform-lib"]);
     assert!(files.status.success(), "{}", String::from_utf8_lossy(&files.stderr));
@@ -194,7 +194,7 @@ fn cli_resolves_symbols_and_reads_complete_or_bounded_source() {
     let range = run(&package, &["source", package_path, "--start-line", "2", "--end-line", "2"]);
     assert!(range.status.success(), "{}", String::from_utf8_lossy(&range.stderr));
     let range: Value = serde_json::from_slice(&range.stdout).unwrap();
-    assert_eq!(range["content"], "    println config\\n");
+    assert_eq!(range["content"], "    println config\n");
     assert_eq!(range["complete"], false);
     assert_eq!(range["range"]["startLine"], 2);
 
