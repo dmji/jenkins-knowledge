@@ -245,6 +245,17 @@ fn cli_resolves_symbols_and_reads_complete_or_bounded_source() {
         "0123456789abcdef0123456789abcdef01234567"
     );
 
+    let examples = run(&package, &["examples", "platform-lib:deployApp"]);
+    assert!(
+        examples.status.success(),
+        "{}",
+        String::from_utf8_lossy(&examples.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&examples.stdout)
+            .contains("deployApp([environment: 'test'])")
+    );
+
     let full = run(&package, &["source", package_path]);
     assert!(
         full.status.success(),
