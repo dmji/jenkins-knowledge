@@ -52,6 +52,7 @@ jenkins-runtime --package ./package symbol-source platform-lib:deployApp
 jenkins-runtime --package ./package source-files --source platform-lib --limit 50
 jenkins-runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy
 jenkins-runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --start-line 10 --end-line 30
+jenkins-runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --max-bytes 4096 --byte-offset 4096
 ```
 
-Exact reads return the complete file. Optional line ranges are one-based and inclusive; explicit `--max-bytes` responses are marked as truncated and include the next byte offset. Reads are local, checksum-verified, and bounded to 1 MiB. Use `--format text` for interactive output or the default JSON for agent workflows.
+Exact reads return the complete file. Optional line ranges are one-based and inclusive; explicit `--max-bytes` responses are marked as truncated and include the next byte offset; pass that value as `--byte-offset` to continue. Reads are local, checksum-verified, and bounded to 1 MiB. Use `--format text` for interactive output or the default JSON for agent workflows.

@@ -16,3 +16,5 @@ Runtime is a local read-only consumer. It does not contact Jenkins/Git, use coll
 Use the release executable in production rather than invoking Cargo per query. Package is mandatory unless `JENKINS_KNOWLEDGE_PACKAGE` is set. Optional `--profile` must match the manifest. Mount the package read-only. Results include profile, source snapshot, confidence, and provenance.
 
 Source retrieval stays local and offline. `symbol-source` resolves catalog provenance to the exact packaged file and pinned revision; `source-files` lists the selected library's payloads in bounded pages; `source` reads a package-relative path. Exact reads return the complete file, while one-based inclusive line ranges and explicit byte-limited partial reads are clearly identified in JSON output.
+
+For large source payloads, use `--max-bytes` with `--byte-offset` to page through the file. The JSON response reports `startByteOffset`, `nextByteOffset`, and `truncated`; byte offsets for UTF-8 text must fall on character boundaries.
