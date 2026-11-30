@@ -94,14 +94,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let output = match command.as_str() {
         "search" | "list" => {
             let page = runtime.search_page(&search_options, offset)?;
+            let returned = page.results.len();
+            let next_offset = if page.has_more { Some(page.offset + returned) } else { None };
             json!({
                 "profile": runtime.profile(),
                 "offset": page.offset,
                 "limit": page.limit,
                 "total": page.total,
-                "returned": page.results.len(),
+                "returned": returned,
                 "hasMore": page.has_more,
-                "nextOffset": if page.has_more { Some(page.offset + page.results.len()) } else { None },
+                "nextOffset": next_offset,
                 "results": page.results
             })
         },
@@ -124,12 +126,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 _ => { options.source_kind = Some("plugin".into()); "symbols" }
             };
             let page = runtime.search_page(&options, offset)?;
+            let page_offset = page.offset;
+            let page_total = page.total;
+            let page_limit = page.limit;
+            let page_has_more = page.has_more;
+            let returned = page.results.len();
+            let next_offset = if page_has_more { Some(page_offset + returned) } else { None };
             let results = if matches!(command.as_str(), "steps" | "types") {
                 page.results.iter().filter_map(|symbol| symbol["id"].as_str().and_then(|id| {
                     if command == "steps" { runtime.pipeline_step(id).ok() } else { runtime.get(id).ok() }
                 })).collect::<Vec<_>>()
             } else { page.results };
-            let mut response = json!({"profile": runtime.profile(), "offset": page.offset, "total": page.total, "returned": page.results.len(), "limit": page.limit, "hasMore": page.has_more, "nextOffset": if page.has_more { Some(page.offset + page.results.len()) } else { None }});
+            let mut response = json!({"profile": runtime.profile(), "offset": page_offset, "total": page_total, "returned": returned, "limit": page_limit, "hasMore": page_has_more, "nextOffset": next_offset});
             response[result_key] = json!(results);
             response
         },
@@ -159,6 +167,11 @@ fn render_text(command: &str, output: &Value) -> String {
                 file["sourceId"].as_str().unwrap_or("unknown source"),
                 file["revision"].as_str().unwrap_or("unknown revision")
             );
+            if let Some(start) = output["range"]["startLine"].as_u64() {
+                rendered.push_str(&format!("[lines {}-{}]\n", start, output["range"]["endLine"]));
+            } else if let Some(start) = output["range"]["startByteOffset"].as_u64() {
+                rendered.push_str(&format!("[bytes {}-{}]\n", start, output["range"]["endByteOffset"]));
+            }
             if let Some(content) = output["content"].as_str() {
                 rendered.push_str(content);
             } else if let Some(content) = output["contentHex"].as_str() {
