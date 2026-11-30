@@ -16,6 +16,7 @@ pub mod groovy;
 pub const DEFAULT_SEARCH_LIMIT: usize = 50;
 pub const MAX_SEARCH_RESULTS: usize = 100;
 pub const MAX_SEARCH_OFFSET: usize = 10_000;
+pub const MAX_SOURCE_OUTPUT_BYTES: usize = 1_048_576;
 const MAX_MANIFEST_BYTES: u64 = 4_194_304;
 const MAX_CHECKSUM_ENTRIES: usize = 20_000;
 const MAX_PACKAGE_FILE_BYTES: u64 = 67_108_864;
@@ -85,6 +86,7 @@ pub struct Runtime {
     source_index: BTreeMap<String, usize>,
     symbol_index: BTreeMap<String, Vec<usize>>,
     member_index: BTreeMap<String, Vec<usize>>,
+    package_dir: PathBuf,
 }
 
 #[derive(Debug)]
@@ -150,7 +152,7 @@ impl Runtime {
     pub(crate) fn from_validated_parts(manifest: Value, catalog: Value) -> Self {
         let source_index = build_source_index(&catalog);
         let (symbol_index, member_index) = build_symbol_indexes(&catalog);
-        Self { manifest, catalog, source_index, symbol_index, member_index }
+        Self { manifest, catalog, source_index, symbol_index, member_index, package_dir: PathBuf::new() }
     }
 
     pub fn open(path: impl AsRef<Path>) -> Result<Self, RuntimeError> {
@@ -261,7 +263,10 @@ impl Runtime {
         }
         let source_index = build_source_index(&catalog);
         let (symbol_index, member_index) = build_symbol_indexes(&catalog);
-        Ok(Self { manifest, catalog, source_index, symbol_index, member_index })
+        let package_dir = fs::canonicalize(package_dir).map_err(|e| {
+            RuntimeError(format!("cannot resolve package directory {}: {e}", package_dir.display()))
+        })?;
+        Ok(Self { manifest, catalog, source_index, symbol_index, member_index, package_dir })
     }
 
     pub fn profile(&self) -> &str {
@@ -301,6 +306,187 @@ impl Runtime {
         self.sources().iter().filter_map(|source| {
             source["id"].as_str().and_then(|id| self.source_detail(id))
         }).collect()
+    }
+
+    fn enrich_source_file(&self, file: &Value) -> Value {
+        let mut detail = file.clone();
+        if let Some(object) = detail.as_object_mut() {
+            let source_id = file["sourceId"].as_str().unwrap_or_default();
+            object.insert("source".into(), self.source_detail(source_id).unwrap_or(Value::Null));
+            object.insert("profile".into(), json!(self.profile()));
+        }
+        detail
+    }
+
+    /// Lists package source payloads in deterministic, bounded pages.
+    pub fn source_files(
+        &self,
+        source_id: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<Value, RuntimeError> {
+        if offset > MAX_SEARCH_OFFSET {
+            return Err(RuntimeError(format!("source file offset exceeds limit ({MAX_SEARCH_OFFSET})")));
+        }
+        if !(1..=MAX_SEARCH_RESULTS).contains(&limit) {
+            return Err(RuntimeError(format!("source file limit must be between 1 and {MAX_SEARCH_RESULTS}")));
+        }
+        if let Some(id) = source_id {
+            if !self.source_index.contains_key(id) {
+                return Err(RuntimeError(format!("source '{id}' was not found")));
+            }
+        }
+        let mut files: Vec<&Value> = self.manifest["sourceFiles"].as_array().into_iter().flatten()
+            .filter(|file| source_id.is_none_or(|id| file["sourceId"].as_str() == Some(id)))
+            .collect();
+        files.sort_by(|left, right| {
+            left["relativePath"].as_str().cmp(&right["relativePath"].as_str())
+                .then_with(|| left["path"].as_str().cmp(&right["path"].as_str()))
+        });
+        let total = files.len();
+        let selected = files.into_iter().skip(offset).take(limit)
+            .map(|file| self.enrich_source_file(file)).collect::<Vec<_>>();
+        let next_offset = offset + selected.len();
+        Ok(json!({
+            "profile": self.profile(),
+            "sourceId": source_id,
+            "offset": offset,
+            "limit": limit,
+            "total": total,
+            "returned": selected.len(),
+            "hasMore": next_offset < total,
+            "nextOffset": if next_offset < total { Some(next_offset) } else { None },
+            "files": selected
+        }))
+    }
+
+    /// Resolves a symbol's file-level provenance to packaged source payloads.
+    pub fn source_for_symbol(&self, name_or_id: &str) -> Result<Value, RuntimeError> {
+        let symbol = self.get(name_or_id)?;
+        let source_id = symbol["sourceId"].as_str().unwrap_or_default();
+        let provenance = symbol["provenance"].as_array().into_iter().flatten()
+            .filter_map(Value::as_str).collect::<Vec<_>>();
+        let mut files = self.manifest["sourceFiles"].as_array().into_iter().flatten()
+            .filter(|file| {
+                file["sourceId"].as_str() == Some(source_id)
+                    && file["relativePath"].as_str().is_some_and(|path| {
+                        let with_line = format!("{path}:");
+                        provenance.iter().any(|item| *item == path || item.starts_with(&with_line))
+                    })
+            })
+            .map(|file| self.enrich_source_file(file)).collect::<Vec<_>>();
+        files.sort_by(|left, right| left["relativePath"].as_str().cmp(&right["relativePath"].as_str()));
+        Ok(json!({
+            "profile": self.profile(),
+            "symbol": symbol,
+            "sourcePayloadAvailable": !files.is_empty(),
+            "files": files
+        }))
+    }
+
+    /// Reads a declared source payload. Line ranges are one-based and inclusive.
+    /// A byte limit is explicit and returns a marked partial response, never a false complete file.
+    pub fn read_source_file(
+        &self,
+        package_path: &str,
+        line_range: Option<(usize, usize)>,
+        max_bytes: Option<usize>,
+        byte_offset: usize,
+    ) -> Result<Value, RuntimeError> {
+        if line_range.is_some() && (max_bytes.is_some() || byte_offset > 0) {
+            return Err(RuntimeError("line ranges cannot be combined with byte limits or offsets".into()));
+        }
+        if byte_offset > 0 && max_bytes.is_none() {
+            return Err(RuntimeError("--byte-offset requires --max-bytes".into()));
+        }
+        let file_path = resolve_package_file(&self.package_dir, package_path)?;
+        let file = self.manifest["sourceFiles"].as_array().into_iter().flatten()
+            .find(|file| file["path"].as_str() == Some(package_path))
+            .ok_or_else(|| RuntimeError(format!("'{package_path}' is not declared in manifest.sourceFiles")))?;
+        let limit = max_bytes.unwrap_or(MAX_SOURCE_OUTPUT_BYTES);
+        if limit == 0 || limit > MAX_SOURCE_OUTPUT_BYTES {
+            return Err(RuntimeError(format!("source byte limit must be between 1 and {MAX_SOURCE_OUTPUT_BYTES}")));
+        }
+        let contents = read_bounded(&file_path, MAX_SOURCE_OUTPUT_BYTES as u64, package_path)?;
+        if contents.len() as u64 != file["size"].as_u64().unwrap_or(u64::MAX) {
+            return Err(RuntimeError(format!("source file size mismatch for '{package_path}'")));
+        }
+        let actual_digest = hex(&Sha256::digest(&contents));
+        if file["sha256"].as_str() != Some(actual_digest.as_str()) {
+            return Err(RuntimeError(format!("source file checksum mismatch for '{package_path}'")));
+        }
+
+        let mut response = json!({
+            "profile": self.profile(),
+            "file": self.enrich_source_file(file),
+            "totalBytes": contents.len(),
+            "complete": true,
+            "truncated": false,
+            "range": Value::Null,
+            "totalLines": Value::Null,
+            "nextByteOffset": Value::Null
+        });
+        if let Some((start_line, end_line)) = line_range {
+            if start_line == 0 || end_line < start_line {
+                return Err(RuntimeError("line range must be one-based with end line >= start line".into()));
+            }
+            let text = std::str::from_utf8(&contents)
+                .map_err(|_| RuntimeError("line ranges are available only for UTF-8 source files".into()))?;
+            let lines = text.split_inclusive('\n').collect::<Vec<_>>();
+            if end_line > lines.len() {
+                return Err(RuntimeError(format!("requested end line {end_line} exceeds source line count {}", lines.len())));
+            }
+            let selected = lines[start_line - 1..end_line].concat();
+            let complete = start_line == 1 && end_line == lines.len();
+            response["content"] = Value::String(selected);
+            response["encoding"] = Value::String("utf-8".into());
+            response["complete"] = json!(complete);
+            response["range"] = json!({"startLine":start_line,"endLine":end_line});
+            response["totalLines"] = json!(lines.len());
+        } else {
+            if byte_offset > contents.len() || (byte_offset == contents.len() && !contents.is_empty()) {
+                return Err(RuntimeError(format!("byte offset {byte_offset} is outside source file ({} bytes)", contents.len())));
+            }
+            let requested_end = byte_offset.saturating_add(limit).min(contents.len());
+            let mut end_offset = requested_end;
+            if let Ok(text) = std::str::from_utf8(&contents) {
+                if !text.is_char_boundary(byte_offset) {
+                    return Err(RuntimeError(format!("byte offset {byte_offset} is not a UTF-8 character boundary")));
+                }
+                while end_offset > byte_offset && !text.is_char_boundary(end_offset) {
+                    end_offset -= 1;
+                }
+            }
+            if end_offset == byte_offset && end_offset < contents.len() {
+                return Err(RuntimeError(format!("--max-bytes {limit} is too small to include the next complete UTF-8 character")));
+            }
+            let selected = &contents[byte_offset..end_offset];
+            match std::str::from_utf8(selected) {
+                Ok(text) => {
+                    response["content"] = Value::String(text.to_owned());
+                    response["encoding"] = Value::String("utf-8".into());
+                }
+                Err(_) => {
+                    response["contentHex"] = Value::String(hex(selected));
+                    response["encoding"] = Value::String("hex".into());
+                }
+            }
+            let complete = byte_offset == 0 && end_offset == contents.len();
+            let truncated = end_offset < contents.len();
+            response["complete"] = json!(complete);
+            response["truncated"] = json!(truncated);
+            response["startByteOffset"] = json!(byte_offset);
+            response["range"] = if complete { Value::Null } else {
+                json!({"startByteOffset":byte_offset,"endByteOffset":end_offset})
+            };
+            if truncated {
+                response["nextByteOffset"] = json!(end_offset);
+            }
+            if let Ok(text) = std::str::from_utf8(&contents) {
+                response["totalLines"] = json!(text.split_inclusive('\n').count());
+            }
+        }
+        Ok(response)
     }
 
     pub fn controller(&self) -> Option<&Value> {

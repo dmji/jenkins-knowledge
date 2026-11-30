@@ -11,6 +11,28 @@ fn package() -> tempfile::TempDir {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
+    let source_path = "sources/0123456789abcdef/vars/deployApp.groovy";
+    let source_contents = b"def call(Map config) {\n    println config\n}\n";
+    let source_file = directory.path().join(source_path);
+    fs::create_dir_all(source_file.parent().unwrap()).unwrap();
+    fs::write(&source_file, source_contents).unwrap();
+    let source_checksum = Sha256::digest(source_contents)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let resource_path = "sources/0123456789abcdef/resources/config.bin";
+    let resource_contents = [0x00, 0xff, 0x01];
+    let resource_file = directory.path().join(resource_path);
+    fs::create_dir_all(resource_file.parent().unwrap()).unwrap();
+    fs::write(&resource_file, resource_contents).unwrap();
+    let resource_checksum = Sha256::digest(resource_contents)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let mut checksums = serde_json::Map::new();
+    checksums.insert("catalog.json".into(), json!(checksum));
+    checksums.insert(source_path.into(), json!(source_checksum));
+    checksums.insert(resource_path.into(), json!(resource_checksum));
     let mut revisions = serde_json::Map::new();
     let mut provenance = serde_json::Map::new();
     for source in catalog["sources"].as_array().unwrap() {
@@ -36,7 +58,27 @@ fn package() -> tempfile::TempDir {
             "catalog":"catalog.json",
             "sourceRevisions":revisions,
             "provenance":provenance,
-            "checksums":{"catalog.json":checksum},
+            "checksums":checksums,
+            "sourceFiles":[
+                {
+                    "path":source_path,
+                    "sourceId":"platform-lib",
+                    "repository":"https://example.invalid/platform-lib",
+                    "revision":"0123456789abcdef0123456789abcdef01234567",
+                    "relativePath":"vars/deployApp.groovy",
+                    "size":source_contents.len(),
+                    "sha256":source_checksum
+                },
+                {
+                    "path":resource_path,
+                    "sourceId":"platform-lib",
+                    "repository":"https://example.invalid/platform-lib",
+                    "revision":"0123456789abcdef0123456789abcdef01234567",
+                    "relativePath":"resources/config.bin",
+                    "size":resource_contents.len(),
+                    "sha256":resource_checksum
+                }
+            ],
             "toolVersions":{}
         })
         .to_string(),
@@ -142,4 +184,162 @@ fn cli_keeps_profile_isolation_explicit() {
     let output = run(&package, &["--profile", "another-profile", "list"]);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("does not match package profile"));
+}
+
+#[test]
+fn cli_resolves_symbols_and_reads_complete_or_bounded_source() {
+    let package = package();
+    let package_path = "sources/0123456789abcdef/vars/deployApp.groovy";
+    let expected = "def call(Map config) {\n    println config\n}\n";
+
+    let files = run(&package, &["source-files", "--source", "platform-lib"]);
+    assert!(
+        files.status.success(),
+        "{}",
+        String::from_utf8_lossy(&files.stderr)
+    );
+    let files: Value = serde_json::from_slice(&files.stdout).unwrap();
+    assert_eq!(files["profile"], "fixture-profile");
+    assert_eq!(files["total"], 2);
+    assert_eq!(files["files"][0]["relativePath"], "resources/config.bin");
+    assert_eq!(files["hasMore"], false);
+    let source_page = run(
+        &package,
+        &["source-files", "--source", "platform-lib", "--limit", "1"],
+    );
+    let source_page: Value = serde_json::from_slice(&source_page.stdout).unwrap();
+    assert_eq!(source_page["hasMore"], true);
+    assert_eq!(source_page["nextOffset"], 1);
+    let next_page = run(
+        &package,
+        &[
+            "source-files",
+            "--source",
+            "platform-lib",
+            "--limit",
+            "1",
+            "--offset",
+            "1",
+        ],
+    );
+    let next_page: Value = serde_json::from_slice(&next_page.stdout).unwrap();
+    assert_eq!(
+        next_page["files"][0]["relativePath"],
+        "vars/deployApp.groovy"
+    );
+
+    let mapping = run(&package, &["symbol-source", "platform-lib:deployApp"]);
+    assert!(
+        mapping.status.success(),
+        "{}",
+        String::from_utf8_lossy(&mapping.stderr)
+    );
+    let mapping: Value = serde_json::from_slice(&mapping.stdout).unwrap();
+    assert_eq!(mapping["sourcePayloadAvailable"], true);
+    assert_eq!(
+        mapping["files"][0]["revision"],
+        "0123456789abcdef0123456789abcdef01234567"
+    );
+
+    let full = run(&package, &["source", package_path]);
+    assert!(
+        full.status.success(),
+        "{}",
+        String::from_utf8_lossy(&full.stderr)
+    );
+    let full: Value = serde_json::from_slice(&full.stdout).unwrap();
+    assert_eq!(full["content"], expected);
+    assert_eq!(full["complete"], true);
+    assert_eq!(full["truncated"], false);
+
+    let binary = run(
+        &package,
+        &["source", "sources/0123456789abcdef/resources/config.bin"],
+    );
+    assert!(
+        binary.status.success(),
+        "{}",
+        String::from_utf8_lossy(&binary.stderr)
+    );
+    let binary: Value = serde_json::from_slice(&binary.stdout).unwrap();
+    assert_eq!(binary["encoding"], "hex");
+    assert_eq!(binary["contentHex"], "00ff01");
+
+    let range = run(
+        &package,
+        &[
+            "source",
+            package_path,
+            "--start-line",
+            "2",
+            "--end-line",
+            "2",
+        ],
+    );
+    assert!(
+        range.status.success(),
+        "{}",
+        String::from_utf8_lossy(&range.stderr)
+    );
+    let range: Value = serde_json::from_slice(&range.stdout).unwrap();
+    assert_eq!(range["content"], "    println config\n");
+    assert_eq!(range["complete"], false);
+    assert_eq!(range["range"]["startLine"], 2);
+
+    let partial = run(&package, &["source", package_path, "--max-bytes", "8"]);
+    assert!(
+        partial.status.success(),
+        "{}",
+        String::from_utf8_lossy(&partial.stderr)
+    );
+    let partial: Value = serde_json::from_slice(&partial.stdout).unwrap();
+    assert_eq!(partial["truncated"], true);
+    assert_eq!(partial["complete"], false);
+    assert_eq!(partial["nextByteOffset"], 8);
+
+    let continued = run(
+        &package,
+        &[
+            "source",
+            package_path,
+            "--max-bytes",
+            "8",
+            "--byte-offset",
+            "8",
+        ],
+    );
+    assert!(
+        continued.status.success(),
+        "{}",
+        String::from_utf8_lossy(&continued.stderr)
+    );
+    let continued: Value = serde_json::from_slice(&continued.stdout).unwrap();
+    assert_eq!(continued["startByteOffset"], 8);
+    assert_eq!(continued["content"], "(Map con");
+
+    let first_page = run(&package, &["list", "--limit", "1"]);
+    let first_page: Value = serde_json::from_slice(&first_page.stdout).unwrap();
+    assert_eq!(first_page["offset"], 0);
+    assert_eq!(first_page["returned"], 1);
+    assert_eq!(first_page["hasMore"], true);
+    let second_page = run(&package, &["list", "--limit", "1", "--offset", "1"]);
+    let second_page: Value = serde_json::from_slice(&second_page.stdout).unwrap();
+    assert_eq!(second_page["offset"], 1);
+    assert_eq!(second_page["returned"], 1);
+
+    let human = run(&package, &["--format", "text", "source", package_path]);
+    assert!(
+        human.status.success(),
+        "{}",
+        String::from_utf8_lossy(&human.stderr)
+    );
+    assert!(String::from_utf8_lossy(&human.stdout).contains("def call(Map config)"));
+}
+
+#[test]
+fn cli_rejects_unsafe_source_paths() {
+    let package = package();
+    let output = run(&package, &["source", "sources/../outside.groovy"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unsafe checksum path"));
 }
