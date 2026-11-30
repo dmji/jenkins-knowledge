@@ -151,13 +151,30 @@ actual = {item["shortName"]: item["version"] for item in controller["plugins"]}
 assert actual == expected, {"missing": sorted(expected.items() - actual.items()), "unexpected": sorted(actual.items() - expected.items())}
 
 checksums = manifest["checksums"]
-assert set(checksums) == {"catalog.json"}, checksums
+source_files = manifest.get("sourceFiles", [])
+source_paths = {item["path"] for item in source_files}
+assert len(source_paths) == len(source_files), source_files
+assert set(checksums) == {"catalog.json"} | source_paths, checksums
+sources = {item["id"]: item for item in catalog["sources"]}
+source_snapshot_bytes = 0
+for item in source_files:
+    source = sources[item["sourceId"]]
+    assert source["kind"] == "shared-library", source
+    assert item["repository"] == source["url"], item
+    assert item["revision"] == source["revision"], item
+    assert item["relativePath"].startswith(("vars/", "src/", "resources/")), item
+    path = package / item["path"]
+    data = path.read_bytes()
+    assert len(data) == item["size"], item
+    assert hashlib.sha256(data).hexdigest() == item["sha256"] == checksums[item["path"]], item
+    source_snapshot_bytes += len(data)
+assert source_snapshot_bytes <= 32 * 1024 * 1024, source_snapshot_bytes
 for relative, digest in checksums.items():
     path = package / relative
     assert path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == digest, relative
 
 files = sorted(path.relative_to(package).as_posix() for path in package.rglob("*") if path.is_file())
-assert files == ["catalog.json", "manifest.json"], files
+assert files == sorted(["catalog.json", "manifest.json", *source_paths]), files
 for path in package.rglob("*"):
     if path.is_file():
         data = path.read_bytes()
@@ -184,6 +201,8 @@ print(json.dumps({
     "javaVendor": runtime["javaVendor"],
     "plugins": len(actual),
     "packageFiles": files,
+    "sourceSnapshotFiles": len(source_files),
+    "sourceSnapshotBytes": source_snapshot_bytes,
 }, indent=2))
 PY
 
