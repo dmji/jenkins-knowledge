@@ -6,7 +6,7 @@ In production, use the **jenkins-mcp** executable from the platform tool bundle.
 
 ## Optional OpenCode configuration
 
-Use this only when you need native MCP tool/resource discovery. For the recommended Skill-first workflow, see the [OpenCode Skill setup]({{ '/reference-deployment/integration/opencode-skill.html' | relative_url }}). Its current configuration format uses **mcp.servers**, **type: local**, and a command array. Do not use the older **mcpServers** shape or configure this stdio process as a remote HTTP server.
+Use this only when you need native MCP tool/resource discovery. For the recommended Skill-first workflow, see the [OpenCode Skill setup]({{ '/reference-deployment/integration/opencode-skill.html' | relative_url }}). OpenCode's current configuration format uses **mcp.servers**, **type: local**, and a command array. Do not use the older **mcpServers** shape or configure this stdio process as a remote HTTP server.
 
 ~~~json
 {

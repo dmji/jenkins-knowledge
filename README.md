@@ -13,9 +13,15 @@ The **Catalog** is the canonical, versioned contract between these stages. Profi
 
 See [the architecture and trust-boundary document](docs/architecture.md).
 
+
+## OpenCode agent workflow
+
+The recommended OpenCode integration is the portable [Jenkins Knowledge Skill](.agents/skills/jenkins-knowledge/SKILL.md) plus the local `jenkins-runtime` CLI. Set `JENKINS_KNOWLEDGE_PACKAGE` to the selected package and ensure the Runtime binary is on `PATH`; OpenCode discovers the Skill without an MCP server configuration. MCP remains an optional compatibility interface for clients that require native tool/resource discovery. See the [OpenCode setup guide](docs/reference-deployment/integration/opencode-skill.md) and [Skill-first vs MCP evaluation](docs/skill-first-evaluation.md).
+
 ## Repository layout
 
 ```text
+.agents/skills/ Portable Agent Skill for OpenCode and compatible clients
 .devcontainer/  Reproducible VS Code Dev Container
 crates/         Rust Builder, Runtime, scanners, validators, and LSP
 Dockerfile.*    Separate Builder and Runtime images
