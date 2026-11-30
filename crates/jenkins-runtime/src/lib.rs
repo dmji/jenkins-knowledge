@@ -457,6 +457,9 @@ impl Runtime {
                     end_offset -= 1;
                 }
             }
+            if end_offset == byte_offset && end_offset < contents.len() {
+                return Err(RuntimeError(format!("--max-bytes {limit} is too small to include the next complete UTF-8 character")));
+            }
             let selected = &contents[byte_offset..end_offset];
             match std::str::from_utf8(selected) {
                 Ok(text) => {
