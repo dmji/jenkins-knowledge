@@ -1,6 +1,7 @@
 name: Jenkins Compose demo
 
 on:
+  workflow_call:
   pull_request:
     branches: [master]
     paths:
