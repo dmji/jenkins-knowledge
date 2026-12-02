@@ -19,7 +19,8 @@ Both paths produce the same package contract and use the same offline Runtime. T
 
 ## Reference material
 
-- [LSP and MCP interfaces]({{ '/interfaces.html' | relative_url }}) — editor assistance, MCP tools/resources, and a complete OpenCode setup.
+- [AI agent workflow]({{ '/ai-agent-workflow.html' | relative_url }}) — portable Skill, Runtime CLI, OpenCode setup, realistic retrieval tasks, and CLI/MCP comparison.
+- [LSP and MCP interfaces]({{ '/interfaces.html' | relative_url }}) — editor assistance, optional MCP tools/resources, and editor setup.
 - [Architecture and trust boundaries]({{ '/architecture.html' | relative_url }}) — why collection and consumption are separate.
 - [Catalog contract]({{ '/catalog-contract.html' | relative_url }}) — package schema, evidence, coverage, and completeness semantics.
 - [Prebuilt package releases]({{ '/prebuilt-packages.html' | relative_url }}) — download, verify, extract, and use the versioned Jenkins 2.356 reference package.

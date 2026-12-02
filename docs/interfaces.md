@@ -13,7 +13,7 @@ Jenkins Knowledge exposes one selected Knowledge Package through two complementa
 
 Both interfaces use the read-only Runtime. Neither connects to Jenkins or Git, runs a Pipeline, refreshes a package, or substitutes for the administrative Builder. Builder collects the target controller and configured Shared Libraries; the package records the Core/plugin snapshot and evidence that the two interfaces expose.
 
-Use LSP for inline authoring assistance. Use MCP when an agent needs to search, inspect, compare, and explain catalog data. OpenCode consumes MCP; it does not automatically use the LSP integration.
+Use LSP for inline authoring assistance. For AI agents, start with the portable Skill and Runtime CLI; MCP is an optional structured interface for clients such as OpenCode. OpenCode does not automatically use the LSP integration.
 
 ## Choose an interface
 
@@ -133,7 +133,13 @@ In addition to standard editor requests, the server implements these read-only r
 
 Search/list limits are bounded to 1–100 results; list supports offsets up to 10,000. These requests inspect the selected local package. They do not run collection or contact Jenkins/Git.
 
-## MCP: structured catalog access for agents
+## Skill + CLI: portable AI workflow
+
+The recommended agent workflow is a portable Skill backed by the existing `jenkins-runtime` CLI. It works without MCP and provides source-file retrieval for pinned Shared Libraries in addition to catalog queries. Install [the Jenkins Knowledge Skill](https://github.com/dmji/jenkins-knowledge/tree/master/skills/jenkins-knowledge) in the OpenCode project at `.opencode/skills/jenkins-knowledge/SKILL.md`, then configure the Runtime executable and selected package paths in the agent's local environment.
+
+The Skill directs the agent to search before generating code, inspect exact symbol details and examples, resolve Shared Library symbols to package-relative source paths, and preserve confidence/provenance/unknown values. See the [AI agent workflow](ai-agent-workflow.md) for setup, repeatable task walkthroughs, and the CLI/MCP comparison.
+
+## MCP: optional structured catalog access for agents
 
 The executable is jenkins-mcp. It is a **local stdio server**, not an HTTP service. It opens exactly one Knowledge Package at process startup and serves newline-delimited JSON-RPC requests over stdin/stdout. Only protocol responses are written to stdout; startup errors go to stderr. It supports the MCP initialize handshake (protocol version 2025-06-18), tools, and resources. It does not implement prompts, resource subscriptions, or dynamic package reload.
 
@@ -392,7 +398,7 @@ Other useful prompts:
 - A package is a snapshot. Its collection profile and per-source outcomes determine what the interfaces can know. Missing data remains unknown, not absent.
 - MCP tools and resources expose catalog data; they are not a general Jenkins administration API, shell, Script Console, or build trigger.
 - LSP diagnostics are evidence-based and conservative. They are not a Groovy compiler or complete Pipeline validator.
-- OpenCode uses MCP only. This guide does not claim that OpenCode consumes LSP or that an MCP tool call triggers editor features.
+- OpenCode can use the portable Skill and CLI without MCP; MCP remains an optional native tool interface. This guide does not claim that OpenCode consumes LSP or that an MCP tool call triggers editor features.
 
 ## Implementation references
 
