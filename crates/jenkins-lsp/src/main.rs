@@ -1582,6 +1582,38 @@ mod tests {
     }
 
     #[test]
+    fn signature_help_marks_inferred_types_and_keeps_unknown_parameter_names() {
+        let runtime = fixture_runtime_with_symbols("signature-evidence", vec![
+            json!({
+                "id":"plugin:inferredCall",
+                "name":"inferredCall",
+                "kind":"method",
+                "sourceId":"workflow-basic-steps",
+                "signature":"inferredCall(value)",
+                "parameters":[{"name":"value","type":"String"}],
+                "confidence":"inferred",
+                "fieldEvidence":{"parameters":"inferred"},
+                "provenance":["inferred fixture"]
+            }),
+            json!({
+                "id":"plugin:unknownCall",
+                "name":"unknownCall",
+                "kind":"method",
+                "sourceId":"workflow-basic-steps",
+                "parameters":[{"name":"first"},{"name":"second"}],
+                "confidence":"unknown",
+                "provenance":["unknown fixture"]
+            })
+        ]);
+        let inferred = signature_help(Some(&runtime), "inferredCall(", 0, 13, false);
+        assert_eq!(inferred["signatures"][0]["label"], "inferredCall(String value)");
+        assert!(inferred["signatures"][0]["parameters"][0]["documentation"].as_str().unwrap().contains("inferred"));
+        let unknown = signature_help(Some(&runtime), "unknownCall(", 0, 12, false);
+        assert_eq!(unknown["signatures"][0]["label"], "unknownCall(first, second)");
+        assert_eq!(unknown["signatures"][0]["parameters"][0]["label"], "first");
+    }
+
+    #[test]
     fn shared_library_groovy_documents_require_matching_repository_and_manifest_path() {
         let (runtime, package) = fixture_runtime_with_shared_source();
         let workspace = tempfile::tempdir().unwrap();
