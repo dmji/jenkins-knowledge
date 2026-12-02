@@ -619,6 +619,114 @@ fn is_shared_library_document(runtime: Option<&Runtime>, uri: &str, workspace_ro
     false
 }
 
+
+fn cursor_byte_offset(text: &str, line_number: usize, utf16_column: usize) -> Option<usize> {
+    let line_start = text.split_inclusive('\n').take(line_number).map(str::len).sum::<usize>();
+    let line = text.lines().nth(line_number)?;
+    let mut byte_column = 0usize;
+    let mut units = 0usize;
+    for character in line.chars() {
+        let width = character.len_utf16();
+        if units + width > utf16_column { break; }
+        units += width;
+        byte_column += character.len_utf8();
+    }
+    if units != utf16_column { return None; }
+    Some(line_start + byte_column)
+}
+
+fn call_context(text: &str, line: usize, character: usize) -> Option<(String, usize)> {
+    #[derive(Clone, Copy)]
+    struct Delimiter { kind: u8, offset: usize, commas: usize }
+    let end = cursor_byte_offset(text, line, character)?;
+    let bytes = &text.as_bytes()[..end];
+    let mut stack: Vec<Delimiter> = Vec::new();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'/' if bytes.get(index + 1) == Some(&b'/') => {
+                index += 2;
+                while index < bytes.len() && bytes[index] != b'\n' { index += 1; }
+            }
+            b'/' if bytes.get(index + 1) == Some(&b'*') => {
+                index += 2;
+                while index + 1 < bytes.len() && !(bytes[index] == b'*' && bytes[index + 1] == b'/') { index += 1; }
+                index = (index + 2).min(bytes.len());
+            }
+            b'$' if bytes.get(index + 1) == Some(&b'/') => index = skip_dollar_slashy_string(bytes, index),
+            b'\'' | b'"' => index = skip_quoted_string(bytes, index),
+            b'/' if slashy_string_can_start(bytes, index) => index = skip_slashy_string(bytes, index),
+            b'(' | b'[' | b'{' => { stack.push(Delimiter { kind: bytes[index], offset: index, commas: 0 }); index += 1; }
+            b')' | b']' | b'}' => {
+                let expected = match bytes[index] { b')' => b'(', b']' => b'[', _ => b'{' };
+                if stack.last().is_some_and(|delimiter| delimiter.kind == expected) { stack.pop(); }
+                index += 1;
+            }
+            b',' => {
+                if let Some(delimiter) = stack.last_mut().filter(|delimiter| delimiter.kind == b'(') { delimiter.commas += 1; }
+                index += 1;
+            }
+            _ => index += 1,
+        }
+    }
+    let call = stack.iter().rev().find(|delimiter| delimiter.kind == b'(')?;
+    let mut name_end = call.offset;
+    while name_end > 0 && bytes[name_end - 1].is_ascii_whitespace() { name_end -= 1; }
+    let mut name_start = name_end;
+    while name_start > 0 && (bytes[name_start - 1].is_ascii_alphanumeric() || matches!(bytes[name_start - 1], b'_' | b'$')) { name_start -= 1; }
+    if name_start == name_end { return None; }
+    let name = std::str::from_utf8(&bytes[name_start..name_end]).ok()?.to_owned();
+    Some((name, call.commas))
+}
+
+fn signature_help(runtime: Option<&Runtime>, text: &str, line: usize, character: usize, shared_library_only: bool) -> Value {
+    let (Some(runtime), Some((name, active_parameter))) = (runtime, call_context(text, line, character)) else { return Value::Null; };
+    let options = SearchOptions {
+        query: name.clone(),
+        limit: MAX_SEARCH_RESULTS,
+        source_kind: if shared_library_only { Some("shared-library".into()) } else { None },
+        ..SearchOptions::default()
+    };
+    let mut symbols = runtime.search_with_options(&options).into_iter()
+        .filter(|symbol| symbol["name"].as_str() == Some(name.as_str())
+            && matches!(symbol["kind"].as_str(), Some("method" | "constructor"))
+            && supported_symbol(symbol))
+        .collect::<Vec<_>>();
+    symbols.sort_by(|left, right| left["signature"].as_str().cmp(&right["signature"].as_str())
+        .then_with(|| left["id"].as_str().cmp(&right["id"].as_str())));
+    symbols.dedup_by(|left, right| left["id"] == right["id"]);
+    if symbols.is_empty() { return Value::Null; }
+    let signatures = symbols.iter().map(|symbol| {
+        let detail = symbol["id"].as_str().and_then(|id| runtime.get(id).ok()).unwrap_or_else(|| symbol.clone());
+        let name = detail["name"].as_str().unwrap_or("unknown");
+        let source_kind = detail["source"]["kind"].as_str().unwrap_or_default();
+        let parameters = detail["parameters"].as_array().into_iter().flatten().map(|parameter| {
+            let name = parameter["name"].as_str().unwrap_or("parameter");
+            let evidence = detail["fieldEvidence"]["parameters"].as_str().unwrap_or_default();
+            let ty = parameter["type"].as_str().or_else(|| parameter["genericType"].as_str());
+            let label = match ty {
+                Some(ty) if evidence == "verified" || source_kind == "shared-library" => format!("{ty} {name}"),
+                Some(ty) if evidence == "inferred" && detail["confidence"] == "inferred" => format!("{ty} {name}"),
+                _ => name.to_owned(),
+            };
+            let mut info = json!({"label":label});
+            if let Some(description) = parameter["description"].as_str() { info["documentation"] = json!(description); }
+            info
+        }).collect::<Vec<_>>();
+        let label = if source_kind == "shared-library" && !parameters.is_empty() {
+            format!("{name}({})", parameters.iter().map(|parameter| parameter["label"].as_str().unwrap_or("parameter")).collect::<Vec<_>>().join(", "))
+        } else {
+            detail["signature"].as_str().filter(|value| !value.is_empty())
+                .map(str::to_owned).unwrap_or_else(|| format!("{name}(…)"))
+        };
+        json!({"label":label,"documentation":{"kind":"markdown","value":symbol_markdown(runtime, &detail)},"parameters":parameters})
+    }).collect::<Vec<_>>();
+    let parameter_count = signatures.first().and_then(|signature| signature["parameters"].as_array()).map_or(0, Vec::len);
+    let mut result = json!({"signatures":signatures,"activeSignature":0});
+    if parameter_count > 0 { result["activeParameter"] = json!(active_parameter.min(parameter_count - 1)); }
+    result
+}
+
 fn completion_for_document(
     runtime: Option<&Runtime>,
     uri: &str,
