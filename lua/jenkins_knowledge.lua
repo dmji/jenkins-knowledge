@@ -1,12 +1,5 @@
 local M = {}
 
-local function is_jenkinsfile(bufnr)
-  local name = vim.fs.basename(vim.api.nvim_buf_get_name(bufnr))
-  return name == "Jenkinsfile"
-    or name:match("^Jenkinsfile%.") ~= nil
-    or name:match("%.jenkinsfile$") ~= nil
-end
-
 ---@class JenkinsKnowledgeOptions
 ---@field server_path? string Path or executable name for jenkins-lsp
 ---@field package_path string Absolute path to a built Knowledge Package directory
@@ -37,9 +30,6 @@ function M.setup(opts)
       profile = opts.profile,
     },
     root_dir = function(bufnr, on_dir)
-      if not is_jenkinsfile(bufnr) then
-        return
-      end
       local filename = vim.api.nvim_buf_get_name(bufnr)
       local root = vim.fs.root(bufnr, { ".git" }) or vim.fs.dirname(filename)
       on_dir(root)
