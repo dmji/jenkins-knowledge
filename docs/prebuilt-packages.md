@@ -41,7 +41,15 @@ sha256sum -c "${ASSET}.sha256"
 tar -xzf "${ASSET}"
 ```
 
-On Windows PowerShell, verify the checksum with the adjacent file before extracting: ` $expected = (Get-Content "$ASSET.sha256").Split(" ")[0]; $actual = (Get-FileHash -Algorithm SHA256 $ASSET).Hash.ToLowerInvariant(); if ($actual -ne $expected) { throw "SHA-256 mismatch" } `. Keep the checksum file and archive in the same directory: the checksum records the archive filename, not an absolute path.
+On Windows PowerShell, verify the checksum with the adjacent file before extracting:
+
+```powershell
+$expected = (Get-Content "$ASSET.sha256").Split(" ")[0]
+$actual = (Get-FileHash -Algorithm SHA256 $ASSET).Hash.ToLowerInvariant()
+if ($actual -ne $expected) { throw "SHA-256 mismatch" }
+```
+
+Keep the checksum file and archive in the same directory: the checksum records the archive filename, not an absolute path.
 
 The extracted directory is `prebuilt-package/`, containing `manifest.json` and `catalog.json`. Runtime validates the manifest, catalog schema, and internal catalog checksum when it opens the package. The external checksum verifies the complete compressed archive; the internal manifest checksum verifies the catalog.
 
