@@ -17,22 +17,7 @@ on:
       - "Cargo.lock"
       - "rust-toolchain.toml"
   push:
-    branches: [master]
     tags: ["v*"]
-    paths:
-      - ".github/workflows/prebuilt-package.yml"
-      - "profiles/prebuilt-jenkins-2.356.yml"
-      - "tests/jenkins-2.356/**"
-      - "crates/knowledge-builder/**"
-      - "crates/jenkins-gdsl-collector/**"
-      - "crates/shared-library-scanner/**"
-      - "crates/catalog-validator/**"
-      - "crates/jenkins-runtime/**"
-      - "crates/jenkins-lsp/**"
-      - "schemas/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
   workflow_dispatch:
     inputs:
       release_tag:
