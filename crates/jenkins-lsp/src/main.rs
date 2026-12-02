@@ -453,7 +453,6 @@ fn symbol_markdown(runtime: &Runtime, symbol: &Value) -> String {
         .unwrap_or_else(|| symbol.clone());
     let name = detail["name"].as_str().unwrap_or("Unknown symbol");
     let kind = detail["kind"].as_str().unwrap_or("symbol");
-    let signature = detail["signature"].as_str().unwrap_or("Signature unavailable");
     let description = detail["description"].as_str().unwrap_or("No description available.");
     let confidence = detail["confidence"].as_str().unwrap_or("unknown");
     let source = &detail["source"];
@@ -461,24 +460,37 @@ fn symbol_markdown(runtime: &Runtime, symbol: &Value) -> String {
     let source_kind = source["kind"].as_str().unwrap_or("unknown kind");
     let revision = source["revision"].as_str().unwrap_or("unknown revision");
     let availability = detail["availability"]["status"].as_str().unwrap_or("unknown");
-    let mut sections = vec![format!("**{name}** · {kind}"), format!("`{signature}`"), description.to_owned()];
+    let mut sections = vec![format!("**{name}** · {kind}"), description.to_owned()];
 
+    let signatures = signature::display_signatures(&detail);
+    if !signatures.is_empty() {
+        let rendered = signatures.iter().map(|value| format!("- `{value}`")).collect::<Vec<_>>().join("\n");
+        sections.push(format!("**Signatures**\n{rendered}"));
+    }
     if let Some(parameters) = detail["parameters"].as_array().filter(|items| !items.is_empty()) {
+        let parameter_evidence = detail["fieldEvidence"]["parameters"].as_str();
+        let include_types = matches!(parameter_evidence, Some("verified" | "inferred"));
+        let inferred = parameter_evidence == Some("inferred");
         let rendered = parameters.iter().map(|parameter| {
             let name = parameter["name"].as_str().unwrap_or("arg");
-            let ty = parameter["type"].as_str().or_else(|| parameter["genericType"].as_str()).unwrap_or("unknown type");
+            let ty = parameter["type"].as_str()
+                .or_else(|| (parameter["genericTypeStatus"] == "available").then(|| parameter["genericType"].as_str()).flatten());
+            let type_label = match (include_types, ty) {
+                (true, Some(ty)) if !ty.is_empty() => format!(": {ty}{}", if inferred { " (inferred)" } else { "" }),
+                _ => String::new(),
+            };
             let default = parameter["defaultValue"].as_str().map(|value| format!(" = `{value}`")).unwrap_or_default();
             let description = parameter["description"].as_str().map(|value| format!(" — {value}")).unwrap_or_default();
-            format!("- `{name}: {ty}{default}`{description}")
+            format!("- `{name}{type_label}{default}`{description}")
         }).collect::<Vec<_>>().join("\n");
         sections.push(format!("**Parameters**\n{rendered}"));
     }
-    if let Some(return_type) = detail["returnType"].as_str() {
-        sections.push(format!("**Returns:** `{return_type}`"));
-    }
-    if let Some(overloads) = detail["overloads"].as_array().filter(|items| !items.is_empty()) {
-        let rendered = overloads.iter().filter_map(Value::as_str).map(|value| format!("- `{value}`")).collect::<Vec<_>>().join("\n");
-        if !rendered.is_empty() { sections.push(format!("**Overloads**\n{rendered}")); }
+    let return_evidence = detail["fieldEvidence"]["returnType"].as_str();
+    if matches!(return_evidence, Some("verified" | "inferred")) {
+        if let Some(return_type) = detail["returnType"].as_str() {
+            let inferred = if return_evidence == Some("inferred") { " (inferred)" } else { "" };
+            sections.push(format!("**Returns:** `{return_type}{inferred}`"));
+        }
     }
     sections.push(format!("**Source:** {source_name} ({source_kind}) · revision `{revision}`"));
     if let Some(provenance) = source["manifestProvenance"]["name"].as_str() {
@@ -512,28 +524,12 @@ fn symbol_markdown(runtime: &Runtime, symbol: &Value) -> String {
         let rendered = references.iter().map(|reference| format!("- `{}`: {} ({})",
             reference["role"].as_str().unwrap_or("type"),
             reference["name"].as_str().unwrap_or("unknown"),
-            reference["status"].as_str().unwrap_or("unknown")))
-            .collect::<Vec<_>>().join("\n");
+            reference["source"].as_str().unwrap_or("unknown evidence"))).collect::<Vec<_>>().join("\n");
         sections.push(format!("**Type references**\n{rendered}"));
     }
-    if kind == "class" {
-        let members = detail["members"].as_array().into_iter().flatten().take(30).map(|member| {
-            format!("- `{}` ({})", member["signature"].as_str().or_else(|| member["name"].as_str()).unwrap_or("unknown member"), member["kind"].as_str().unwrap_or("member"))
-        }).collect::<Vec<_>>().join("\n");
-        sections.push(format!("**Members ({})**\n{}", detail["membersStatus"].as_str().unwrap_or("unknown"), if members.is_empty() { "No member declarations are available." } else { &members }));
-    }
-    if let Some(provenance) = detail["provenance"].as_array().filter(|items| !items.is_empty()) {
-        let provenance = provenance.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
-        sections.push(format!("**Provenance:** {provenance}"));
-    }
-    if let Some(fields) = detail["fieldEvidence"].as_object().filter(|fields| !fields.is_empty()) {
-        let rendered = fields.iter().map(|(field, value)| format!("{field}: {}", value.as_str().unwrap_or("unknown"))).collect::<Vec<_>>().join(", ");
-        sections.push(format!("**Field evidence:** {rendered}"));
-    }
-    sections.push(format!("**Confidence:** {confidence} · **Profile:** {}", runtime.profile()));
+    sections.push(format!("**Confidence:** {confidence}"));
     sections.join("\n\n")
 }
-
 fn completion_for_document(
     runtime: Option<&Runtime>,
     root: Option<&Path>,
