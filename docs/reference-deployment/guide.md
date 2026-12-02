@@ -11,7 +11,7 @@ The production path does **not** install Jenkins, require Docker, or give develo
 <div class="guide-summary">
   <div><strong>Starting point</strong><span>An existing Jenkins controller and an administrator-operated Builder host</span></div>
   <div><strong>Deliverable</strong><span>A versioned Knowledge Package with explicit source coverage and provenance</span></div>
-  <div><strong>Consumers</strong><span>Runtime CLI, MCP server, and VS Code — all local and read-only</span></div>
+  <div><strong>Consumers</strong><span>Skill + Runtime CLI for agents; VS Code/Neovim LSP for IDEs; optional MCP</span></div>
 </div>
 
 ## The deployment in one view
@@ -20,7 +20,7 @@ The production path does **not** install Jenkins, require Docker, or give develo
 2. **Connect** — create a dedicated read-oriented identity, provide credentials at runtime, and configure optional Shared Libraries.
 3. **Collect** — review the plan, run Builder, and understand which sources were actually collected.
 4. **Publish** — validate the package, preserve it as an immutable release, and transfer it to consumer hosts.
-5. **Connect consumers** — configure Runtime, MCP, and VS Code to use that exact package.
+5. **Connect consumers** — configure the agent Skill + Runtime CLI and/or the VS Code/Neovim LSP to use that exact package; configure MCP only if the client needs its structured tools.
 6. **Operate** — refresh into a new release, promote tested artifacts, and retain a rollback path.
 
 The boundary between stages matters: only Builder needs Jenkins/Git access and collection credentials. Runtime, MCP, and LSP must not collect, refresh, or mutate knowledge.
@@ -127,7 +127,7 @@ A successful process exit does not necessarily mean complete coverage. Optional 
 - Shared Library failures are isolated and recorded as partial outcomes.
 - Script Console data exists only when Deep was selected and its probe was permitted.
 
-The package contains `manifest.json` and `catalog.json`. The manifest records tool/schema versions, build time, source revisions, checksums, and collection outcomes. The catalog contains normalized symbols, provenance, controller snapshot, and optional coverage/runtime metadata.
+The package contains `manifest.json`, `catalog.json`, and pinned Shared Library source payloads under `sources/` when configured. The manifest records tool/schema versions, build time, source revisions, checksums for the catalog and each source file, file paths/sizes, and collection outcomes. The catalog contains normalized symbols, provenance, controller snapshot, and optional coverage/runtime metadata.
 
 Read the manifest before publishing. Distinguish **what the collector attempted** (manifest outcomes) from **what API surface was observed** (catalog coverage). An absent symbol is not proof that Jenkins lacks that API: collection is bounded and profile-dependent, and reflection does not prove CPS or Script Security Sandbox compatibility.
 
@@ -147,24 +147,29 @@ Do not distribute Builder credentials or local snapshot-cache contents. Mount th
 
 ## 5. Configure local consumers
 
-Consumers need the package and their executable, not access to Jenkins or Git. The platform tool bundle provides knowledge-builder, jenkins-runtime, jenkins-mcp, jenkins-lsp, and groovy-stubs for Linux x86_64 and Windows x86_64. Download and verify the bundle as described in [prebuilt packages]({{ '/prebuilt-packages.html' | relative_url }}). The commands below use the extracted tools/bin directory. Use the [LSP and MCP interface guide]({{ '/interfaces.html' | relative_url }}) for the complete feature reference, editor setup, MCP schemas, and OpenCode configuration.
+Consumers need the package and their local executable, not access to Jenkins or remote Git. The platform tool bundle provides knowledge-builder, jenkins-runtime, jenkins-mcp, jenkins-lsp, and groovy-stubs for Linux x86_64 and Windows x86_64. The VS Code VSIX is a separate platform-independent release asset. Download and verify the bundle as described in [prebuilt packages]({{ '/prebuilt-packages.html' | relative_url }}). The commands below use the extracted tools/bin directory. Use the [AI agent and IDE interface guide]({{ '/interfaces.html' | relative_url }}) for the Skill + CLI workflow, editor setup, optional MCP schemas, and OpenCode configuration.
 
-### Runtime CLI
+### Skill + Runtime CLI (default AI workflow)
 
-Runtime provides local search, listing, exact symbol lookup, examples, and Pipeline-step inspection:
+Install the portable Skill from `skills/jenkins-knowledge/SKILL.md` into `.opencode/skills/jenkins-knowledge/SKILL.md`, then configure the local Runtime and package paths in the OpenCode shell environment. The Skill guides source-aware retrieval and evidence-preserving Pipeline authoring. See the [AI agent workflow]({{ '/ai-agent-workflow.html' | relative_url }}) for exact installation commands and task walkthroughs.
+
+Runtime provides local search, listing, exact symbol lookup, examples, Pipeline-step inspection, and bounded reads of pinned Shared Library source files:
 
 ```sh
 /opt/jenkins-knowledge/tools/bin/jenkins-runtime --package /srv/jenkins-knowledge/production-pipelines search deploy
 /opt/jenkins-knowledge/tools/bin/jenkins-runtime --package /srv/jenkins-knowledge/production-pipelines list --kind step
 /opt/jenkins-knowledge/tools/bin/jenkins-runtime --package /srv/jenkins-knowledge/production-pipelines get deployApp
 /opt/jenkins-knowledge/tools/bin/jenkins-runtime --package /srv/jenkins-knowledge/production-pipelines examples deployApp
+/opt/jenkins-knowledge/tools/bin/jenkins-runtime --package /srv/jenkins-knowledge/production-pipelines symbol-source platform-lib:deployApp
+/opt/jenkins-knowledge/tools/bin/jenkins-runtime --package /srv/jenkins-knowledge/production-pipelines source-files --source platform-lib
+/opt/jenkins-knowledge/tools/bin/jenkins-runtime --package /srv/jenkins-knowledge/production-pipelines source sources/<source-key>/vars/deployApp.groovy
 ```
 
 Use the release executable in production rather than invoking Cargo for each query. The package is required unless `JENKINS_KNOWLEDGE_PACKAGE` is set. If you specify `--profile`, it must match the manifest.
 
-### MCP server
+### MCP server (optional)
 
-The MCP server exposes one validated package over stdio. One process serves exactly one package/profile:
+MCP is an optional adapter for clients that benefit from structured tool discovery. It is not required for the Skill + CLI workflow. The server exposes one validated package over stdio. One process serves exactly one package/profile:
 
 Example OpenCode configuration (adjust absolute paths):
 
@@ -188,7 +193,7 @@ The server exposes read-only search/list, symbol details, examples, Pipeline ste
 
 ### VS Code extension
 
-Use jenkins-lsp from the tool bundle and build the repository's VS Code extension, then point the workspace settings at the local executable and package:
+Install the platform-independent `jenkins-knowledge-0.1.0.vsix` from the matching GitHub Release using **Extensions: Install from VSIX...** in VS Code. The VSIX is built once for both supported operating systems; it does not include the platform-specific LSP executable or package data. Download the matching tool bundle and configure the workspace settings to point at its `jenkins-lsp` executable and the selected package. Building from source is optional:
 
 ```sh
 cd editors/vscode
@@ -208,13 +213,17 @@ npm run compile
 }
 ```
 
-Jenkins-specific completion, hover, navigation, and evidence-based diagnostics apply to Jenkinsfile documents; ordinary Groovy remains with installed Groovy tooling. The configured profile must match the package manifest. After publishing a new package, use **Jenkins Knowledge: Reload Knowledge Package**. Changing settings does not invoke Builder or refresh the source data.
+Jenkinsfiles receive context-aware Pipeline completion, Signature Help, hover, navigation, and evidence-based diagnostics. A `.groovy` file receives Shared Library completion/hover/Signature Help/definition only when its local Git remote and repository-relative path match a source snapshot in the selected package; unrelated Groovy files receive no Jenkins-specific catalog suggestions. The configured profile must match the package manifest. After publishing a new package, use **Jenkins Knowledge: Reload Knowledge Package**. Changing settings does not invoke Builder or refresh the source data.
 
-At this point, validate the workflow from the consumer side: Runtime returns expected symbols, MCP starts with the same package, and VS Code provides Jenkinsfile completion/hover. Confirm all three work without Jenkins/Git network access or collection credentials.
+### Neovim 0.12.6 / LazyVim
+
+The same `jenkins-lsp` executable works with Neovim 0.12.6's built-in LSP client. Add the repository with `vim.pack` or LazyVim and call `require("jenkins_knowledge").setup({ server_path = ".../jenkins-lsp", package_path = ".../package", profile = "..." })`. The module attaches to Groovy buffers; the LSP scopes Jenkins features to Jenkinsfiles and matching pinned Shared Library sources. See the [Neovim guide]({{ '/neovim.html' | relative_url }}) for full setup and snippets.
+
+Validate both consumer workflows: use the Skill + CLI to search a Shared Library symbol and read its exact source file; use VS Code or Neovim to complete a Jenkinsfile and a matching Shared Library Groovy file, request Signature Help, and navigate to source. If MCP is configured, confirm it serves the same package. These workflows must not require Jenkins/remote Git access or collection credentials.
 
 ## 6. Keep the deployment current
 
-Knowledge refresh is an explicit Builder operation. Runtime, MCP, LSP, and groovy-stubs do not poll Jenkins, contact Git, or refresh in the background.
+Knowledge refresh is an explicit Builder operation. Runtime, CLI, Skill, MCP, LSP, and groovy-stubs do not poll Jenkins, contact remote Git, run Git operations, or refresh in the background. LSP may read local `.git/config` metadata solely to scope Shared Library Groovy features.
 
 For every update, repeat the collection and publication stages into a **new output directory**:
 
@@ -251,4 +260,4 @@ The focused pages remain available for operational details and exact contracts:
 
 ---
 
-*The key operational rule: Builder collects; the Knowledge Package carries the evidence; Runtime, MCP, and VS Code consume that package locally and read-only.*
+*The key operational rule: Builder collects; the Knowledge Package carries catalog and source evidence; Skill + CLI power AI reuse, LSP powers VS Code/Neovim authoring, and optional MCP exposes structured tools — all locally and read-only.*
