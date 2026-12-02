@@ -86,3 +86,13 @@ Open an ordinary `.groovy` file and confirm that the Jenkins Knowledge client do
 - **Wrong filetype:** inspect `:set filetype?`; the module registers the supported Jenkinsfile naming patterns as Groovy.
 
 See [LSP and MCP interfaces]({{ '/interfaces.html' | relative_url }}) for the server's implemented capabilities and protocol details.
+
+## Groovy and Pipeline snippets
+
+Install the standalone snippets independently of the LSP and Knowledge Package:
+
+```lua
+require("jenkins_knowledge_snippets").setup()
+```
+
+See the [snippet reference](editor-snippets.md) for the common Groovy and Pipeline prefixes. Snippets are available in ordinary Groovy buffers and do not imply that a Pipeline step or plugin exists on the selected controller.
