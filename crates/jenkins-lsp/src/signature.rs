@@ -292,7 +292,8 @@ fn signature_information(
         .iter()
         .filter_map(|parameter| parameter["label"].as_str())
         .collect::<Vec<_>>();
-    let mut label = if signature.is_some() || !parameter_labels.is_empty() {
+    let has_parameter_list = signature.and_then(split_parameters).is_some();
+    let mut label = if has_parameter_list || !parameter_labels.is_empty() {
         format!("{name}({})", parameter_labels.join(", "))
     } else {
         format!("{name}(...)")
