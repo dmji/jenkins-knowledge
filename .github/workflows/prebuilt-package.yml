@@ -2,6 +2,7 @@ name: Prebuilt Knowledge Package
 
 on:
   pull_request:
+    branches: [master]
     paths:
       - ".github/workflows/prebuilt-package.yml"
       - "profiles/prebuilt-jenkins-2.356.yml"
