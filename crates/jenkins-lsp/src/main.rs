@@ -535,21 +535,26 @@ fn symbol_markdown(runtime: &Runtime, symbol: &Value) -> String {
 
 fn normalized_repository(value: &str) -> Option<String> {
     let value = value.trim().trim_end_matches('/');
-    let value = value.strip_prefix("git@github.com:")
-        .map(|path| format!("https://github.com/{path}"))
-        .or_else(|| value.strip_prefix("ssh://git@github.com/").map(|path| format!("https://github.com/{path}")))
-        .unwrap_or_else(|| value.to_owned());
-    let value = value.strip_prefix("https://github.com/")?;
-    let value = value.trim_end_matches(".git").trim_end_matches('/');
-    let mut parts = value.split('/');
-    let owner = parts.next()?.trim();
-    let repository = parts.next()?.trim();
-    if owner.is_empty() || repository.is_empty() || parts.next().is_some()
-        || owner.contains(['?', '#', '@']) || repository.contains(['?', '#', '@'])
+    let (host, path) = if let Some(remote) = value.strip_prefix("git@") {
+        remote.split_once(':')?
+    } else if let Some(remote) = value.strip_prefix("ssh://") {
+        remote.strip_prefix("git@").unwrap_or(remote).split_once('/')?
+    } else if let Some(remote) = value.strip_prefix("https://") {
+        if remote.contains('@') { return None; }
+        remote.split_once('/')?
+    } else {
+        return None;
+    };
+    let path = path.trim_end_matches(".git").trim_end_matches('/');
+    let segments = path.split('/').collect::<Vec<_>>();
+    if host.is_empty() || host.contains(['?', '#', '@', ':'])
+        || segments.len() < 2
+        || segments.iter().any(|part| part.is_empty() || *part == "." || *part == ".."
+            || !part.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')))
     {
         return None;
     }
-    Some(format!("{}/{}", owner.to_ascii_lowercase(), repository.to_ascii_lowercase()))
+    Some(format!("{}/{}", host.to_ascii_lowercase(), path))
 }
 
 fn git_config_path(repository_root: &Path) -> Option<PathBuf> {
