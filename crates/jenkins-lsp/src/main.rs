@@ -1445,9 +1445,21 @@ fn handle_request(
             }
         },
         "textDocument/signatureHelp" => {
-            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
-            let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
-            let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let uri = request
+                .params
+                .pointer("/textDocument/uri")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let line = request
+                .params
+                .pointer("/position/line")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize;
+            let character = request
+                .params
+                .pointer("/position/character")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
             signature_help_for_document(runtime, root, uri, text, line, character)
         }
