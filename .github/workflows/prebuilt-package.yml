@@ -390,3 +390,5 @@ jobs:
     name: Release gate / Compose demo
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && startsWith(inputs.release_tag, 'v'))
     uses: ./.github/workflows/jenkins-demo.yml
+    with:
+      release_tag: ${{ inputs.release_tag || github.ref_name }}
