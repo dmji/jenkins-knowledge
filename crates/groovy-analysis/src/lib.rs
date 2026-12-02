@@ -1052,7 +1052,7 @@ mod tests {
     #[test]
     fn explicit_method_return_signatures_propagate_to_local_values() {
         let model = model(
-            "class Factory { Service create() { new Service() } void run() { def service = create() } }\\nclass Service {}\\n",
+            "class Factory { Service create() { new Service() } void run() { def service = create() } }\nclass Service {}\n",
         );
         assert_eq!(symbols(&model, "service")[0].type_name.as_deref(), Some("Service"));
     }
