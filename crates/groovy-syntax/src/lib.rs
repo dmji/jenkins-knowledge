@@ -312,7 +312,10 @@ mod tests {
             position_to_byte(source, utf32, PositionEncoding::Utf32),
             byte
         );
-        let second_line = TextPosition { line: 1, character: 3 };
+        let second_line = TextPosition {
+            line: 1,
+            character: 3,
+        };
         assert_eq!(
             position_to_byte(source, second_line, PositionEncoding::Utf16),
             source.find("ond").unwrap()
