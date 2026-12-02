@@ -4,14 +4,14 @@ on:
   pull_request:
     paths:
       - ".github/workflows/neovim-integration.yml"
-      - "lua/jenkins_knowledge.lua"
+      - "lua/**"
       - "tests/neovim/**"
       - "docs/neovim.md"
   push:
     branches: [master]
     paths:
       - ".github/workflows/neovim-integration.yml"
-      - "lua/jenkins_knowledge.lua"
+      - "lua/**"
       - "tests/neovim/**"
       - "docs/neovim.md"
 
