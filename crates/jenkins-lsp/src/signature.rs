@@ -9,7 +9,6 @@ struct CallContext {
 
 #[derive(Debug, Clone)]
 struct Parameter {
-    name: String,
     label: String,
     documentation: Option<String>,
 }
