@@ -362,9 +362,19 @@ pub fn display_signatures(symbol: &Value) -> Vec<String> {
 
 pub fn display_signature(symbol: &Value) -> Option<String> {
     let mut label = display_signatures(symbol).into_iter().next()?;
-    let inferred = ["parameters", "signature", "overloads", "returnType"]
-        .iter()
-        .any(|field| evidence(symbol, field) == Some("inferred"));
+    let has_primary = symbol["signature"]
+        .as_str()
+        .is_some_and(|value| !value.is_empty())
+        || symbol["parameters"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty());
+    let inferred = if has_primary {
+        ["parameters", "signature", "returnType"]
+            .iter()
+            .any(|field| evidence(symbol, field) == Some("inferred"))
+    } else {
+        evidence(symbol, "overloads") == Some("inferred")
+    };
     if inferred {
         label.push_str(" (inferred)");
     }
