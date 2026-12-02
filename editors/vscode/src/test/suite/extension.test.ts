@@ -179,7 +179,7 @@ suite('Jenkins Knowledge VS Code extension host acceptance', function () {
         assert.ok(hover.includes('Fixture Shared Library'));
         assert.ok(hover.includes('verified'));
         const signatures = await waitFor(
-            () => signatureHelp(document, new vscode.Position(4, 20)),
+            () => signatureHelp(document, new vscode.Position(4, 22)),
             value => Boolean(value?.signatures.length),
             'Jenkins Core Signature Help'
         );
