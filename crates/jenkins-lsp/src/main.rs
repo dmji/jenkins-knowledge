@@ -1563,6 +1563,7 @@ mod tests {
         let runtime = fixture_runtime("fixture");
         let jenkinsfile = completion_for_document(
             Some(&runtime),
+            None,
             "file:///workspace/Jenkinsfile",
             "node {\n  de",
             1,
@@ -1573,12 +1574,26 @@ mod tests {
 
         let groovy = completion_for_document(
             Some(&runtime),
+            Some(Path::new("/workspace")),
             "file:///workspace/ordinary.groovy",
             "node {\n  de",
             1,
             4,
         );
         assert_eq!(groovy, json!({"isIncomplete": false, "items": []}));
+
+        let shared_library = completion_for_document(
+            Some(&runtime),
+            Some(Path::new("/workspace")),
+            "file:///workspace/vars/deployApp.groovy",
+            "de",
+            2,
+        );
+        let labels: Vec<_> = shared_library["items"].as_array().unwrap().iter()
+            .filter_map(|item| item["label"].as_str()).collect();
+        assert!(labels.contains(&"deployApp"));
+        assert!(!labels.contains(&"sh"));
+        assert!(!labels.contains(&"agent"));
     }
 
     #[test]
@@ -1853,12 +1868,21 @@ mod tests {
     }
 
     #[test]
-    fn catalog_language_features_are_limited_to_jenkinsfile_documents() {
+    fn catalog_language_features_are_scoped_to_jenkinsfiles_and_pinned_library_sources() {
         assert!(is_jenkinsfile_uri("file:///workspace/Jenkinsfile"));
         assert!(is_jenkinsfile_uri("file:///workspace/Jenkinsfile.groovy"));
         assert!(is_jenkinsfile_uri("file:///workspace/ci.jenkinsfile"));
         assert!(!is_jenkinsfile_uri("file:///workspace/vars/build.groovy"));
         assert!(!is_jenkinsfile_uri("file:///workspace/src/Library.groovy"));
+
+        let runtime = fixture_runtime("fixture");
+        let root = Some(Path::new("/workspace"));
+        assert!(is_shared_library_source_uri(&runtime, root, "file:///workspace/vars/deployApp.groovy"));
+        assert!(is_shared_library_source_uri(&runtime, root, "file:///workspace/src/DeployUtils.groovy"));
+        assert!(!is_shared_library_source_uri(&runtime, root, "file:///workspace/vars/other.groovy"));
+        assert!(!is_shared_library_source_uri(&runtime, root, "file:///other/vars/deployApp.groovy"));
+        assert!(!is_shared_library_source_uri(&runtime, root, "file:///workspace/ordinary.groovy"));
+        assert!(!is_shared_library_source_uri(&runtime, None, "file:///workspace/vars/deployApp.groovy"));
     }
 
     #[test]
