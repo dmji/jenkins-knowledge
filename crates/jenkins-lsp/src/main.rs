@@ -2184,6 +2184,17 @@ mod tests {
                 "provenance":["plugin:workflow-basic-steps"]
             }),
             json!({
+                "id":"plugin:malformed",
+                "name":"malformed",
+                "kind":"method",
+                "namespace":"org.jenkinsci.plugins.workflow",
+                "sourceId":"workflow-basic-steps",
+                "signature":"malformed",
+                "description":"A callable symbol with incomplete signature text.",
+                "confidence":"unknown",
+                "provenance":["plugin:workflow-basic-steps"]
+            }),
+            json!({
                 "id":"platform-lib:publish:method",
                 "name":"publish",
                 "kind":"method",
@@ -2224,6 +2235,25 @@ mod tests {
         let unknown = signature::signature_help(&runtime, "mystery(", 0, 8, None, false);
         assert_eq!(unknown["signatures"][0]["label"], "mystery(...)");
         assert!(unknown["signatures"][0]["documentation"]["value"].as_str().unwrap().contains("unavailable"));
+
+        let malformed = signature::signature_help(&runtime, "malformed(", 0, 10, None, false);
+        assert_eq!(malformed["signatures"][0]["label"], "malformed(...)");
+        assert!(malformed["signatures"][0]["documentation"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("unavailable"));
+
+        let fallback = completion(Some(&runtime), "node {\n  mys", 1, 5);
+        let fallback_item = fallback["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["label"] == "mystery")
+            .unwrap();
+        assert!(fallback_item["documentation"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("without recovered signature metadata"));
 
         let shared_source = "publish(";
         let shared_help = signature_help_for_document(
