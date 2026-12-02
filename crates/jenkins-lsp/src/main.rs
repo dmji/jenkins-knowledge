@@ -593,11 +593,9 @@ fn git_remote_repositories(config_path: &Path) -> Vec<String> {
 fn is_shared_library_document(runtime: Option<&Runtime>, uri: &str, workspace_root: Option<&Path>) -> bool {
     let (Some(runtime), Some(workspace_root), Some(uri_path)) =
         (runtime, workspace_root, uri.strip_prefix("file://")) else { return false; };
-    let decoded = percent_decode_path(uri_path);
-    #[cfg(windows)]
-    let decoded = decoded.strip_prefix('/').filter(|path| path.as_bytes().get(1) == Some(&b':'))
-        .unwrap_or(&decoded).to_owned();
-    let Ok(file_path) = PathBuf::from(decoded).canonicalize() else { return false; };
+    let Some(uri_path) = uri.strip_prefix("file://") else { return false; };
+    let Some(file_path) = file_uri_path(&format!("file://{uri_path}"))
+        .and_then(|path| path.canonicalize().ok()) else { return false; };
     let Ok(workspace_root) = workspace_root.canonicalize() else { return false; };
     if file_path.extension().and_then(|extension| extension.to_str()) != Some("groovy")
         || !file_path.starts_with(&workspace_root)
@@ -1104,6 +1102,21 @@ fn publish_diagnostics(connection: &Connection, uri: &str, runtime: Option<&Runt
     let _ = connection.sender.send(Message::Notification(notification));
 }
 
+fn file_uri_path(uri: &str) -> Option<PathBuf> {
+    let decoded = percent_decode_path(uri.strip_prefix("file://")?);
+    #[cfg(windows)]
+    let decoded = {
+        if let Some(path) = decoded.strip_prefix('/').filter(|path| path.as_bytes().get(1) == Some(&b':')) {
+            path.to_owned()
+        } else if !decoded.starts_with('/') {
+            format!("\\\\{}", decoded.replace('/', "\\\\"))
+        } else {
+            decoded
+        }
+    };
+    Some(PathBuf::from(decoded))
+}
+
 fn percent_decode_path(value: &str) -> String {
     let bytes = value.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
@@ -1124,14 +1137,9 @@ fn percent_decode_path(value: &str) -> String {
 
 fn workspace_root(initialization: &Value) -> Option<PathBuf> {
     initialization.pointer("/initializationOptions/workspaceRoot").and_then(Value::as_str)
-        .or_else(|| initialization.get("rootPath").and_then(Value::as_str))
-        .map(PathBuf::from)
-        .or_else(|| initialization.get("rootUri").and_then(Value::as_str)
-            .and_then(|uri| uri.strip_prefix("file://"))
-            .map(percent_decode_path).map(PathBuf::from))
-        .or_else(|| initialization.pointer("/workspaceFolders/0/uri").and_then(Value::as_str)
-            .and_then(|uri| uri.strip_prefix("file://"))
-            .map(percent_decode_path).map(PathBuf::from))
+        .or_else(|| initialization.get("rootPath").and_then(Value::as_str).map(PathBuf::from))
+        .or_else(|| initialization.get("rootUri").and_then(Value::as_str).and_then(file_uri_path))
+        .or_else(|| initialization.pointer("/workspaceFolders/0/uri").and_then(Value::as_str).and_then(file_uri_path))
 }
 
 fn select_runtime(settings: &Value, runtime: &mut Option<Runtime>, root: Option<&Path>) -> Result<String, String> {
