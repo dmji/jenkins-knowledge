@@ -705,6 +705,34 @@ impl Builder<'_> {
             "object_creation_expression" | "array_creation_expression" | "cast_expression" => {
                 self.field_text(node_id, "type").filter(|name| !is_dynamic_type(name))
             }
+            "method_invocation" => {
+                let function = self.field_child(node_id, "function")?;
+                let function_name_node = if self.nodes[function].kind == "identifier" {
+                    function
+                } else if self.nodes[function].kind == "field_access" {
+                    let receiver = self.field_child(function, "object")
+                        .map(|object| self.node_text(object));
+                    if receiver.as_deref() != Some("this") {
+                        return None;
+                    }
+                    self.field_child(function, "field")?
+                } else {
+                    return None;
+                };
+                let name = self.node_text(function_name_node);
+                let scope_id = self.model.node_scopes[node_id];
+                let argument_count = self.call_argument_count(function_name_node);
+                let argument_types = self.call_argument_types(function_name_node);
+                let candidates = self.lookup_candidates(
+                    &name, scope_id, node.range.bytes.start, ReferenceKind::MethodCall,
+                    argument_count, &argument_types,
+                );
+                if candidates.len() == 1 {
+                    self.model.symbols[candidates[0]].type_name.clone()
+                } else {
+                    None
+                }
+            }
             "parenthesized_expression" => node.children.iter()
                 .find_map(|child| self.infer_type(*child)),
             "identifier" => {
