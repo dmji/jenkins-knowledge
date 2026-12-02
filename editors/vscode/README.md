@@ -46,7 +46,7 @@ Build the package before starting VS Code:
 cargo run --manifest-path crates/knowledge-builder/Cargo.toml -- build profiles/fixture.yml target/fixture-package
 ```
 
-The package path is resolved relative to the workspace. The Rust server validates the package using Runtime and rejects a configured profile mismatch. Changing `jenkinsKnowledge.packagePath` or `jenkinsKnowledge.profile` reloads a different local package selection; it does not run Builder, contact Jenkins/Git, or refresh the package contents. Use **Jenkins Knowledge: Reload Knowledge Package** to explicitly reload the selected local package/profile. Invalid configuration clears catalog results and diagnostics rather than retaining stale symbols.
+The package path is resolved relative to the workspace. The Rust server validates the package using Runtime and rejects a configured profile mismatch. Changing `jenkinsKnowledge.packagePath` or `jenkinsKnowledge.profile` reloads a different local package selection; it does not run Builder, contact Jenkins or remote Git, or refresh the package contents. The LSP reads local `.git/config` metadata only to verify a Groovy file's repository identity. Use **Jenkins Knowledge: Reload Knowledge Package** to explicitly reload the selected local package/profile. Invalid configuration clears catalog results and diagnostics rather than retaining stale symbols.
 
 ## Extension-host acceptance
 
@@ -58,13 +58,13 @@ From the repository root, after `tests/jenkins-2.356/run.sh` has completed:
 bash tests/jenkins-2.356/run-vscode-acceptance.sh
 ```
 
-The host test exercises actual VS Code completion and hover against the live package; Shared Library completion, hover, and revision-pinned definition against the primary package; the verified unavailable-plugin diagnostic; comment/string/unknown-name negative cases; package reload and stale-symbol isolation against the alternate package; and the absence of Jenkins-specific completion/hover in ordinary Groovy files. The same script also runs the fast extension-adapter test without launching VS Code. The integration workflow runs the host suite after the live Jenkins matrix; it never depends on a public Jenkins service.
+The host test exercises actual VS Code completion, hover, and Signature Help against the live package; Shared Library completion, hover, and revision-pinned definition against the primary package; the verified unavailable-plugin diagnostic; comment/string/unknown-name negative cases; package reload and stale-symbol isolation against the alternate package; and the absence of Jenkins-specific completion, hover, or Signature Help in unrelated Groovy files. The same script also runs the fast extension-adapter test without launching VS Code. The integration workflow runs the host suite after the live Jenkins matrix; it never depends on a public Jenkins service.
 
 ## Features and limitations
 
 - Scripted and Declarative Jenkinsfiles receive context-aware completion for registered Pipeline steps, globals, Declarative extensions, Shared Library symbols, and selected Jenkins core/plugin types.
 - Groovy files in a local Shared Library checkout receive Shared Library completion, hover, definition, and Signature Help only when the Git remote and relative file path match the selected package's pinned source snapshot.
-- Signature Help shows known overloads and parameter names; it shows only explicit or evidence-backed types and marks inferred types. Unknown types remain omitted.
+- Signature Help shows known overloads and parameter names; calls to a Shared Library global such as `deployApp(...)` resolve through the `call(...)` method in `vars/deployApp.groovy`. It shows only explicit or evidence-backed types and marks inferred types. Unknown types remain omitted.
 - Hover includes overloads, parameters, return types, plugin availability, source revision/provenance, CPS/Sandbox constraints, confidence, and profile.
 - Go-to-definition opens a revision-pinned GitHub source location when the catalog contains a safe file path.
 - Diagnostics report only verified, explicit catalog evidence: invalid Declarative contexts, unavailable plugin symbols, CPS incompatibility, and sandbox rejection. Unknown or uninspected values are not errors.
@@ -77,7 +77,7 @@ The host test exercises actual VS Code completion and hover against the live pac
 2. Open a Groovy workspace containing a Jenkinsfile.
 3. Configure the package path and profile as above, then reload the VS Code window.
 4. In a Scripted Pipeline (`node { ... }`), type `sh`, a controller/plugin global, or a Shared Library global such as `deployApp`; verify completion appears. In a Declarative Pipeline, verify directives appear at pipeline/stage level and disappear inside `steps`.
-5. Hover an overloaded plugin method; verify each signature, parameter/return details, plugin/source revision, availability, provenance, constraints, confidence, and profile are shown.
+5. Request Signature Help inside `Jenkins.getInstance()` or a known Shared Library global call; verify the active overload and parameter are selected without invented types. Hover an overloaded plugin method; verify parameter/return details, plugin/source revision, availability, provenance, constraints, confidence, and profile are shown.
 6. Use Go to Definition on a Shared Library symbol with a recorded file path; verify the link opens the matching revision. Symbols without safe source locations should have no definition target.
 7. Add a verified unavailable-plugin symbol or known CPS/Sandbox restriction to a fixture Jenkinsfile; verify a diagnostic includes source evidence. Remove the evidence or set it to `unknown`; verify the diagnostic disappears. Comments and strings must not trigger diagnostics.
 8. Change the package path/profile or run **Jenkins Knowledge: Reload Knowledge Package**; verify completions, hover, and diagnostics switch together. Select a mismatched profile and verify old results and diagnostics are cleared.
