@@ -1597,6 +1597,11 @@ mod tests {
                 "url": source.get("url").cloned().unwrap_or(Value::Null)
             }));
         }
+        source_files.sort_by(|left, right| {
+            left["relativePath"]
+                .as_str()
+                .cmp(&right["relativePath"].as_str())
+        });
         fs::write(package.join("manifest.json"), json!({
             "packageVersion": "1.0.0",
             "catalogSchemaVersion": "1.0.0",
