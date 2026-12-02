@@ -823,9 +823,11 @@ fn signature_help_for_document(
 ) -> Value {
     let Some(runtime) = runtime else { return Value::Null; };
     if is_jenkinsfile_uri(uri) {
-        signature::signature_help(runtime, text, line, character, None)
+        let (_, contexts, _) = completion_context(text, line, character);
+        let include_shared_library = contexts.iter().any(|context| context == "scripted");
+        signature::signature_help(runtime, text, line, character, None, include_shared_library)
     } else if is_shared_library_source_uri(runtime, root, uri) {
-        signature::signature_help(runtime, text, line, character, Some("shared-library"))
+        signature::signature_help(runtime, text, line, character, Some("shared-library"), true)
     } else {
         Value::Null
     }
@@ -1978,15 +1980,15 @@ mod tests {
         assert!(labels.contains(&"helper(Map args): java.lang.String"));
         assert!(signatures.iter().any(|item| item["documentation"]["value"].as_str().unwrap().contains("inferred")));
 
-        let untyped = signature::signature_help(&runtime, "untyped(", 0, 8, None);
+        let untyped = signature::signature_help(&runtime, "untyped(", 0, 8, None, false);
         assert_eq!(untyped["signatures"][0]["label"], "untyped(value)");
         assert!(!untyped["signatures"][0]["label"].as_str().unwrap().contains("String"));
 
-        let inferred = signature::signature_help(&runtime, "inferred(", 0, 9, None);
+        let inferred = signature::signature_help(&runtime, "inferred(", 0, 9, None, false);
         assert_eq!(inferred["signatures"][0]["label"], "inferred(java.lang.String value)");
         assert!(inferred["signatures"][0]["documentation"]["value"].as_str().unwrap().contains("Inferred"));
 
-        let unknown = signature::signature_help(&runtime, "mystery(", 0, 8, None);
+        let unknown = signature::signature_help(&runtime, "mystery(", 0, 8, None, false);
         assert_eq!(unknown["signatures"][0]["label"], "mystery(...)");
         assert!(unknown["signatures"][0]["documentation"]["value"].as_str().unwrap().contains("unavailable"));
 
