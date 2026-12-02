@@ -26,6 +26,7 @@ grep -q 'paths:' "$prebuilt"
 grep -q 'paths:' "$demo"
 grep -q 'schedule:' "$demo"
 grep -q 'workflow_dispatch:' "$demo"
+grep -q 'workflow_call:' "$demo"
 grep -q 'cancel-in-progress: true' "$demo"
 
 if grep -q 'demo-environment:' "$integration"; then
