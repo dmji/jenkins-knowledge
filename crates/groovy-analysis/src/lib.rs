@@ -538,9 +538,9 @@ impl Builder<'_> {
         }
         let Some(parent_id) = node.parent else { return None; };
         let parent = &self.nodes[parent_id];
-        if parent.field_name.as_deref() == Some("name")
-            || parent.field_name.as_deref() == Some("alias")
-            || parent.field_name.as_deref() == Some("key")
+        if node.field_name.as_deref() == Some("name")
+            || node.field_name.as_deref() == Some("alias")
+            || node.field_name.as_deref() == Some("key")
         {
             return None;
         }
@@ -556,7 +556,7 @@ impl Builder<'_> {
         if self.has_ancestor_kind(node_id, &["import_declaration", "package_declaration"]) {
             return None;
         }
-        if parent.kind == "field_access" && parent.field_name.as_deref() == Some("field") {
+        if parent.kind == "field_access" && node.field_name.as_deref() == Some("field") {
             let receiver = self.field_child(parent_id, "object")
                 .map(|object| self.node_text(object));
             if receiver.as_deref() == Some("this") {
@@ -567,7 +567,7 @@ impl Builder<'_> {
             }
             return None;
         }
-        if parent.kind == "method_invocation" && parent.field_name.as_deref() == Some("function") {
+        if parent.kind == "method_invocation" && node.field_name.as_deref() == Some("function") {
             return Some(ReferenceKind::MethodCall);
         }
         Some(ReferenceKind::Variable)
