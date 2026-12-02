@@ -142,6 +142,10 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
         initialized["result"]["capabilities"]["signatureHelpProvider"]["triggerCharacters"],
         json!(["(", ","])
     );
+    assert_eq!(
+        initialized["result"]["capabilities"]["signatureHelpProvider"]["retriggerCharacters"],
+        json!([","])
+    );
     lsp_write(
         &mut writer,
         &json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
