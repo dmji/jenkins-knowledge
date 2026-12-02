@@ -964,6 +964,7 @@ mod tests {
             reference.name == "value" && reference.range.bytes.start > parameter.range.bytes.start
         }).unwrap();
         assert_eq!(reference.resolved_symbol, Some(parameter.id));
+        assert_eq!(&source[reference.range.bytes.clone()], "value");
         let field_reference = model.references.iter()
             .find(|reference| reference.name == "endpoint").unwrap();
         assert_eq!(field_reference.resolved_symbol, Some(field.id));
