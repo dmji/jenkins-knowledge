@@ -1715,6 +1715,7 @@ mod tests {
         fs::write(&git_config, "[remote \"origin\"]\n    url = https://github.com/other/unrelated.git\n").unwrap();
         assert!(!is_shared_library_document(Some(&runtime), &uri, Some(workspace.as_path())));
         fs::remove_dir_all(package).unwrap();
+        fs::remove_dir_all(workspace).unwrap();
     }
 
     fn context_at_end(text: &str) -> (String, Vec<String>, Vec<String>) {
@@ -1906,6 +1907,7 @@ mod tests {
             "node {\n  de",
             1,
             4,
+            None,
         );
         assert!(jenkinsfile["items"].as_array().unwrap().iter()
             .any(|item| item["label"] == "deployApp"));
@@ -1916,6 +1918,7 @@ mod tests {
             "node {\n  de",
             1,
             4,
+            None,
         );
         assert_eq!(groovy, json!({"isIncomplete": false, "items": []}));
     }
