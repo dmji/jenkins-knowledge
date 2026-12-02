@@ -79,7 +79,7 @@ STUBS="$PWD/tools/bin/groovy-stubs"
 "$RUNTIME" --package ./prebuilt-package coverage
 ```
 
-On macOS, use `shasum -a 256 -c` instead of `sha256sum`. On Windows, extract the `.tar.gz` archive with a compatible archiver and invoke the `.exe` files under `tools\bin\` from PowerShell. No Rust toolchain, Cargo, compiler, or source checkout is required to run the bundled executables.
+On Windows, extract the `.tar.gz` archive with a compatible archiver and invoke the `.exe` files under `tools\\bin\\` from PowerShell. No macOS or ARM binaries are published. No Rust toolchain, Cargo, compiler, or source checkout is required to run the bundled executables.
 
 The `compatibility` command without a target reports the environment recorded by the package and returns `not-compared` / `unknown`. Runtime is offline and does not infer a Jenkins installation from the machine on which it runs.
 
