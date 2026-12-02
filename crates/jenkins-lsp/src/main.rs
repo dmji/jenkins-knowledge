@@ -1,7 +1,9 @@
+use groovy_analysis::{SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
+use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxRange, TextPosition};
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde_json::{json, Value};
-use std::{collections::HashMap, error::Error, fs, path::{Path, PathBuf}, process};
+use std::{collections::{HashMap, HashSet}, error::Error, fs, path::{Path, PathBuf}, process};
 
 fn log(connection: &Connection, message: impl Into<String>, kind: i64) {
     let notification = Notification::new(
@@ -774,6 +776,213 @@ fn signature_help(runtime: Option<&Runtime>, text: &str, line: usize, character:
     let mut result = json!({"signatures":signatures,"activeSignature":active_signature});
     if parameter_count > 0 { result["activeParameter"] = json!(active_parameter.min(parameter_count - 1)); }
     result
+}
+
+fn is_groovy_document_uri(uri: &str) -> bool {
+    let Some(path) = file_uri_path(uri) else { return false; };
+    path.extension().and_then(|extension| extension.to_str()) == Some("groovy")
+        || path.file_name().and_then(|name| name.to_str()) == Some("Jenkinsfile")
+}
+
+fn lsp_range(range: &SyntaxRange) -> Value {
+    json!({
+        "start": {"line": range.start.line, "character": range.start.character},
+        "end": {"line": range.end.line, "character": range.end.character}
+    })
+}
+
+fn lsp_symbol_kind(kind: SymbolKind) -> u8 {
+    match kind {
+        SymbolKind::Class | SymbolKind::Import => 7,
+        SymbolKind::Method => 2,
+        SymbolKind::Constructor => 4,
+        SymbolKind::Field => 8,
+        SymbolKind::Property => 10,
+        SymbolKind::Parameter | SymbolKind::Local => 13,
+        SymbolKind::Package => 3,
+    }
+}
+
+fn semantic_model(index: &WorkspaceIndex, uri: &str, text: &str) -> Option<SemanticModel> {
+    index.model(uri).cloned().or_else(|| {
+        GroovyDocument::new(text, PositionEncoding::Utf16)
+            .ok()
+            .map(|document| SemanticModel::analyze(&document))
+    })
+}
+
+fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
+    let Some(model) = semantic_model(index, uri, text) else {
+        return json!({"isIncomplete": false, "items": []});
+    };
+    let document = match GroovyDocument::new(text, PositionEncoding::Utf16) {
+        Ok(document) => document,
+        Err(_) => return json!({"isIncomplete": false, "items": []}),
+    };
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition { line: line as u32, character: character as u32 },
+        PositionEncoding::Utf16,
+    );
+    let prefix = prefix_at(text, line, character);
+    let mut entries = model.visible_symbols_at(byte_offset).into_iter()
+        .map(|symbol| (uri.to_owned(), symbol.clone()))
+        .collect::<Vec<_>>();
+    for indexed in index.all_classes() {
+        if indexed.uri != uri {
+            entries.push((indexed.uri, indexed.symbol));
+        }
+    }
+
+    let mut seen = HashSet::new();
+    entries.retain(|(_, symbol)| {
+        (prefix.is_empty() || symbol.name.starts_with(&prefix))
+            && seen.insert((symbol.name.clone(), symbol.kind, symbol.signature.clone()))
+    });
+    entries.sort_by(|left, right| left.1.name.cmp(&right.1.name)
+        .then_with(|| left.1.kind.as_str().cmp(right.1.kind.as_str()))
+        .then_with(|| left.1.signature.cmp(&right.1.signature)));
+
+    let items = entries.into_iter().take(200).map(|(symbol_uri, symbol)| {
+        let detail = symbol.signature.clone()
+            .or_else(|| symbol.type_name.as_ref().map(|type_name| format!("{type_name} · {}", symbol.kind.as_str())))
+            .unwrap_or_else(|| symbol.kind.as_str().to_owned());
+        let documentation = format!(
+            "**Groovy {}**\n\n{}{}",
+            symbol.kind.as_str(),
+            symbol.signature.as_deref().unwrap_or(&symbol.name),
+            symbol.type_name.as_ref().map(|type_name| format!("\n\nType: `{type_name}`")).unwrap_or_default()
+        );
+        json!({
+            "label": symbol.name,
+            "kind": lsp_symbol_kind(symbol.kind),
+            "detail": detail,
+            "documentation": {"kind":"markdown", "value":documentation},
+            "insertText": symbol.name,
+            "filterText": symbol.name,
+            "sortText": format!("groovy-{}-{}", symbol.kind.as_str(), symbol.name),
+            "data": {"uri":symbol_uri, "start":symbol.range.bytes.start}
+        })
+    }).collect::<Vec<_>>();
+    let _ = document;
+    json!({"isIncomplete": false, "items": items})
+}
+
+fn merge_completion(base: Value, extra: Value) -> Value {
+    let mut result = base;
+    let mut items = result["items"].as_array().cloned().unwrap_or_default();
+    let mut seen = items.iter().filter_map(|item| {
+        Some((item["label"].as_str()?.to_owned(), item["detail"].as_str().unwrap_or_default().to_owned()))
+    }).collect::<HashSet<_>>();
+    for item in extra["items"].as_array().into_iter().flatten() {
+        let Some(label) = item["label"].as_str() else { continue; };
+        let key = (label.to_owned(), item["detail"].as_str().unwrap_or_default().to_owned());
+        if seen.insert(key) {
+            items.push(item.clone());
+        }
+    }
+    result["items"] = json!(items);
+    result["isIncomplete"] = json!(
+        result["isIncomplete"].as_bool().unwrap_or(false)
+            || extra["isIncomplete"].as_bool().unwrap_or(false)
+    );
+    result
+}
+
+fn indexed_symbol_for_reference(
+    index: &WorkspaceIndex,
+    uri: &str,
+    model: &SemanticModel,
+    reference: &groovy_analysis::Reference,
+) -> Option<(String, Symbol)> {
+    let symbol = model.symbol(reference.resolved_symbol?)?.clone();
+    if symbol.kind == SymbolKind::Import {
+        if let Some(qualified_name) = symbol.type_name.as_deref() {
+            let classes = index.find_qualified_class(qualified_name);
+            if classes.len() == 1 {
+                let class = classes.into_iter().next().unwrap();
+                return Some((class.uri, class.symbol));
+            }
+        }
+    }
+    Some((uri.to_owned(), symbol))
+}
+
+fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
+    let Some(model) = semantic_model(index, uri, text) else { return Value::Null; };
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition { line: line as u32, character: character as u32 },
+        PositionEncoding::Utf16,
+    );
+    if let Some(symbol) = model.declaration_at(byte_offset) {
+        return symbol_hover(symbol);
+    }
+    let Some(reference) = model.reference_at(byte_offset) else { return Value::Null; };
+    if let Some((_, symbol)) = indexed_symbol_for_reference(index, uri, &model, reference) {
+        return symbol_hover(&symbol);
+    }
+    if reference.candidates.len() > 1 {
+        let candidates = reference.candidates.iter()
+            .filter_map(|id| model.symbol(*id))
+            .filter_map(|symbol| symbol.signature.as_deref())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        return json!({"contents":{"kind":"markdown","value":format!(
+            "**Ambiguous Groovy call** `{}`\n\nMultiple overloads match the available static information:\n\n{}\n\nDynamic dispatch is not inferred.",
+            reference.name, candidates
+        )}});
+    }
+    Value::Null
+}
+
+fn symbol_hover(symbol: &Symbol) -> Value {
+    let signature = symbol.signature.as_deref().unwrap_or(&symbol.name);
+    let mut markdown = format!("**Groovy {}**\n\n```groovy\n{}\n```", symbol.kind.as_str(), signature);
+    if let Some(type_name) = &symbol.type_name {
+        markdown.push_str(&format!("\n\nType: `{type_name}`"));
+    }
+    if let Some(container) = &symbol.container {
+        markdown.push_str(&format!("\n\nDeclared in: `{container}`"));
+    }
+    json!({"contents":{"kind":"markdown","value":markdown}})
+}
+
+fn groovy_definition(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
+    let Some(model) = semantic_model(index, uri, text) else { return Value::Null; };
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition { line: line as u32, character: character as u32 },
+        PositionEncoding::Utf16,
+    );
+    let location = if let Some(symbol) = model.declaration_at(byte_offset) {
+        Some((uri.to_owned(), symbol.clone()))
+    } else {
+        model.reference_at(byte_offset)
+            .and_then(|reference| indexed_symbol_for_reference(index, uri, &model, reference))
+    };
+    let Some((symbol_uri, symbol)) = location else { return Value::Null; };
+    json!([{"uri":symbol_uri, "range":lsp_range(&symbol.range)}])
+}
+
+fn groovy_document_symbols(index: &WorkspaceIndex, uri: &str, text: &str) -> Value {
+    let Some(model) = semantic_model(index, uri, text) else { return json!([]); };
+    let symbols = model.document_symbols().into_iter().map(|symbol| {
+        let mut item = json!({
+            "name":symbol.name,
+            "kind":lsp_symbol_kind(symbol.kind),
+            "range":lsp_range(&symbol.full_range),
+            "selectionRange":lsp_range(&symbol.range)
+        });
+        if let Some(detail) = symbol.signature.as_ref().or(symbol.type_name.as_ref()) {
+            item["detail"] = json!(detail);
+        }
+        if let Some(container) = &symbol.container {
+            item["containerName"] = json!(container);
+        }
+        item
+    }).collect::<Vec<_>>();
+    json!(symbols)
 }
 
 fn completion_for_document(
