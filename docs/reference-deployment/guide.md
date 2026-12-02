@@ -147,7 +147,7 @@ Do not distribute Builder credentials or local snapshot-cache contents. Mount th
 
 ## 5. Configure local consumers
 
-Consumers need the package and their executable, not access to Jenkins or Git. The platform tool bundle provides knowledge-builder, jenkins-runtime, jenkins-mcp, jenkins-lsp, and groovy-stubs for Linux x86_64, macOS Apple Silicon/Intel, and Windows x86_64. Download and verify the bundle as described in [prebuilt packages]({{ '/prebuilt-packages.html' | relative_url }}). The commands below use the extracted tools/bin directory. Use the [LSP and MCP interface guide]({{ '/interfaces.html' | relative_url }}) for the complete feature reference, editor setup, MCP schemas, and OpenCode configuration.
+Consumers need the package and their executable, not access to Jenkins or Git. The platform tool bundle provides knowledge-builder, jenkins-runtime, jenkins-mcp, jenkins-lsp, and groovy-stubs for Linux x86_64 and Windows x86_64. Download and verify the bundle as described in [prebuilt packages]({{ '/prebuilt-packages.html' | relative_url }}). The commands below use the extracted tools/bin directory. Use the [LSP and MCP interface guide]({{ '/interfaces.html' | relative_url }}) for the complete feature reference, editor setup, MCP schemas, and OpenCode configuration.
 
 ### Runtime CLI
 
