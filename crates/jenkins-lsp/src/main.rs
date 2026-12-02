@@ -1559,7 +1559,7 @@ mod tests {
     }
 
     #[test]
-    fn completion_is_restricted_to_jenkinsfile_documents() {
+    fn completion_is_scoped_to_jenkinsfiles_and_pinned_library_sources() {
         let runtime = fixture_runtime("fixture");
         let jenkinsfile = completion_for_document(
             Some(&runtime),
@@ -1865,6 +1865,118 @@ mod tests {
         assert!(markdown.contains("Sandbox:** approved"));
         assert!(markdown.contains("Confidence:** verified"));
         assert!(markdown.contains("Profile:** hover-profile"));
+    }
+
+    #[test]
+    fn signature_help_preserves_verified_inferred_unknown_and_overloaded_parameter_evidence() {
+        let runtime = fixture_runtime_with_symbols("signature-profile", vec![
+            json!({
+                "id":"plugin:helper",
+                "name":"helper",
+                "kind":"method",
+                "namespace":"org.jenkinsci.plugins.workflow",
+                "sourceId":"workflow-basic-steps",
+                "signature":"helper(String text, count)",
+                "description":"Formats a text value.",
+                "parameters":[
+                    {"name":"text","type":"java.lang.String","description":"Text to format."},
+                    {"name":"count","description":"Repeat count."}
+                ],
+                "returnType":"java.lang.String",
+                "overloads":["helper(Map args)"],
+                "confidence":"verified",
+                "fieldEvidence":{"parameters":"verified","returnType":"verified","overloads":"inferred"},
+                "contexts":["pipeline","scripted"],
+                "provenance":["plugin:workflow-basic-steps"],
+                "availability":{"status":"available","pluginSourceIds":["workflow-basic-steps"]},
+                "executionConstraints":{"cps":"compatible","sandbox":"approved","contexts":["pipeline","scripted"],"pluginDependencies":["workflow-basic-steps"]}
+            }),
+            json!({
+                "id":"plugin:untyped",
+                "name":"untyped",
+                "kind":"method",
+                "namespace":"org.jenkinsci.plugins.workflow",
+                "sourceId":"workflow-basic-steps",
+                "signature":"untyped(String value)",
+                "description":"A signature without type evidence.",
+                "confidence":"unknown",
+                "provenance":["plugin:workflow-basic-steps"]
+            }),
+            json!({
+                "id":"plugin:inferred",
+                "name":"inferred",
+                "kind":"method",
+                "namespace":"org.jenkinsci.plugins.workflow",
+                "sourceId":"workflow-basic-steps",
+                "signature":"inferred(String value)",
+                "parameters":[{"name":"value","type":"java.lang.String"}],
+                "description":"A signature with inferred parameter metadata.",
+                "confidence":"inferred",
+                "fieldEvidence":{"parameters":"inferred"},
+                "provenance":["plugin:workflow-basic-steps"]
+            }),
+            json!({
+                "id":"plugin:mystery",
+                "name":"mystery",
+                "kind":"method",
+                "namespace":"org.jenkinsci.plugins.workflow",
+                "sourceId":"workflow-basic-steps",
+                "description":"A callable symbol without recovered signature metadata.",
+                "confidence":"unknown",
+                "provenance":["plugin:workflow-basic-steps"]
+            }),
+            json!({
+                "id":"platform-lib:publish:method",
+                "name":"publish",
+                "kind":"method",
+                "namespace":"org.example",
+                "sourceId":"platform-lib",
+                "signature":"publish(String target)",
+                "parameters":[{"name":"target","type":"java.lang.String"}],
+                "description":"Publishes a build artifact.",
+                "confidence":"verified",
+                "fieldEvidence":{"parameters":"verified"},
+                "provenance":["src/DeployUtils.groovy"],
+                "evidence":[{"sourceId":"platform-lib","kind":"source-scanned","confidence":"verified","retrievedAt":"2026-01-01T00:00:00Z","revision":"0123456789abcdef0123456789abcdef01234567","location":"src/DeployUtils.groovy:1"}]
+            })
+        ]);
+
+        let source = "helper('text', ";
+        let help = signature_help_for_document(
+            Some(&runtime), Some(Path::new("/workspace")), "file:///workspace/Jenkinsfile",
+            source, 0, source.encode_utf16().count()
+        );
+        assert_eq!(help["activeParameter"], 1);
+        assert_eq!(help["activeSignature"], 0);
+        let signatures = help["signatures"].as_array().unwrap();
+        assert_eq!(signatures.len(), 2);
+        let labels = signatures.iter().filter_map(|item| item["label"].as_str()).collect::<Vec<_>>();
+        assert!(labels.contains(&"helper(java.lang.String text, count): java.lang.String"));
+        assert!(labels.contains(&"helper(Map args): java.lang.String"));
+        assert!(signatures.iter().any(|item| item["documentation"]["value"].as_str().unwrap().contains("inferred")));
+
+        let untyped = signature::signature_help(&runtime, "untyped(", 0, 8, None);
+        assert_eq!(untyped["signatures"][0]["label"], "untyped(value)");
+        assert!(!untyped["signatures"][0]["label"].as_str().unwrap().contains("String"));
+
+        let inferred = signature::signature_help(&runtime, "inferred(", 0, 9, None);
+        assert_eq!(inferred["signatures"][0]["label"], "inferred(java.lang.String value)");
+        assert!(inferred["signatures"][0]["documentation"]["value"].as_str().unwrap().contains("Inferred"));
+
+        let unknown = signature::signature_help(&runtime, "mystery(", 0, 8, None);
+        assert_eq!(unknown["signatures"][0]["label"], "mystery(...)");
+        assert!(unknown["signatures"][0]["documentation"]["value"].as_str().unwrap().contains("unavailable"));
+
+        let shared_source = "publish(";
+        let shared_help = signature_help_for_document(
+            Some(&runtime), Some(Path::new("/workspace")), "file:///workspace/src/DeployUtils.groovy",
+            shared_source, 0, shared_source.encode_utf16().count()
+        );
+        assert_eq!(shared_help["signatures"][0]["label"], "publish(java.lang.String target)");
+        assert!(signature_help_for_document(
+            Some(&runtime), Some(Path::new("/workspace")), "file:///workspace/ordinary.groovy",
+            "publish(", 0, 8
+        ).is_null());
     }
 
     #[test]
