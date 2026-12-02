@@ -2505,12 +2505,14 @@ dependencies = [
  "cc",
  "tree-sitter",
  "tree-sitter-language",
-]\n
+]
+
 [[package]]
 name = "streaming-iterator"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b2231b7c3057d5e4ad0156fb3dc807d900806020c5ffa3ee6ff2c8c76fb8520"\n
+checksum = "2b2231b7c3057d5e4ad0156fb3dc807d900806020c5ffa3ee6ff2c8c76fb8520"
+
 [[package]]
 name = "tree-sitter"
 version = "0.27.2"
@@ -2522,12 +2524,14 @@ dependencies = [
  "serde_json",
  "streaming-iterator",
  "tree-sitter-language",
-]\n
+]
+
 [[package]]
 name = "tree-sitter-language"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"\n
+checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
+
 [[package]]
 name = "groovy-syntax"
 version = "0.1.0"
