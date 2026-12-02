@@ -32,6 +32,7 @@ config.root_dir(buffer, function()
 end)
 assert(started, "Groovy files should attach so the LSP can verify pinned Shared Library provenance")
 
+started = false
 vim.api.nvim_buf_set_name(buffer, workspace .. "/Jenkinsfile")
 config.root_dir(buffer, function(root)
   assert(type(root) == "string" and root ~= "", "Jenkinsfile should resolve a workspace root")
