@@ -2112,8 +2112,10 @@ mod tests {
         ]);
         let result = hover(Some(&runtime), Some("helper".into()), None);
         let markdown = result["contents"]["value"].as_str().unwrap();
-        assert!(markdown.contains("helper(String text)"));
-        assert!(markdown.contains("helper(Map args)"));
+        assert!(markdown.contains("helper(text)"));
+        assert!(!markdown.contains("String text"));
+        assert!(markdown.contains("helper(args)"));
+        assert!(!markdown.contains("Map args"));
         assert!(markdown.contains("Text to format."));
         assert!(markdown.contains("workflow-basic-steps"));
         assert!(markdown.contains("2.27"));
