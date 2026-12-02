@@ -743,9 +743,24 @@ pub struct WorkspaceIndex {
 }
 
 impl WorkspaceIndex {
+    pub fn from_documents<I>(documents: I) -> Self
+    where
+        I: IntoIterator<Item = (String, SemanticModel)>,
+    {
+        let mut index = Self {
+            documents: documents.into_iter().collect(),
+            classes_by_name: HashMap::new(),
+            classes_by_qualified_name: HashMap::new(),
+        };
+        index.rebuild_class_index();
+        index
+    }
+
     pub fn update(&mut self, uri: impl Into<String>, model: SemanticModel) {
-        self.documents.insert(uri.into(), model);
-        self.rebuild_class_index();
+        let uri = uri.into();
+        self.remove_class_entries(&uri);
+        self.add_class_entries(&uri, &model);
+        self.documents.insert(uri, model);
     }
 
     pub fn update_source(
@@ -761,7 +776,7 @@ impl WorkspaceIndex {
 
     pub fn remove(&mut self, uri: &str) {
         self.documents.remove(uri);
-        self.rebuild_class_index();
+        self.remove_class_entries(uri);
     }
 
     pub fn model(&self, uri: &str) -> Option<&SemanticModel> {
@@ -781,23 +796,42 @@ impl WorkspaceIndex {
     }
 
     pub fn all_classes(&self) -> Vec<IndexedSymbol> {
-        self.classes_by_name.values().flatten().cloned().collect()
+        let mut classes = self.classes_by_name.values().flatten().cloned().collect::<Vec<_>>();
+        classes.sort_by(|left, right| left.symbol.name.cmp(&right.symbol.name)
+            .then_with(|| left.uri.cmp(&right.uri)));
+        classes
+    }
+
+    fn add_class_entries(&mut self, uri: &str, model: &SemanticModel) {
+        for symbol in &model.symbols {
+            if symbol.kind != SymbolKind::Class {
+                continue;
+            }
+            let indexed = IndexedSymbol { uri: uri.to_owned(), symbol: symbol.clone() };
+            self.classes_by_name.entry(symbol.name.clone()).or_default().push(indexed.clone());
+            if let Some(name) = &symbol.qualified_name {
+                self.classes_by_qualified_name.entry(name.clone()).or_default().push(indexed);
+            }
+        }
+    }
+
+    fn remove_class_entries(&mut self, uri: &str) {
+        self.classes_by_name.retain(|_, entries| {
+            entries.retain(|entry| entry.uri != uri);
+            !entries.is_empty()
+        });
+        self.classes_by_qualified_name.retain(|_, entries| {
+            entries.retain(|entry| entry.uri != uri);
+            !entries.is_empty()
+        });
     }
 
     fn rebuild_class_index(&mut self) {
         self.classes_by_name.clear();
         self.classes_by_qualified_name.clear();
-        for (uri, model) in &self.documents {
-            for symbol in &model.symbols {
-                if symbol.kind != SymbolKind::Class {
-                    continue;
-                }
-                let indexed = IndexedSymbol { uri: uri.clone(), symbol: symbol.clone() };
-                self.classes_by_name.entry(symbol.name.clone()).or_default().push(indexed.clone());
-                if let Some(name) = &symbol.qualified_name {
-                    self.classes_by_qualified_name.entry(name.clone()).or_default().push(indexed);
-                }
-            }
+        let documents = self.documents.iter().map(|(uri, model)| (uri.clone(), model.clone())).collect::<Vec<_>>();
+        for (uri, model) in documents {
+            self.add_class_entries(&uri, &model);
         }
     }
 }
