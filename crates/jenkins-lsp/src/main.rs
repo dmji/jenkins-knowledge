@@ -1589,6 +1589,10 @@ mod tests {
         );
         assert!(jenkinsfile["items"].as_array().unwrap().iter()
             .any(|item| item["label"] == "deployApp"));
+        let deploy_item = jenkinsfile["items"].as_array().unwrap().iter()
+            .find(|item| item["label"] == "deployApp").unwrap();
+        assert!(deploy_item["detail"].as_str().unwrap().contains("deployApp(config)"));
+        assert!(!deploy_item["detail"].as_str().unwrap().contains("Map"));
 
         let groovy = completion_for_document(
             Some(&runtime),
@@ -1626,7 +1630,8 @@ mod tests {
 
         let details = hover(Some(&runtime), Some("sh".into()), None);
         let value = details["contents"]["value"].as_str().unwrap();
-        assert!(value.contains("sh(Map args)"));
+        assert!(value.contains("sh(script)"));
+        assert!(!value.contains("sh(Map args)"));
         assert!(value.contains("Runs a shell command."));
         assert!(value.contains("Jenkins fixture"));
         assert!(value.contains("verified"));
