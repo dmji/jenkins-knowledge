@@ -1,0 +1,9 @@
+[package]
+name = "groovy-syntax"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+dekobon-tree-sitter-groovy = "=0.7.0"
+tree-sitter = "=0.27.2"
