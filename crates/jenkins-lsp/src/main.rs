@@ -1,7 +1,7 @@
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde_json::{json, Value};
-use std::{collections::HashMap, error::Error, path::{Path, PathBuf}, process};
+use std::{collections::HashMap, error::Error, fs, path::{Path, PathBuf}, process};
 
 fn log(connection: &Connection, message: impl Into<String>, kind: i64) {
     let notification = Notification::new(
@@ -532,18 +532,299 @@ fn symbol_markdown(runtime: &Runtime, symbol: &Value) -> String {
     sections.join("\n\n")
 }
 
+
+fn normalized_repository(value: &str) -> Option<String> {
+    let value = value.trim().trim_end_matches('/');
+    let (host, path) = if let Some(remote) = value.strip_prefix("git@") {
+        remote.split_once(':')?
+    } else if let Some(remote) = value.strip_prefix("ssh://") {
+        remote.strip_prefix("git@").unwrap_or(remote).split_once('/')?
+    } else {
+        let remote = value.strip_prefix("https://").filter(|remote| !remote.contains('@'))?;
+        remote.split_once('/')?
+    };
+    let path = path.trim_end_matches(".git").trim_end_matches('/');
+    let segments = path.split('/').collect::<Vec<_>>();
+    if host.is_empty() || host.contains(['?', '#', '@', ':'])
+        || segments.len() < 2
+        || segments.iter().any(|part| part.is_empty() || *part == "." || *part == ".."
+            || !part.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')))
+    {
+        return None;
+    }
+    Some(format!("{}/{}", host.to_ascii_lowercase(), path))
+}
+
+fn git_config_path(repository_root: &Path) -> Option<PathBuf> {
+    let dot_git = repository_root.join(".git");
+    if dot_git.is_dir() {
+        return Some(dot_git.join("config"));
+    }
+    let pointer = fs::read_to_string(&dot_git).ok()?;
+    let git_dir = pointer.lines().find_map(|line| line.trim().strip_prefix("gitdir:"))?.trim();
+    let git_dir = PathBuf::from(git_dir);
+    let git_dir = if git_dir.is_absolute() { git_dir } else { repository_root.join(git_dir) };
+    Some(git_dir.join("config"))
+}
+
+fn git_remote_repositories(config_path: &Path) -> Vec<String> {
+    let Ok(config) = fs::read_to_string(config_path) else { return Vec::new(); };
+    let mut in_remote = false;
+    let mut remotes = Vec::new();
+    for line in config.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_remote = line.starts_with("[remote ");
+        } else if in_remote {
+            if let Some((key, value)) = line.split_once('=') {
+                if key.trim() == "url" {
+                    if let Some(repository) = normalized_repository(value.trim().trim_matches('"')) {
+                        remotes.push(repository);
+                    }
+                }
+            }
+        }
+    }
+    remotes
+}
+
+fn is_shared_library_document(runtime: Option<&Runtime>, uri: &str, workspace_root: Option<&Path>) -> bool {
+    let (Some(runtime), Some(workspace_root)) = (runtime, workspace_root) else { return false; };
+    let Some(file_path) = file_uri_path(uri).and_then(|path| path.canonicalize().ok()) else { return false; };
+    let Ok(workspace_root) = workspace_root.canonicalize() else { return false; };
+    if file_path.extension().and_then(|extension| extension.to_str()) != Some("groovy")
+        || !file_path.starts_with(&workspace_root)
+    {
+        return false;
+    }
+
+    for file in runtime.manifest()["sourceFiles"].as_array().into_iter().flatten() {
+        let Some(source_id) = file["sourceId"].as_str() else { continue; };
+        let Some(relative_path) = file["relativePath"].as_str() else { continue; };
+        let Some(source) = runtime.sources().iter().find(|source| source["id"].as_str() == Some(source_id)) else { continue; };
+        if source["kind"] != "shared-library" { continue; }
+        let Some(repository) = source["url"].as_str().and_then(normalized_repository)
+            .or_else(|| file["repository"].as_str().and_then(normalized_repository)) else { continue; };
+
+        for repository_root in file_path.ancestors().skip(1) {
+            let Some(config_path) = git_config_path(repository_root) else { continue; };
+            if !git_remote_repositories(&config_path).iter().any(|remote| remote == &repository) { continue; }
+            let Ok(local_relative) = file_path.strip_prefix(repository_root) else { continue; };
+            let local_relative = local_relative.to_string_lossy().replace('\\', "/");
+            if local_relative == relative_path { return true; }
+        }
+    }
+    false
+}
+
+
+fn cursor_byte_offset(text: &str, line_number: usize, utf16_column: usize) -> Option<usize> {
+    let line_start = text.split_inclusive('\n').take(line_number).map(str::len).sum::<usize>();
+    let line = text.lines().nth(line_number)?;
+    let mut byte_column = 0usize;
+    let mut units = 0usize;
+    for character in line.chars() {
+        let width = character.len_utf16();
+        if units + width > utf16_column { break; }
+        units += width;
+        byte_column += character.len_utf8();
+    }
+    if units != utf16_column { return None; }
+    Some(line_start + byte_column)
+}
+
+fn call_context(text: &str, line: usize, character: usize) -> Option<(String, usize)> {
+    #[derive(Clone, Copy)]
+    struct Delimiter { kind: u8, offset: usize, commas: usize }
+    let end = cursor_byte_offset(text, line, character)?;
+    let bytes = &text.as_bytes()[..end];
+    let mut stack: Vec<Delimiter> = Vec::new();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'/' if bytes.get(index + 1) == Some(&b'/') => {
+                index += 2;
+                while index < bytes.len() && bytes[index] != b'\n' { index += 1; }
+            }
+            b'/' if bytes.get(index + 1) == Some(&b'*') => {
+                index += 2;
+                while index + 1 < bytes.len() && !(bytes[index] == b'*' && bytes[index + 1] == b'/') { index += 1; }
+                index = (index + 2).min(bytes.len());
+            }
+            b'$' if bytes.get(index + 1) == Some(&b'/') => index = skip_dollar_slashy_string(bytes, index),
+            b'\'' | b'"' => index = skip_quoted_string(bytes, index),
+            b'/' if slashy_string_can_start(bytes, index) => index = skip_slashy_string(bytes, index),
+            b'(' | b'[' | b'{' => { stack.push(Delimiter { kind: bytes[index], offset: index, commas: 0 }); index += 1; }
+            b')' | b']' | b'}' => {
+                let expected = match bytes[index] { b')' => b'(', b']' => b'[', _ => b'{' };
+                if stack.last().is_some_and(|delimiter| delimiter.kind == expected) { stack.pop(); }
+                index += 1;
+            }
+            b',' => {
+                if let Some(delimiter) = stack.last_mut().filter(|delimiter| delimiter.kind == b'(') { delimiter.commas += 1; }
+                index += 1;
+            }
+            _ => index += 1,
+        }
+    }
+    let call = stack.iter().rev().find(|delimiter| delimiter.kind == b'(')?;
+    let mut name_end = call.offset;
+    while name_end > 0 && bytes[name_end - 1].is_ascii_whitespace() { name_end -= 1; }
+    let mut name_start = name_end;
+    while name_start > 0 && (bytes[name_start - 1].is_ascii_alphanumeric() || matches!(bytes[name_start - 1], b'_' | b'$')) { name_start -= 1; }
+    if name_start == name_end { return None; }
+    let name = std::str::from_utf8(&bytes[name_start..name_end]).ok()?.to_owned();
+    Some((name, call.commas))
+}
+
+fn signature_help(runtime: Option<&Runtime>, text: &str, line: usize, character: usize, shared_library_only: bool) -> Value {
+    let (Some(runtime), Some((name, active_parameter))) = (runtime, call_context(text, line, character)) else { return Value::Null; };
+    let source_kind = if shared_library_only { Some("shared-library".to_owned()) } else { None };
+    let options = SearchOptions {
+        query: name.clone(),
+        limit: MAX_SEARCH_RESULTS,
+        source_kind: source_kind.clone(),
+        ..SearchOptions::default()
+    };
+    let mut symbols = runtime.search_with_options(&options).into_iter()
+        .filter(|symbol| symbol["name"].as_str() == Some(name.as_str())
+            && matches!(symbol["kind"].as_str(), Some("method" | "constructor"))
+            && supported_symbol(symbol))
+        .map(|symbol| (symbol, None::<String>))
+        .collect::<Vec<_>>();
+
+    let globals = runtime.search_with_options(&SearchOptions {
+        query: name.clone(),
+        kind: Some("global-variable".into()),
+        source_kind: source_kind.clone(),
+        limit: MAX_SEARCH_RESULTS,
+        ..SearchOptions::default()
+    });
+    for global in globals.into_iter().filter(|symbol| {
+        symbol["name"].as_str() == Some(name.as_str())
+            && symbol["source"]["kind"] == "shared-library"
+            && supported_symbol(symbol)
+    }) {
+        let source_id = global["sourceId"].as_str().map(str::to_owned);
+        let methods = runtime.search_with_options(&SearchOptions {
+            query: "call".into(),
+            kind: Some("method".into()),
+            source: source_id,
+            owner: Some(name.clone()),
+            source_kind: Some("shared-library".into()),
+            limit: MAX_SEARCH_RESULTS,
+            ..SearchOptions::default()
+        });
+        symbols.extend(methods.into_iter()
+            .filter(|symbol| symbol["name"] == "call" && symbol["namespace"] == name)
+            .map(|symbol| (symbol, Some(name.clone()))));
+    }
+
+    symbols.sort_by(|left, right| left.0["signature"].as_str().cmp(&right.0["signature"].as_str())
+        .then_with(|| left.0["id"].as_str().cmp(&right.0["id"].as_str())));
+    symbols.dedup_by(|left, right| left.0["id"] == right.0["id"]);
+    if symbols.is_empty() { return Value::Null; }
+    let signatures = symbols.iter().flat_map(|(symbol, alias)| {
+        let detail = symbol["id"].as_str().and_then(|id| runtime.get(id).ok()).unwrap_or_else(|| symbol.clone());
+        let name = alias.as_deref().unwrap_or_else(|| detail["name"].as_str().unwrap_or("unknown"));
+        let source_kind = detail["source"]["kind"].as_str().unwrap_or_default();
+        let parameters = detail["parameters"].as_array().into_iter().flatten().map(|parameter| {
+            let name = parameter["name"].as_str().unwrap_or("parameter");
+            let evidence = detail["fieldEvidence"]["parameters"].as_str().unwrap_or_default();
+            let ty = parameter["type"].as_str().or_else(|| parameter["genericType"].as_str());
+            let label = match ty {
+                Some(ty) if evidence == "verified" || source_kind == "shared-library" => format!("{ty} {name}"),
+                Some(ty) if evidence == "inferred" && detail["confidence"] == "inferred" => format!("{ty} {name}"),
+                _ => name.to_owned(),
+            };
+            let mut info = json!({"label":label});
+            let description = parameter["description"].as_str().map(str::to_owned);
+            let evidence = detail["fieldEvidence"]["parameters"].as_str().unwrap_or_default();
+            let documentation = if evidence == "inferred" && detail["confidence"] == "inferred" {
+                Some(match description {
+                    Some(description) => format!("{description}\nParameter type is inferred from catalog evidence."),
+                    None => "Parameter type is inferred from catalog evidence.".to_owned(),
+                })
+            } else { description };
+            if let Some(documentation) = documentation { info["documentation"] = json!(documentation); }
+            info
+        }).collect::<Vec<_>>();
+        let label = if !parameters.is_empty() || alias.is_some() {
+            format!("{name}({})", parameters.iter().map(|parameter| parameter["label"].as_str().unwrap_or("parameter")).collect::<Vec<_>>().join(", "))
+        } else {
+            detail["signature"].as_str().filter(|value| !value.is_empty())
+                .map(str::to_owned).unwrap_or_else(|| format!("{name}(…)"))
+        };
+        let documentation = json!({"kind":"markdown","value":symbol_markdown(runtime, &detail)});
+        let mut information = vec![json!({"label":label,"documentation":documentation,"parameters":parameters})];
+        if let Some(overloads) = detail["overloads"].as_array() {
+            for overload in overloads.iter().filter_map(Value::as_str).filter(|value| !value.is_empty()) {
+                information.push(json!({"label":overload,"documentation":documentation}));
+            }
+        }
+        information
+    }).collect::<Vec<_>>();
+    let active_signature = signatures.iter().position(|signature| {
+        signature["parameters"].as_array().is_some_and(|parameters| parameters.len() > active_parameter)
+    }).unwrap_or_else(|| signatures.iter().enumerate()
+        .max_by_key(|(_, signature)| signature["parameters"].as_array().map_or(0, Vec::len))
+        .map_or(0, |(index, _)| index));
+    let parameter_count = signatures.get(active_signature)
+        .and_then(|signature| signature["parameters"].as_array()).map_or(0, Vec::len);
+    let mut result = json!({"signatures":signatures,"activeSignature":active_signature});
+    if parameter_count > 0 { result["activeParameter"] = json!(active_parameter.min(parameter_count - 1)); }
+    result
+}
+
 fn completion_for_document(
     runtime: Option<&Runtime>,
     uri: &str,
     text: &str,
     line: usize,
     character: usize,
+    workspace_root: Option<&Path>,
 ) -> Value {
     if is_jenkinsfile_uri(uri) {
         completion(runtime, text, line, character)
+    } else if is_shared_library_document(runtime, uri, workspace_root) {
+        shared_library_completion(runtime, text, line, character)
     } else {
         json!({"isIncomplete": false, "items": []})
     }
+}
+
+fn shared_library_completion(runtime: Option<&Runtime>, text: &str, line: usize, character: usize) -> Value {
+    let Some(runtime) = runtime else { return json!({"isIncomplete": false, "items": []}); };
+    let prefix = prefix_at(text, line, character);
+    let options = SearchOptions {
+        prefix: Some(prefix),
+        kinds: Some(vec!["global-variable".into(), "method".into(), "class".into(), "property".into(), "constructor".into()]),
+        source_kind: Some("shared-library".into()),
+        limit: MAX_SEARCH_RESULTS,
+        ..SearchOptions::default()
+    };
+    let page = runtime.search_page(&options, 0).expect("zero offset is valid");
+    let mut symbols = page.results;
+    symbols.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str())
+        .then_with(|| left["id"].as_str().cmp(&right["id"].as_str())));
+    symbols.dedup_by(|left, right| left["id"] == right["id"]);
+    let items = symbols.iter().map(|symbol| {
+        let name = symbol["name"].as_str().unwrap_or_default();
+        let kind = symbol["kind"].as_str().unwrap_or_default();
+        let lsp_kind = match kind { "class" => 7, "property" => 10, "global-variable" => 6, _ => 2 };
+        let signature = symbol["signature"].as_str().unwrap_or_default();
+        json!({
+            "label": name,
+            "kind": lsp_kind,
+            "detail": if signature.is_empty() { format!("{kind} · Shared Library") } else { format!("{signature} · Shared Library") },
+            "documentation": {"kind":"markdown", "value":symbol_markdown(runtime, symbol)},
+            "insertText": name,
+            "filterText": name,
+            "sortText": format!("{kind}-{name}"),
+            "data": {"id":symbol["id"], "profile":runtime.profile()}
+        })
+    }).collect::<Vec<_>>();
+    json!({"isIncomplete": page.has_more, "items": items})
 }
 
 fn completion(runtime: Option<&Runtime>, text: &str, line: usize, character: usize) -> Value {
@@ -851,6 +1132,21 @@ fn publish_diagnostics(connection: &Connection, uri: &str, runtime: Option<&Runt
     let _ = connection.sender.send(Message::Notification(notification));
 }
 
+fn file_uri_path(uri: &str) -> Option<PathBuf> {
+    let decoded = percent_decode_path(uri.strip_prefix("file://")?);
+    #[cfg(windows)]
+    let decoded = {
+        if let Some(path) = decoded.strip_prefix('/').filter(|path| path.as_bytes().get(1) == Some(&b':')) {
+            path.to_owned()
+        } else if !decoded.starts_with('/') {
+            format!("\\\\{}", decoded.replace('/', "\\\\"))
+        } else {
+            decoded
+        }
+    };
+    Some(PathBuf::from(decoded))
+}
+
 fn percent_decode_path(value: &str) -> String {
     let bytes = value.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
@@ -870,17 +1166,11 @@ fn percent_decode_path(value: &str) -> String {
 }
 
 fn workspace_root(initialization: &Value) -> Option<PathBuf> {
-    initialization.pointer("/initializationOptions/workspaceRoot").and_then(Value::as_str)
-        .or_else(|| initialization.get("rootPath").and_then(Value::as_str))
-        .map(PathBuf::from)
-        .or_else(|| initialization.get("rootUri").and_then(Value::as_str)
-            .and_then(|uri| uri.strip_prefix("file://"))
-            .map(percent_decode_path).map(PathBuf::from))
-        .or_else(|| initialization.pointer("/workspaceFolders/0/uri").and_then(Value::as_str)
-            .and_then(|uri| uri.strip_prefix("file://"))
-            .map(percent_decode_path).map(PathBuf::from))
+    initialization.pointer("/initializationOptions/workspaceRoot").and_then(Value::as_str).map(PathBuf::from)
+        .or_else(|| initialization.get("rootPath").and_then(Value::as_str).map(PathBuf::from))
+        .or_else(|| initialization.get("rootUri").and_then(Value::as_str).and_then(file_uri_path))
+        .or_else(|| initialization.pointer("/workspaceFolders/0/uri").and_then(Value::as_str).and_then(file_uri_path))
 }
-
 fn select_runtime(settings: &Value, runtime: &mut Option<Runtime>, root: Option<&Path>) -> Result<String, String> {
     match open_runtime(settings, root) {
         Ok(next) => {
@@ -923,7 +1213,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     }
                 }
             }
-            Message::Request(request) => handle_request(&connection, request, runtime.as_ref(), &documents)?,
+            Message::Request(request) => handle_request(&connection, request, runtime.as_ref(), &documents, root.as_deref())?,
             Message::Notification(notification) => match notification.method.as_str() {
                 "exit" => break,
                 "textDocument/didOpen" => {
@@ -1033,7 +1323,7 @@ fn dispatch_knowledge_request(runtime: &Runtime, method: &str, params: &Value) -
 }
 
 fn handle_request(connection: &Connection, request: Request, runtime: Option<&Runtime>,
-    documents: &HashMap<String, String>) -> Result<(), Box<dyn Error>> {
+    documents: &HashMap<String, String>, workspace_root: Option<&Path>) -> Result<(), Box<dyn Error>> {
     let result = match request.method.as_str() {
         "shutdown" => Value::Null,
         "textDocument/completion" => {
@@ -1041,7 +1331,7 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
-            completion_for_document(runtime, uri, text, line, character)
+            completion_for_document(runtime, uri, text, line, character, workspace_root)
         },
         "jenkinsKnowledge/coverage" => json!({
             "profile": runtime.map(Runtime::profile),
@@ -1085,11 +1375,22 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
                 }
             }
         },
+        "textDocument/signatureHelp" => {
+            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+            let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            let jenkinsfile = is_jenkinsfile_uri(uri);
+            let shared_library = !jenkinsfile && is_shared_library_document(runtime, uri, workspace_root);
+            if jenkinsfile || shared_library {
+                signature_help(runtime, text, line, character, shared_library)
+            } else { Value::Null }
+        },
         "textDocument/hover" => {
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
-            let word = if is_jenkinsfile_uri(uri) {
+            let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
                 documents.get(uri).and_then(|text| word_at(text, line, character))
             } else { None };
             hover(runtime, word)
@@ -1098,7 +1399,7 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
-            let word = if is_jenkinsfile_uri(uri) {
+            let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
                 documents.get(uri).and_then(|text| word_at(text, line, character))
             } else { None };
             definition(runtime, word)
@@ -1128,6 +1429,7 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
         "capabilities": {
             "textDocumentSync": {"openClose": true, "change": 1},
             "completionProvider": {"resolveProvider": false, "triggerCharacters": ["."]},
+            "signatureHelpProvider": {"triggerCharacters": ["(", ","], "retriggerCharacters": [","]},
             "hoverProvider": true,
             "definitionProvider": true
         },
@@ -1220,6 +1522,77 @@ mod tests {
         runtime
     }
 
+
+    fn fixture_runtime_with_shared_source() -> (Runtime, PathBuf) {
+        let package = fixture_package("shared-source-profile", vec![
+            json!({
+                "id":"library:deployApp:typed",
+                "name":"deployApp",
+                "kind":"method",
+                "sourceId":"platform-lib",
+                "signature":"deployApp(target, options)",
+                "parameters":[{"name":"target","type":"String"},{"name":"options"}],
+                "confidence":"verified",
+                "provenance":["vars/deployApp.groovy:1"]
+            }),
+            json!({
+                "id":"library:deployApp:overload",
+                "name":"deployApp",
+                "kind":"method",
+                "sourceId":"platform-lib",
+                "signature":"deployApp(Map config)",
+                "parameters":[{"name":"config","type":"Map"}],
+                "confidence":"verified",
+                "provenance":["vars/deployApp.groovy:5"]
+            }),
+            json!({
+                "id":"library:releaseApp:global",
+                "name":"releaseApp",
+                "kind":"global-variable",
+                "sourceId":"platform-lib",
+                "confidence":"verified",
+                "provenance":["vars/releaseApp.groovy:1"]
+            }),
+            json!({
+                "id":"library:releaseApp:call",
+                "name":"call",
+                "kind":"method",
+                "namespace":"releaseApp",
+                "sourceId":"platform-lib",
+                "signature":"call(String target, options)",
+                "parameters":[{"name":"target","type":"String"},{"name":"options"}],
+                "confidence":"verified",
+                "provenance":["vars/releaseApp.groovy:1"]
+            })
+        ]);
+        let catalog: Value = serde_json::from_slice(&fs::read(package.join("catalog.json")).unwrap()).unwrap();
+        let source = catalog["sources"].as_array().unwrap().iter()
+            .find(|source| source["id"] == "platform-lib").unwrap();
+        let repository = source["url"].as_str().unwrap();
+        let revision = source["revision"].as_str().unwrap();
+        let relative_path = "vars/deployApp.groovy";
+        let package_path = "sources/platform-lib/vars/deployApp.groovy";
+        let contents = b"def deployApp(String target, options) { return target }\n";
+        let payload = package.join(package_path);
+        fs::create_dir_all(payload.parent().unwrap()).unwrap();
+        fs::write(&payload, contents).unwrap();
+        let digest = sha2::Sha256::digest(contents).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        let manifest_path = package.join("manifest.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        manifest["sourceFiles"] = json!([{
+            "path":package_path,
+            "sourceId":"platform-lib",
+            "repository":repository,
+            "revision":revision,
+            "relativePath":relative_path,
+            "size":contents.len(),
+            "sha256":digest
+        }]);
+        manifest["checksums"][package_path] = json!(digest);
+        fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+        (Runtime::open(&package).unwrap(), package)
+    }
+
     #[test]
     fn exposes_collection_completeness_without_changing_symbol_confidence() {
         let runtime = fixture_runtime("fixture");
@@ -1240,6 +1613,107 @@ mod tests {
         assert_eq!(word_at("sh 'hello world'", 0, 2).as_deref(), Some("sh"));
         assert_eq!(word_at("sh 'hello world'", 0, 3), None);
         assert_eq!(word_at("first\nsecond", 1, 3).as_deref(), Some("second"));
+    }
+
+
+    #[test]
+    fn call_context_tracks_nested_arguments_and_ignores_commas_in_strings() {
+        let text = "deployApp('a,b', helper(1, 2), ";
+        assert_eq!(call_context(text, 0, text.encode_utf16().count()), Some(("deployApp".into(), 2)));
+        let text = "deployApp('a,b'";
+        assert_eq!(call_context(text, 0, text.encode_utf16().count()), Some(("deployApp".into(), 0)));
+        assert_eq!(call_context("def value = 'deployApp('", 0, 23), None);
+    }
+
+    #[test]
+    fn signature_help_returns_typed_untyped_and_overloaded_library_signatures() {
+        let (runtime, package) = fixture_runtime_with_shared_source();
+        let text = "deployApp('production', ";
+        let result = signature_help(Some(&runtime), text, 0, text.encode_utf16().count(), true);
+        let signatures = result["signatures"].as_array().unwrap();
+        assert_eq!(signatures.len(), 2);
+        assert_eq!(result["activeParameter"], 1);
+        assert_eq!(result["activeSignature"], 1);
+        let typed = signatures.iter().find(|signature| signature["label"].as_str().unwrap().contains("String target")).unwrap();
+        assert_eq!(typed["parameters"][0]["label"], "String target");
+        assert_eq!(typed["parameters"][1]["label"], "options");
+        let overloaded = signatures.iter().find(|signature| signature["label"] == "deployApp(Map config)").unwrap();
+        assert_eq!(overloaded["parameters"][0]["label"], "Map config");
+        let global_text = "releaseApp('production', ";
+        let global = signature_help(Some(&runtime), global_text, 0, global_text.encode_utf16().count(), true);
+        assert_eq!(global["signatures"][0]["label"], "releaseApp(String target, options)");
+        assert_eq!(global["activeParameter"], 1);
+        assert!(signature_help(Some(&runtime), "unknownFunction(", 0, 16, true).is_null());
+        fs::remove_dir_all(package).unwrap();
+    }
+
+    #[test]
+    fn signature_help_marks_inferred_types_and_keeps_unknown_parameter_names() {
+        let runtime = fixture_runtime_with_symbols("signature-evidence", vec![
+            json!({
+                "id":"plugin:inferredCall",
+                "name":"inferredCall",
+                "kind":"method",
+                "sourceId":"workflow-basic-steps",
+                "signature":"inferredCall(value)",
+                "parameters":[{"name":"value","type":"String"}],
+                "confidence":"inferred",
+                "fieldEvidence":{"parameters":"inferred"},
+                "provenance":["inferred fixture"]
+            }),
+            json!({
+                "id":"plugin:unknownCall",
+                "name":"unknownCall",
+                "kind":"method",
+                "sourceId":"workflow-basic-steps",
+                "parameters":[{"name":"first"},{"name":"second"}],
+                "confidence":"unknown",
+                "provenance":["unknown fixture"]
+            })
+        ]);
+        let inferred = signature_help(Some(&runtime), "inferredCall(", 0, 13, false);
+        assert_eq!(inferred["signatures"][0]["label"], "inferredCall(String value)");
+        assert!(inferred["signatures"][0]["parameters"][0]["documentation"].as_str().unwrap().contains("inferred"));
+        let unknown = signature_help(Some(&runtime), "unknownCall(", 0, 12, false);
+        assert_eq!(unknown["signatures"][0]["label"], "unknownCall(first, second)");
+        assert_eq!(unknown["signatures"][0]["parameters"][0]["label"], "first");
+    }
+
+    #[test]
+    fn shared_library_groovy_documents_require_matching_repository_and_manifest_path() {
+        let (runtime, package) = fixture_runtime_with_shared_source();
+        let workspace = std::env::temp_dir().join(format!(
+            "jenkins-lsp-shared-source-{}",
+            NEXT_PACKAGE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&workspace).unwrap();
+        let git_config = workspace.as_path().join(".git/config");
+        fs::create_dir_all(git_config.parent().unwrap()).unwrap();
+        fs::write(&git_config, "[remote \"origin\"]\n    url = https://github.com/example/jenkins-shared-library.git\n").unwrap();
+        let library_file = workspace.as_path().join("vars/deployApp.groovy");
+        fs::create_dir_all(library_file.parent().unwrap()).unwrap();
+        fs::write(&library_file, "def deployApp() {}\n").unwrap();
+        let uri = format!("file://{}", library_file.to_string_lossy());
+        assert!(is_shared_library_document(Some(&runtime), &uri, Some(workspace.as_path())));
+        assert!(is_shared_library_document(Some(&runtime), &uri, Some(library_file.parent().unwrap())));
+        let completion = completion_for_document(Some(&runtime), &uri, "dep", 0, 3, Some(workspace.as_path()));
+        assert!(completion["items"].as_array().unwrap().iter().any(|item| item["label"] == "deployApp"));
+        let hover_result = hover(Some(&runtime), Some("deployApp".into()));
+        assert!(hover_result["contents"]["value"].as_str().unwrap().contains("deployApp"));
+        let definitions = definition(Some(&runtime), Some("deployApp".into()));
+        assert!(definitions.as_array().unwrap().iter().any(|location| location["uri"].as_str().unwrap().contains("vars/deployApp.groovy")));
+
+        let unrelated = workspace.as_path().join("src/Other.groovy");
+        fs::create_dir_all(unrelated.parent().unwrap()).unwrap();
+        fs::write(&unrelated, "class Other {}\n").unwrap();
+        let unrelated_uri = format!("file://{}", unrelated.to_string_lossy());
+        assert!(!is_shared_library_document(Some(&runtime), &unrelated_uri, Some(workspace.as_path())));
+        assert!(completion_for_document(Some(&runtime), &unrelated_uri, "dep", 0, 3, Some(workspace.as_path()))["items"].as_array().unwrap().is_empty());
+
+        fs::write(&git_config, "[remote \"origin\"]\n    url = https://github.com/other/unrelated.git\n").unwrap();
+        assert!(!is_shared_library_document(Some(&runtime), &uri, Some(workspace.as_path())));
+        fs::remove_dir_all(package).unwrap();
+        fs::remove_dir_all(workspace).unwrap();
     }
 
     fn context_at_end(text: &str) -> (String, Vec<String>, Vec<String>) {
@@ -1431,6 +1905,7 @@ mod tests {
             "node {\n  de",
             1,
             4,
+            None,
         );
         assert!(jenkinsfile["items"].as_array().unwrap().iter()
             .any(|item| item["label"] == "deployApp"));
@@ -1441,6 +1916,7 @@ mod tests {
             "node {\n  de",
             1,
             4,
+            None,
         );
         assert_eq!(groovy, json!({"isIncomplete": false, "items": []}));
     }

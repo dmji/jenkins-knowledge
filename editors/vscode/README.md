@@ -11,7 +11,7 @@ The extension requires two separate runtime inputs:
 
 Configure `jenkinsKnowledge.serverPath` and `jenkinsKnowledge.packagePath` as described below. The VSIX does not bundle either dependency.
 
-This is a thin VS Code client for the Rust language server in `crates/jenkins-lsp`. It coexists with installed Groovy tooling; ordinary Groovy parsing and language features remain the responsibility of that tooling. Jenkins catalog completions, hover, navigation, and diagnostics are restricted to Jenkinsfile documents.
+This is a thin VS Code client for the Rust language server in `crates/jenkins-lsp`. It coexists with installed Groovy tooling; ordinary Groovy parsing and language features remain the responsibility of that tooling. Jenkinsfile documents receive Pipeline catalog intelligence. Shared Library `.groovy` sources receive catalog features only when their local Git remote and repository-relative path match a pinned source file in the selected Knowledge Package; unrelated Groovy files remain isolated.
 
 ## Build
 
@@ -63,6 +63,8 @@ The host test exercises actual VS Code completion and hover against the live pac
 ## Features and limitations
 
 - Scripted and Declarative Jenkinsfiles receive context-aware completion for registered Pipeline steps, globals, Declarative extensions, Shared Library symbols, and selected Jenkins core/plugin types.
+- Groovy files in a local Shared Library checkout receive Shared Library completion, hover, definition, and Signature Help only when the Git remote and relative file path match the selected package's pinned source snapshot.
+- Signature Help shows known overloads and parameter names; it shows only explicit or evidence-backed types and marks inferred types. Unknown types remain omitted.
 - Hover includes overloads, parameters, return types, plugin availability, source revision/provenance, CPS/Sandbox constraints, confidence, and profile.
 - Go-to-definition opens a revision-pinned GitHub source location when the catalog contains a safe file path.
 - Diagnostics report only verified, explicit catalog evidence: invalid Declarative contexts, unavailable plugin symbols, CPS incompatibility, and sandbox rejection. Unknown or uninspected values are not errors.
@@ -79,14 +81,14 @@ The host test exercises actual VS Code completion and hover against the live pac
 6. Use Go to Definition on a Shared Library symbol with a recorded file path; verify the link opens the matching revision. Symbols without safe source locations should have no definition target.
 7. Add a verified unavailable-plugin symbol or known CPS/Sandbox restriction to a fixture Jenkinsfile; verify a diagnostic includes source evidence. Remove the evidence or set it to `unknown`; verify the diagnostic disappears. Comments and strings must not trigger diagnostics.
 8. Change the package path/profile or run **Jenkins Knowledge: Reload Knowledge Package**; verify completions, hover, and diagnostics switch together. Select a mismatched profile and verify old results and diagnostics are cleared.
-9. Open an ordinary Groovy source file; verify Jenkins catalog completions do not appear and the installed Groovy tooling remains active.
+9. Open the matching Shared Library checkout at `vars/deployApp.groovy`; verify completion, hover, go-to-definition, and Signature Help use the selected package snapshot. Change the Git remote or open an unrelated Groovy file; verify Jenkins-specific suggestions disappear while installed Groovy tooling remains active.
 
 The extension host is intentionally limited to process startup and configuration forwarding. Catalog access and language intelligence remain in Rust.
 
 
 ## Automated extension-host acceptance
 
-CI launches a real VS Code extension host against a sanitized Jenkins Knowledge Package produced by Builder and the compiled local LSP. The suite verifies extension activation, Jenkinsfile completion, hover, revision-pinned go-to-definition, verified unavailable-plugin diagnostics, exclusion of ordinary Groovy files, and clearing/restoring catalog results after a profile mismatch/reload. It uses only local fixture data and does not connect to Jenkins or Git. Run it from the repository root after building the fixture package and LSP:
+CI launches a real VS Code extension host against a sanitized Jenkins Knowledge Package produced by Builder and the compiled local LSP. The suite verifies extension activation, Jenkinsfile completion, hover, revision-pinned go-to-definition, Signature Help, verified unavailable-plugin diagnostics, exclusion of unrelated Groovy files, and clearing/restoring catalog results after a profile mismatch/reload. It uses only local fixture data and does not connect to Jenkins or Git. Run it from the repository root after building the fixture package and LSP:
 
 ```sh
 mkdir -p target/vscode-acceptance-fixture

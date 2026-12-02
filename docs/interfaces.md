@@ -36,7 +36,7 @@ The LSP executable is jenkins-lsp. It communicates using LSP framing over stdin/
 
 ### Supported editor features
 
-The server advertises completion, hover, definition, and document synchronization. Jenkins catalog intelligence is restricted to files named Jenkinsfile, Jenkinsfile.* or *.jenkinsfile. The VS Code extension selects Groovy documents at the client boundary, but the server intentionally returns no Jenkins catalog features for ordinary .groovy files.
+The server advertises completion, signature help, hover, definition, and document synchronization. Jenkinsfile documents retain context-aware Pipeline intelligence. A `.groovy` document receives Shared Library features only when its local Git remote and repository-relative path match a Shared Library source snapshot in the selected package. Other Groovy projects remain isolated and receive no Jenkins-specific catalog features.
 
 **Completion**
 
@@ -47,6 +47,10 @@ The server advertises completion, hover, definition, and document synchronizatio
 **Hover**
 
 Hover resolves exact-name overloads and shows available parameter and return-type details, plugin availability, source revision/provenance, execution constraints, confidence, and the selected package profile. Missing or uninspected facts remain unknown.
+
+**Signature Help**
+
+Signature Help is triggered by opening parentheses and argument separators. It reports known method/constructor signatures and overloads, with the active parameter derived from the current call. Explicit types are shown when present in the declaration or marked verified by catalog evidence; inferred types are labeled as inferred. When only parameter names are known, the LSP shows names without types. If no signature can be recovered, completion and hover remain available.
 
 **Go to Definition**
 

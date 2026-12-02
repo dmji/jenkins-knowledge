@@ -138,6 +138,13 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
     );
     let initialized = lsp_response(&mut reader, 1);
     assert!(initialized["result"]["capabilities"]["hoverProvider"] == true);
+    assert!(
+        initialized["result"]["capabilities"]["signatureHelpProvider"]["triggerCharacters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|character| character == "(")
+    );
     lsp_write(
         &mut writer,
         &json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
@@ -153,7 +160,7 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
                 "uri":uri,
                 "languageId":"groovy",
                 "version":1,
-                "text":"node {\n  sh 'echo ok'\n  unavailableStep()\n  deployApp()\n}\n"
+                "text":"node {\n  sh 'echo ok'\n  unavailableStep()\n  deployApp()\n  Jenkins.getInstance()\n}\n"
             }}
         }),
     );
@@ -212,6 +219,21 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
         }),
     );
     assert!(lsp_response(&mut reader, 12)["result"]["items"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    lsp_write(
+        &mut writer,
+        &json!({
+            "jsonrpc":"2.0",
+            "id":13,
+            "method":"textDocument/signatureHelp",
+            "params":{"textDocument":{"uri":uri},"position":{"line":4,"character":22}}
+        }),
+    );
+    let signature_help = lsp_response(&mut reader, 13);
+    assert!(!signature_help["result"]["signatures"]
         .as_array()
         .unwrap()
         .is_empty());
