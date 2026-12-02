@@ -270,6 +270,17 @@ fn signature_information(symbol: &Value, signature: Option<&str>, evidence_field
     })
 }
 
+pub fn display_signature(symbol: &Value) -> Option<String> {
+    let has_signature = symbol["signature"].as_str().is_some_and(|value| !value.is_empty());
+    let has_parameters = symbol["parameters"].as_array().is_some_and(|items| !items.is_empty());
+    let has_overloads = symbol["overloads"].as_array().is_some_and(|items| !items.is_empty());
+    if !has_signature && !has_parameters && !has_overloads {
+        return None;
+    }
+    symbol_signatures(symbol).first()
+        .and_then(|signature| signature["label"].as_str().map(str::to_owned))
+}
+
 fn symbol_signatures(symbol: &Value) -> Vec<Value> {
     let mut signatures = Vec::new();
     let primary = symbol["signature"].as_str().filter(|value| !value.is_empty());
