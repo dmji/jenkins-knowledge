@@ -510,6 +510,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "groovy-analysis"
+version = "0.1.0"
+dependencies = [
+ "groovy-syntax",
+]
+
+[[package]]
 name = "groovy-syntax"
 version = "0.1.0"
 dependencies = [
@@ -839,6 +846,7 @@ dependencies = [
 name = "jenkins-lsp"
 version = "0.1.0"
 dependencies = [
+ "groovy-analysis",
  "jenkins-runtime",
  "lsp-server",
  "serde_json",
