@@ -579,7 +579,8 @@ fn shared_library_completion(runtime: &Runtime, text: &str, line: usize, charact
     };
     let page = runtime.search_page(&options, 0).expect("zero offset is valid");
     let mut symbols = page.results;
-    symbols.retain(supported_symbol);
+    symbols.retain(|symbol| supported_symbol(symbol)
+        && (include_api_types || symbol["source"]["kind"] != "shared-library"));
     symbols.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str())
         .then_with(|| left["id"].as_str().cmp(&right["id"].as_str())));
     symbols.dedup_by(|left, right| left["id"] == right["id"]);
@@ -633,7 +634,8 @@ fn completion(runtime: Option<&Runtime>, text: &str, line: usize, character: usi
         source_kind: Some("shared-library".into()),
         ..common.clone()
     };
-    let mut queries = vec![primary, library];
+    let mut queries = vec![primary];
+    if include_api_types { queries.push(library); }
     if kinds.iter().any(|kind| kind == "step") {
         // Controller GDSL declarations are inherently Pipeline steps, but older
         // Jenkins GDSL responses do not carry explicit context metadata.
