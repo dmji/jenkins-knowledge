@@ -15,16 +15,16 @@ Jenkins Knowledge has two complementary user workflows over one selected Knowled
 
 ## Choose an interface
 
-| Task | LSP in an editor | MCP in an agent |
-|---|---|---|
-| Complete a Pipeline step while typing | Yes, in supported Jenkinsfile documents | Search and retrieve step metadata; no inline completion |
-| Inspect overloads, parameters, and return types | Hover | get_api_details / get_pipeline_step |
-| Navigate to a source definition | Yes, when safe revision-pinned source evidence exists | Returns source provenance; the agent can explain it, but MCP does not open editor navigation |
-| Show evidence-based diagnostics | Yes, for verified context/plugin/CPS/Sandbox evidence | Returns the same evidence in tool results; no live editor diagnostics |
-| Search and paginate the catalog | Custom LSP requests | search_api and list_api |
-| Retrieve catalog usage examples | Through symbol details/hover where available | get_usage_examples |
-| Inspect controller/plugin inventory and package compatibility | Custom LSP requests | get_controller_inventory and get_package_compatibility |
-| Ask an AI agent to use Jenkins-specific context | Not an agent interface | Yes; OpenCode is the worked example below |
+| Task | Skill + Runtime CLI (agent workflow) | LSP in an editor | MCP (optional) |
+|---|---|---|---|
+| Reuse a pinned Shared Library implementation | `symbol-source`, `source-files`, and bounded `source` reads | Completion, hover, Signature Help, and definition in a matching local checkout | Catalog metadata and provenance; no exact source-file read |
+| Complete a Pipeline step while typing | Guides code generation from retrieved evidence | Yes, in supported Jenkinsfile documents | Search and retrieve step metadata; no inline completion |
+| Inspect overloads, parameters, and return types | `get` and `examples` CLI commands | Signature Help while typing; hover for full details | `get_api_details` / `get_pipeline_step` |
+| Navigate to a source definition | Returns pinned source path and provenance | Opens a revision-pinned definition when safe evidence exists | Returns source provenance; no editor navigation |
+| Show evidence-based diagnostics | Agent interprets retrieved evidence | Yes, for verified context/plugin/CPS/Sandbox evidence | Returns the same evidence in tool results; no live editor diagnostics |
+| Search and paginate the catalog | `search`, `list`, `get` | Custom LSP requests | `search_api` and `list_api` |
+| Retrieve catalog usage examples | `examples` | Through symbol details/hover where available | `get_usage_examples` |
+| Inspect controller/plugin inventory and package compatibility | `controller`, `plugins`, `compatibility` | Custom LSP requests | `get_controller_inventory` and `get_package_compatibility` |
 
 Skill + CLI, LSP, and MCP read the same package and preserve its profile, source revisions, confidence, and unknown values. None proves that a Pipeline will execute successfully on a live controller.
 
