@@ -33,6 +33,14 @@ config.root_dir(buffer, function(root)
 end)
 assert(started, "Groovy buffers must reach the LSP so it can match pinned Shared Library source files")
 
+started = false
+vim.api.nvim_buf_set_name(buffer, workspace .. "/src/com/DeployUtils.groovy")
+config.root_dir(buffer, function(root)
+  assert(root == workspace, "Nested Shared Library src/ files should resolve the library root")
+  started = true
+end)
+assert(started, "Nested Shared Library source files should start Jenkins Knowledge")
+
 vim.api.nvim_buf_set_name(buffer, workspace .. "/Jenkinsfile")
 started = false
 config.root_dir(buffer, function(root)
