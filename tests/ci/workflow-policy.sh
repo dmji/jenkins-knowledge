@@ -35,6 +35,8 @@ if grep -q 'demo-environment:' "$integration"; then
   exit 1
 fi
 grep -q 'demo-environment' "$prebuilt"
+grep -q 'uses: ./.github/workflows/jenkins-2-356-integration.yml' "$prebuilt"
+grep -q 'needs: \[build-prebuilt-package, build-runtime-binaries, build-vscode-extension, jenkins-integration, demo-environment\]' "$prebuilt"
 grep -q 'uses: ./.github/workflows/jenkins-demo.yml' "$prebuilt"
 grep -q 'needs: \[build-prebuilt-package, build-runtime-binaries, build-vscode-extension, demo-environment\]' "$prebuilt"
 
