@@ -419,9 +419,10 @@ impl Builder<'_> {
         let parent_kind = parent.map(|id| self.nodes[id].kind.clone()).unwrap_or_default();
         let kind = match parent_kind.as_str() {
             "field_declaration" => {
-                let declaration = self.source.get(self.nodes[node_id].range.bytes.clone()).unwrap_or_default();
+                let declaration_id = parent.unwrap_or(node_id);
+                let declaration = self.source.get(self.nodes[declaration_id].range.bytes.clone()).unwrap_or_default();
                 let name_offset = self.nodes[name_node].range.bytes.start
-                    .saturating_sub(self.nodes[node_id].range.bytes.start);
+                    .saturating_sub(self.nodes[declaration_id].range.bytes.start);
                 let prefix = declaration.get(..name_offset).unwrap_or_default();
                 if prefix.split_whitespace().any(|token| matches!(token, "public" | "protected" | "private")) {
                     SymbolKind::Field
