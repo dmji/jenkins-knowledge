@@ -263,7 +263,7 @@ impl Builder<'_> {
                 let symbol_id = self.add_symbol(
                     node_id, name_node.unwrap(), SymbolKind::Class, scope_id,
                     Some(qualified_name.clone().unwrap_or(name.clone())), None,
-                    qualified_name.clone(), None, Vec::new(),
+                    qualified_name.clone(), class_name.clone(), Vec::new(),
                 );
                 scope_id = self.add_scope(node_id, ScopeKind::Class, scope_id, Some(symbol_id));
                 for child in self.nodes[node_id].children.clone() {
