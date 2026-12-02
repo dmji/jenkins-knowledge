@@ -7,8 +7,11 @@ markdown: kramdown
 header_pages:
   - reference-deployment/guide.md
   - reference-deployment/index.md
+  - ai-agent-workflow.md
+  - prebuilt-packages.md
   - interfaces.md
   - neovim.md
+  - editor-snippets.md
   - architecture.md
   - catalog-contract.md
   - ci-validation.md

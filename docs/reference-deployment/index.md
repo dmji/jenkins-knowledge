@@ -13,13 +13,15 @@ The [end-to-end custom deployment guide]({{ '/reference-deployment/guide.html' |
 
 ## Collection and consumers
 
-For a feature-oriented explanation of editor assistance and AI-agent access, see the [LSP and MCP interface guide]({{ '/interfaces.html' | relative_url }}), including the OpenCode integration.
+For a feature-oriented explanation of the two consumer workflows, see the [AI agent and IDE interface guide]({{ '/interfaces.html' | relative_url }}): Skill + Runtime CLI for source-aware AI reuse, VS Code/Neovim LSP for editing, and optional MCP for structured tool discovery. The [Neovim 0.12.6/LazyVim guide]({{ '/neovim.html' | relative_url }}) and [AI agent workflow]({{ '/ai-agent-workflow.html' | relative_url }}) provide dedicated setup steps.
 
 - [Collection profiles and commands]({{ '/reference-deployment/integration/collection.html' | relative_url }})
 - [Package structure and completeness]({{ '/reference-deployment/integration/package.html' | relative_url }})
-- [Runtime CLI]({{ '/reference-deployment/integration/runtime.html' | relative_url }})
-- [MCP server]({{ '/reference-deployment/integration/mcp.html' | relative_url }})
+- [Runtime CLI and source retrieval]({{ '/reference-deployment/integration/runtime.html' | relative_url }})
+- [AI agent Skill + CLI workflow]({{ '/ai-agent-workflow.html' | relative_url }})
 - [VS Code extension]({{ '/reference-deployment/integration/vscode.html' | relative_url }})
+- [Neovim 0.12.6 / LazyVim]({{ '/neovim.html' | relative_url }})
+- [Optional MCP server]({{ '/reference-deployment/integration/mcp.html' | relative_url }})
 
 ## Operations
 

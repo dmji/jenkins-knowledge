@@ -35,7 +35,7 @@ require("jenkins_knowledge").setup({
 
 If `jenkins-lsp` is available on `PATH`, `server_path` may be omitted. `profile` is optional; when supplied, it must match the profile recorded in the package.
 
-The module registers Jenkinsfile filename patterns as the `groovy` filetype, configures `vim.lsp.config`, and enables the `jenkins_knowledge` client. Its root-directory callback filters out ordinary Groovy files before starting the server.
+The module registers Jenkinsfile filename patterns as the `groovy` filetype, configures `vim.lsp.config`, and enables the `jenkins_knowledge` client for Groovy buffers. The client attaches to ordinary Groovy files as well so the Rust LSP can check whether a file belongs to a pinned Shared Library source snapshot; unrelated files receive no Jenkins-specific catalog suggestions.
 
 ## LazyVim
 
@@ -73,19 +73,20 @@ Then perform an end-to-end check against a real package:
 2. Run `:set filetype?`; it should report `filetype=groovy`.
 3. Run `:checkhealth vim.lsp` and confirm `jenkins_knowledge` is enabled.
 4. Run `:lua =vim.lsp.get_clients({ name = "jenkins_knowledge", bufnr = 0 })` and confirm that a client is attached.
-5. Type a known Pipeline step followed by a dot to trigger completion, hover a known symbol, and use the editor's definition action on a symbol with source-location evidence.
+5. Type a known Pipeline step followed by a dot to trigger completion, request Signature Help inside a known method/global call, hover a known symbol, and use the editor's definition action on a symbol with source-location evidence.
+6. Open the matching local Shared Library checkout at a file such as `vars/deployApp.groovy`. Confirm that its Git remote and repository-relative path match the selected package's `manifest.sourceFiles`; then verify Shared Library completion, hover, Signature Help, and definition.
 
-Open an ordinary `.groovy` file and confirm that the Jenkins Knowledge client does not attach.
+Open an unrelated `.groovy` file and confirm that the LSP client may attach but Jenkins-specific catalog suggestions remain absent. Standard Groovy tooling and the package-independent snippets continue to work.
 
 ## Troubleshooting
 
 - **No client starts:** run `jenkins-lsp` from a terminal to verify that the executable can start; check `server_path` and execute permissions.
 - **Package cannot be opened:** confirm that `package_path` is an absolute path to a built package directory containing `manifest.json`.
 - **Profile mismatch:** remove the optional `profile` setting or set it to the exact package profile.
-- **No completion or hover:** confirm the filename is `Jenkinsfile`, `Jenkinsfile.*`, or ends in `.jenkinsfile`; confirm the LSP client is attached and the selected package contains the requested symbol.
+- **No completion or hover in a Groovy source file:** confirm its canonical path is listed in `manifest.sourceFiles`, its repository-relative path matches the entry, and a local Git remote matches the recorded repository URL. Confirm the selected package contains the requested symbol.
 - **Wrong filetype:** inspect `:set filetype?`; the module registers the supported Jenkinsfile naming patterns as Groovy.
 
-See [LSP and MCP interfaces]({{ '/interfaces.html' | relative_url }}) for the server's implemented capabilities and protocol details.
+See [AI agent and IDE interfaces]({{ '/interfaces.html' | relative_url }}) for the server's implemented capabilities and protocol details.
 
 ## Groovy and Pipeline snippets
 
