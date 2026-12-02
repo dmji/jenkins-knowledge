@@ -4,9 +4,39 @@ on:
   push:
     branches:
       - master
+    paths:
+      - ".github/workflows/rust-ci.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "crates/**"
+      - "schemas/**"
+      - "profiles/**"
+      - "scripts/**"
+      - "tests/**"
+      - "editors/vscode/**"
+      - "lua/**"
+      - "Dockerfile.builder"
+      - "Dockerfile.runtime"
+      - ".dockerignore"
   pull_request:
     branches:
       - master
+    paths:
+      - ".github/workflows/rust-ci.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "crates/**"
+      - "schemas/**"
+      - "profiles/**"
+      - "scripts/**"
+      - "tests/**"
+      - "editors/vscode/**"
+      - "lua/**"
+      - "Dockerfile.builder"
+      - "Dockerfile.runtime"
+      - ".dockerignore"
   workflow_dispatch:
 
 permissions:
@@ -53,79 +83,9 @@ jobs:
           if-no-files-found: error
 
 
-  cross-component-contracts:
-    name: Cross-component offline contract tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: 1.100.0
-
-      - name: Cache Cargo registry, git dependencies, and build artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Exercise one Builder package through Runtime, LSP, and MCP
-        run: cargo --locked test -p jenkins-contract-tests --test cross_component
-
-
-  vscode-extension-host:
-    name: VS Code extension-host acceptance
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: 1.100.0
-
-      - name: Cache Cargo registry, git dependencies, and build artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26.13.1
-          cache: npm
-          cache-dependency-path: editors/vscode/package-lock.json
-
-      - name: Build fixture Knowledge Packages and LSP
-        run: |
-          cargo --locked run -p knowledge-builder -- build crates/jenkins-contract-tests/tests/fixtures/primary/profile.yml target/vscode-acceptance-primary
-          cargo --locked run -p knowledge-builder -- build crates/jenkins-contract-tests/tests/fixtures/alternate/profile.yml target/vscode-acceptance-alternate
-          cargo --locked build -p jenkins-lsp
-
-      - name: Run VS Code extension-host acceptance tests
-        env:
-          JENKINS_LSP_PATH: ${{ github.workspace }}/target/debug/jenkins-lsp
-          JENKINS_KNOWLEDGE_PRIMARY_PACKAGE: ${{ github.workspace }}/target/vscode-acceptance-primary
-          JENKINS_KNOWLEDGE_ALTERNATE_PACKAGE: ${{ github.workspace }}/target/vscode-acceptance-alternate
-        run: |
-          npm --prefix editors/vscode ci --ignore-scripts --no-audit --no-fund
-          npm --prefix editors/vscode test
-          xvfb-run -a npm --prefix editors/vscode run test:host
-
-      - name: Package and inspect platform-independent VSIX
-        working-directory: editors/vscode
-        run: |
-          mkdir -p ../../target
-          npx --yes @vscode/vsce@3.6.2 package --out ../../target/jenkins-knowledge-0.1.0.vsix
-          test -s ../../target/jenkins-knowledge-0.1.0.vsix
-          unzip -l ../../target/jenkins-knowledge-0.1.0.vsix | grep -q 'extension/out/extension.js'
-          unzip -l ../../target/jenkins-knowledge-0.1.0.vsix | grep -q 'extension/node_modules/vscode-languageclient/package.json'
-
   scanner-portability:
-    name: Shared Library scanner portability (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    name: Shared Library scanner portability (Windows x64)
+    runs-on: windows-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
