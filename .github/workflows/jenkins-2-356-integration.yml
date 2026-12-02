@@ -18,6 +18,11 @@ on:
       - "Cargo.lock"
   workflow_dispatch:
   workflow_call:
+    inputs:
+      release_tag:
+        description: Release tag to validate when called from the release workflow
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -33,6 +38,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
