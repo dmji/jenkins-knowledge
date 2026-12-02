@@ -1464,6 +1464,58 @@ mod tests {
         runtime
     }
 
+
+    fn fixture_runtime_with_shared_source() -> (Runtime, PathBuf) {
+        let package = fixture_package("shared-source-profile", vec![
+            json!({
+                "id":"library:deployApp:typed",
+                "name":"deployApp",
+                "kind":"method",
+                "sourceId":"platform-lib",
+                "signature":"deployApp(target, options)",
+                "parameters":[{"name":"target","type":"String"},{"name":"options"}],
+                "confidence":"verified",
+                "provenance":["vars/deployApp.groovy:1"]
+            }),
+            json!({
+                "id":"library:deployApp:overload",
+                "name":"deployApp",
+                "kind":"method",
+                "sourceId":"platform-lib",
+                "signature":"deployApp(Map config)",
+                "parameters":[{"name":"config","type":"Map"}],
+                "confidence":"verified",
+                "provenance":["vars/deployApp.groovy:5"]
+            })
+        ]);
+        let catalog: Value = serde_json::from_slice(&fs::read(package.join("catalog.json")).unwrap()).unwrap();
+        let source = catalog["sources"].as_array().unwrap().iter()
+            .find(|source| source["id"] == "platform-lib").unwrap();
+        let repository = source["url"].as_str().unwrap();
+        let revision = source["revision"].as_str().unwrap();
+        let relative_path = "vars/deployApp.groovy";
+        let package_path = "sources/platform-lib/vars/deployApp.groovy";
+        let contents = b"def deployApp(String target, options) { return target }\n";
+        let payload = package.join(package_path);
+        fs::create_dir_all(payload.parent().unwrap()).unwrap();
+        fs::write(&payload, contents).unwrap();
+        let digest = sha2::Sha256::digest(contents).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        let manifest_path = package.join("manifest.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        manifest["sourceFiles"] = json!([{
+            "path":package_path,
+            "sourceId":"platform-lib",
+            "repository":repository,
+            "revision":revision,
+            "relativePath":relative_path,
+            "size":contents.len(),
+            "sha256":digest
+        }]);
+        manifest["checksums"][package_path] = json!(digest);
+        fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+        (Runtime::open(&package).unwrap(), package)
+    }
+
     #[test]
     fn exposes_collection_completeness_without_changing_symbol_confidence() {
         let runtime = fixture_runtime("fixture");
@@ -1484,6 +1536,60 @@ mod tests {
         assert_eq!(word_at("sh 'hello world'", 0, 2).as_deref(), Some("sh"));
         assert_eq!(word_at("sh 'hello world'", 0, 3), None);
         assert_eq!(word_at("first\nsecond", 1, 3).as_deref(), Some("second"));
+    }
+
+
+    #[test]
+    fn call_context_tracks_nested_arguments_and_ignores_commas_in_strings() {
+        let text = "deployApp('a,b', helper(1, 2), ";
+        assert_eq!(call_context(text, 0, text.encode_utf16().count()), Some(("deployApp".into(), 2)));
+        let text = "deployApp('a,b'";
+        assert_eq!(call_context(text, 0, text.encode_utf16().count()), Some(("deployApp".into(), 0)));
+        assert_eq!(call_context("def value = 'deployApp('", 0, 23), None);
+    }
+
+    #[test]
+    fn signature_help_returns_typed_untyped_and_overloaded_library_signatures() {
+        let (runtime, package) = fixture_runtime_with_shared_source();
+        let text = "deployApp('production', ";
+        let result = signature_help(Some(&runtime), text, 0, text.encode_utf16().count(), true);
+        let signatures = result["signatures"].as_array().unwrap();
+        assert_eq!(signatures.len(), 2);
+        assert_eq!(result["activeParameter"], 1);
+        let typed = signatures.iter().find(|signature| signature["label"].as_str().unwrap().contains("String target")).unwrap();
+        assert_eq!(typed["parameters"][0]["label"], "String target");
+        assert_eq!(typed["parameters"][1]["label"], "options");
+        let overloaded = signatures.iter().find(|signature| signature["label"] == "deployApp(Map config)").unwrap();
+        assert_eq!(overloaded["parameters"][0]["label"], "Map config");
+        assert!(signature_help(Some(&runtime), "unknownFunction(", 0, 16, true).is_null());
+        fs::remove_dir_all(package).unwrap();
+    }
+
+    #[test]
+    fn shared_library_groovy_documents_require_matching_repository_and_manifest_path() {
+        let (runtime, package) = fixture_runtime_with_shared_source();
+        let workspace = tempfile::tempdir().unwrap();
+        let git_config = workspace.path().join(".git/config");
+        fs::create_dir_all(git_config.parent().unwrap()).unwrap();
+        fs::write(&git_config, "[remote \"origin\"]\n    url = https://github.com/example/jenkins-shared-library.git\n").unwrap();
+        let library_file = workspace.path().join("vars/deployApp.groovy");
+        fs::create_dir_all(library_file.parent().unwrap()).unwrap();
+        fs::write(&library_file, "def deployApp() {}\n").unwrap();
+        let uri = format!("file://{}", library_file.to_string_lossy());
+        assert!(is_shared_library_document(Some(&runtime), &uri, Some(workspace.path())));
+        let completion = completion_for_document(Some(&runtime), &uri, "dep", 0, 3, Some(workspace.path()));
+        assert!(completion["items"].as_array().unwrap().iter().any(|item| item["label"] == "deployApp"));
+
+        let unrelated = workspace.path().join("src/Other.groovy");
+        fs::create_dir_all(unrelated.parent().unwrap()).unwrap();
+        fs::write(&unrelated, "class Other {}\n").unwrap();
+        let unrelated_uri = format!("file://{}", unrelated.to_string_lossy());
+        assert!(!is_shared_library_document(Some(&runtime), &unrelated_uri, Some(workspace.path())));
+        assert!(completion_for_document(Some(&runtime), &unrelated_uri, "dep", 0, 3, Some(workspace.path()))["items"].as_array().unwrap().is_empty());
+
+        fs::write(&git_config, "[remote \"origin\"]\n    url = https://github.com/other/unrelated.git\n").unwrap();
+        assert!(!is_shared_library_document(Some(&runtime), &uri, Some(workspace.path())));
+        fs::remove_dir_all(package).unwrap();
     }
 
     fn context_at_end(text: &str) -> (String, Vec<String>, Vec<String>) {
