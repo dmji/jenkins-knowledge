@@ -1,10 +1,9 @@
 package org.example.pipeline
 
-import groovy.transform.Field
 import java.time.Duration
 
 class Deployment implements Serializable {
-    @Field
+    @Deprecated
     static final Duration DEFAULT_TIMEOUT = Duration.ofMinutes(10)
 
     String environmentName
