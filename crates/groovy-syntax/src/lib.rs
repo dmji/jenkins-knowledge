@@ -64,7 +64,11 @@ impl GroovyDocument {
     pub fn new(source: impl Into<String>, encoding: PositionEncoding) -> Result<Self, String> {
         let source = source.into();
         let tree = parse_tree(&source, None)?;
-        Ok(Self { source, tree, encoding })
+        Ok(Self {
+            source,
+            tree,
+            encoding,
+        })
     }
 
     /// Current source text.
@@ -84,7 +88,8 @@ impl GroovyDocument {
     ///
     /// Both offsets must be valid UTF-8 character boundaries.
     pub fn edit(&mut self, range: Range<usize>, replacement: &str) -> Result<(), String> {
-        if range.start > range.end || range.end > self.source.len()
+        if range.start > range.end
+            || range.end > self.source.len()
             || !self.source.is_char_boundary(range.start)
             || !self.source.is_char_boundary(range.end)
         {
@@ -179,8 +184,12 @@ impl GroovyDocument {
 
 fn parse_tree(source: &str, old_tree: Option<&Tree>) -> Result<Tree, String> {
     let mut parser = Parser::new();
-    parser.set_language(&LANGUAGE.into()).map_err(|error| error.to_string())?;
-    parser.parse(source, old_tree).ok_or_else(|| "Groovy parser cancelled".to_owned())
+    parser
+        .set_language(&LANGUAGE.into())
+        .map_err(|error| error.to_string())?;
+    parser
+        .parse(source, old_tree)
+        .ok_or_else(|| "Groovy parser cancelled".to_owned())
 }
 
 fn point_for_byte(source: &str, byte: usize) -> Point {
@@ -202,7 +211,10 @@ fn advance_point(start: Point, text: &str) -> Point {
 /// Convert a UTF-8 byte offset into the negotiated LSP position.
 pub fn byte_to_position(source: &str, byte: usize, encoding: PositionEncoding) -> TextPosition {
     let byte = byte.min(source.len());
-    let boundary = (0..=byte).rev().find(|index| source.is_char_boundary(*index)).unwrap_or(0);
+    let boundary = (0..=byte)
+        .rev()
+        .find(|index| source.is_char_boundary(*index))
+        .unwrap_or(0);
     let prefix = &source[..boundary];
     let line = prefix.bytes().filter(|value| *value == b'\n').count();
     let line_text = prefix.rsplit('\n').next().unwrap_or("");
@@ -211,7 +223,10 @@ pub fn byte_to_position(source: &str, byte: usize, encoding: PositionEncoding) -
         PositionEncoding::Utf16 => line_text.encode_utf16().count(),
         PositionEncoding::Utf32 => line_text.chars().count(),
     };
-    TextPosition { line: line as u32, character: character as u32 }
+    TextPosition {
+        line: line as u32,
+        character: character as u32,
+    }
 }
 
 /// Convert an LSP position into a UTF-8 byte offset. Out-of-range positions clamp to line end.
@@ -225,7 +240,8 @@ pub fn position_to_byte(source: &str, position: TextPosition, encoding: Position
             .map(|(index, _)| index + 1)
             .unwrap_or(source.len())
     };
-    let line_end = source[line_start..].find('\n')
+    let line_end = source[line_start..]
+        .find('\n')
         .map(|offset| line_start + offset)
         .unwrap_or(source.len());
     let line = &source[line_start..line_end];
@@ -250,9 +266,12 @@ pub fn position_to_byte(source: &str, position: TextPosition, encoding: Position
 mod tests {
     use super::*;
 
-    const JENKINSFILE: &str = include_str!("../../../tests/fixtures/groovy-parser-spike/Jenkinsfile");
-    const SHARED_LIBRARY: &str = include_str!("../../../tests/fixtures/groovy-parser-spike/SharedLibrary.groovy");
-    const INCOMPLETE: &str = include_str!("../../../tests/fixtures/groovy-parser-spike/incomplete-buffer.groovy");
+    const JENKINSFILE: &str =
+        include_str!("../../../tests/fixtures/groovy-parser-spike/Jenkinsfile");
+    const SHARED_LIBRARY: &str =
+        include_str!("../../../tests/fixtures/groovy-parser-spike/SharedLibrary.groovy");
+    const INCOMPLETE: &str =
+        include_str!("../../../tests/fixtures/groovy-parser-spike/incomplete-buffer.groovy");
 
     #[test]
     fn complete_fixtures_parse_without_recovery_errors() {
@@ -268,7 +287,10 @@ mod tests {
         let document = GroovyDocument::new(INCOMPLETE, PositionEncoding::Utf16).unwrap();
         assert!(!document.nodes().is_empty());
         assert!(!document.diagnostics().is_empty());
-        assert!(document.nodes().iter().all(|node| node.range.bytes.end <= INCOMPLETE.len()));
+        assert!(document
+            .nodes()
+            .iter()
+            .all(|node| node.range.bytes.end <= INCOMPLETE.len()));
     }
 
     #[test]
@@ -281,9 +303,15 @@ mod tests {
         assert_eq!(utf16.character, 3);
         assert_eq!(utf8.character, 5);
         assert_eq!(utf32.character, 2);
-        assert_eq!(position_to_byte(source, utf16, PositionEncoding::Utf16), byte);
+        assert_eq!(
+            position_to_byte(source, utf16, PositionEncoding::Utf16),
+            byte
+        );
         assert_eq!(position_to_byte(source, utf8, PositionEncoding::Utf8), byte);
-        assert_eq!(position_to_byte(source, utf32, PositionEncoding::Utf32), byte);
+        assert_eq!(
+            position_to_byte(source, utf32, PositionEncoding::Utf32),
+            byte
+        );
         let second_line = TextPosition { line: 1, character: 3 };
         assert_eq!(
             position_to_byte(source, second_line, PositionEncoding::Utf16),
@@ -293,19 +321,35 @@ mod tests {
 
     #[test]
     fn syntax_nodes_expose_exact_byte_and_lsp_ranges() {
-        let source = "def name = 'x'\\n";
+        let source = "def name = 'x'\n";
         let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
-        let name = document.nodes().into_iter()
+        let name = document
+            .nodes()
+            .into_iter()
             .find(|node| node.kind == "identifier" && &source[node.range.bytes.clone()] == "name")
             .expect("name identifier");
         assert_eq!(name.range.bytes, 4..8);
-        assert_eq!(name.range.start, TextPosition { line: 0, character: 4 });
-        assert_eq!(name.range.end, TextPosition { line: 0, character: 8 });
+        assert_eq!(
+            name.range.start,
+            TextPosition {
+                line: 0,
+                character: 4
+            }
+        );
+        assert_eq!(
+            name.range.end,
+            TextPosition {
+                line: 0,
+                character: 8
+            }
+        );
     }
 
     #[test]
     fn incremental_edit_matches_fresh_parse() {
-        let mut incremental = GroovyDocument::new("def name = 'old'\nprintln name\n", PositionEncoding::Utf16).unwrap();
+        let mut incremental =
+            GroovyDocument::new("def name = 'old'\nprintln name\n", PositionEncoding::Utf16)
+                .unwrap();
         let start = incremental.source().find("old").unwrap();
         incremental.edit(start..start + 3, "new").unwrap();
         let fresh = GroovyDocument::new(incremental.source(), PositionEncoding::Utf16).unwrap();
