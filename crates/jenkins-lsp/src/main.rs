@@ -1163,12 +1163,11 @@ fn percent_decode_path(value: &str) -> String {
 }
 
 fn workspace_root(initialization: &Value) -> Option<PathBuf> {
-    initialization.pointer("/initializationOptions/workspaceRoot").and_then(Value::as_str)
+    initialization.pointer("/initializationOptions/workspaceRoot").and_then(Value::as_str).map(PathBuf::from)
         .or_else(|| initialization.get("rootPath").and_then(Value::as_str).map(PathBuf::from))
         .or_else(|| initialization.get("rootUri").and_then(Value::as_str).and_then(file_uri_path))
         .or_else(|| initialization.pointer("/workspaceFolders/0/uri").and_then(Value::as_str).and_then(file_uri_path))
 }
-
 fn select_runtime(settings: &Value, runtime: &mut Option<Runtime>, root: Option<&Path>) -> Result<String, String> {
     match open_runtime(settings, root) {
         Ok(next) => {
