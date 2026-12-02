@@ -161,10 +161,20 @@ fn parsed_parameter(value: &str, index: usize, include_types: bool) -> Parameter
         (true, Some(ty)) => format!("{ty} {name}"),
         _ => name.clone(),
     };
-    Parameter { name, label, documentation: None }
+    Parameter { label, documentation: None }
 }
 
 fn catalog_parameters(symbol: &Value, signature: Option<&str>, evidence_field: &str) -> Vec<Parameter> {
+    let parameter_evidence = evidence(symbol, "parameters");
+    let signature_evidence = evidence(symbol, "signature");
+    if evidence_field == "parameters"
+        && !evidence_has_types(parameter_evidence)
+        && evidence_has_types(signature_evidence)
+    {
+        return split_parameters(signature.unwrap_or_default()).unwrap_or_default().into_iter().enumerate()
+            .map(|(index, value)| parsed_parameter(value, index, true))
+            .collect();
+    }
     let type_evidence = evidence(symbol, evidence_field);
     let include_types = evidence_has_types(type_evidence);
     if evidence_field == "parameters" {
@@ -188,7 +198,7 @@ fn catalog_parameters(symbol: &Value, signature: Option<&str>, evidence_field: &
                 if type_evidence == Some("inferred") {
                     if let Some(ty) = ty { docs.push(format!("Inferred type: {ty} (confidence: inferred).")); }
                 }
-                Parameter { name, label, documentation: (!docs.is_empty()).then(|| docs.join("\n\n")) }
+                Parameter { label, documentation: (!docs.is_empty()).then(|| docs.join("\n\n")) }
             }).collect();
         }
     }
@@ -239,10 +249,15 @@ fn signature_information(symbol: &Value, signature: Option<&str>, evidence_field
     if let Some(confidence) = symbol["confidence"].as_str() {
         docs.push(format!("Symbol confidence: {confidence}."));
     }
-    if let Some(value) = evidence(symbol, evidence_field) {
-        if value == "inferred" {
-            docs.push("Parameter types are inferred; treat them as best-effort.".into());
-        }
+    let type_evidence = if evidence_has_types(evidence(symbol, evidence_field)) {
+        evidence(symbol, evidence_field)
+    } else if evidence_field == "parameters" {
+        evidence(symbol, "signature")
+    } else {
+        None
+    };
+    if type_evidence == Some("inferred") {
+        docs.push("Parameter types are inferred; treat them as best-effort.".into());
     }
     if return_evidence == Some("inferred") {
         docs.push("Return type is inferred; treat it as best-effort.".into());
@@ -337,7 +352,7 @@ mod tests {
         let parsed = split_parameters("helper(Map<String, Object> args, script: String, count = 1)").unwrap();
         assert_eq!(parsed, vec!["Map<String, Object> args", "script: String", "count = 1"]);
         assert_eq!(parsed_parameter(parsed[0], 0, true).label, "Map<String, Object> args");
-        assert_eq!(parsed_parameter(parsed[1], 1, true).label, "script: String");
+        assert_eq!(parsed_parameter(parsed[1], 1, true).label, "String script");
         assert_eq!(parsed_parameter(parsed[2], 2, false).label, "count");
     }
 }
