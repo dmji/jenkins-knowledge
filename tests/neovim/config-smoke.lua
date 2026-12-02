@@ -44,7 +44,9 @@ local snippet_autocmds = vim.api.nvim_get_autocmds({ group = "JenkinsKnowledgeSn
 assert(#snippet_autocmds > 0, "Groovy snippet autocmd was not registered")
 vim.bo[buffer].filetype = "groovy"
 vim.api.nvim_exec_autocmds("FileType", { buffer = buffer, modeline = false })
-local groovy_map = vim.fn.maparg("g-if", "i", false, true)
+local groovy_map = vim.api.nvim_buf_call(buffer, function()
+  return vim.fn.maparg("g-if", "i", false, true)
+end)
 assert(groovy_map.buffer == 1, "Groovy snippets should be buffer-local")
 assert(groovy_map.desc == "Expand g-if snippet", "Groovy snippet mapping is missing")
 local plain_buffer = vim.api.nvim_create_buf(false, true)
