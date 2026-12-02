@@ -1,6 +1,6 @@
 # Choose and operate a Knowledge Package
 
-Jenkins Knowledge supports two package acquisition paths. They produce the same Knowledge Package format and are consumed by the same offline Runtime, MCP server, and LSP.
+Jenkins Knowledge supports two package acquisition paths. They produce the same Knowledge Package format and are consumed by the offline Runtime CLI, portable agent Skill, LSP, and optional MCP server.
 
 - **Prebuilt reference package:** for someone who does not administer a Jenkins controller and wants to start querying immediately. Download a published release, verify it, and select the extracted directory.
 - **Custom package:** for an administrator who needs knowledge collected from their own Jenkins controller and its actual Java/plugin environment. Run Builder against that controller, then distribute the resulting package to developers.
@@ -11,7 +11,7 @@ A prebuilt package is a convenience snapshot for one declared reference environm
 
 ### Available releases
 
-Published assets are listed on the [Jenkins Knowledge GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases). Each versioned release contains the portable Knowledge Package plus ready-to-run platform tool bundles for Linux x86_64 and Windows x86_64. Each bundle contains knowledge-builder, jenkins-runtime, jenkins-mcp, jenkins-lsp, and groovy-stubs; the executables are separate from the package data.
+Published assets are listed on the [Jenkins Knowledge GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases). Each versioned release contains the portable Knowledge Package, ready-to-run platform tool bundles for Linux x86_64 and Windows x86_64, and one platform-independent VS Code VSIX. Each tool bundle contains knowledge-builder, jenkins-runtime, jenkins-mcp, jenkins-lsp, and groovy-stubs; the executables are separate from the package data. The VSIX is not platform-specific and is not rebuilt per operating system.
 
 The current reference profile is Jenkins 2.356 / Java 17 with the exact plugin versions recorded in the release catalog. The asset name includes both the product release version and the reference environment identifier:
 
@@ -51,7 +51,7 @@ if ($actual -ne $expected) { throw "SHA-256 mismatch" }
 
 Keep the checksum file and archive in the same directory: the checksum records the archive filename, not an absolute path.
 
-The extracted directory is `prebuilt-package/`, containing `manifest.json` and `catalog.json`. Runtime validates the manifest, catalog schema, and internal catalog checksum when it opens the package. The external checksum verifies the complete compressed archive; the internal manifest checksum verifies the catalog.
+The extracted directory is `prebuilt-package/`, containing `manifest.json`, `catalog.json`, and any pinned Shared Library source payloads under `sources/`. Runtime validates the manifest and catalog schemas, then verifies every entry in `manifest.checksums`. The internal checksums cover `catalog.json` and every declared source file; the external checksum verifies the complete compressed archive.
 
 ### Download the matching platform tool bundle
 
@@ -82,6 +82,35 @@ STUBS="$PWD/tools/bin/groovy-stubs"
 On Windows, extract the `.tar.gz` archive with a compatible archiver and invoke the `.exe` files under `tools\\bin\\` from PowerShell. No macOS or ARM binaries are published. No Rust toolchain, Cargo, compiler, or source checkout is required to run the bundled executables.
 
 The `compatibility` command without a target reports the environment recorded by the package and returns `not-compared` / `unknown`. Runtime is offline and does not infer a Jenkins installation from the machine on which it runs.
+
+### Use with OpenCode Skill + Runtime CLI (recommended)
+
+The default AI workflow is the portable Jenkins Knowledge Skill plus the local Runtime CLI. MCP is not required. Install the Skill in the OpenCode project from the same tagged source revision:
+
+```sh
+TAG=vX.Y.Z
+mkdir -p .opencode/skills/jenkins-knowledge
+curl -fL "https://raw.githubusercontent.com/dmji/jenkins-knowledge/${TAG}/skills/jenkins-knowledge/SKILL.md" \
+  -o .opencode/skills/jenkins-knowledge/SKILL.md
+```
+
+Set the Runtime and package paths in the shell environment used by OpenCode:
+
+```sh
+export JENKINS_KNOWLEDGE_RUNTIME="/absolute/path/to/tools/bin/jenkins-runtime"
+export JENKINS_KNOWLEDGE_PACKAGE="/absolute/path/to/prebuilt-package"
+```
+
+The Skill directs the agent to search the selected package, inspect exact symbol details/examples, resolve Shared Library symbols to pinned source files, and preserve provenance and unknowns. Example source-reuse commands:
+
+```sh
+"$JENKINS_KNOWLEDGE_RUNTIME" --package "$JENKINS_KNOWLEDGE_PACKAGE" search deployApp --source-kind shared-library
+"$JENKINS_KNOWLEDGE_RUNTIME" --package "$JENKINS_KNOWLEDGE_PACKAGE" symbol-source platform-lib:deployApp
+"$JENKINS_KNOWLEDGE_RUNTIME" --package "$JENKINS_KNOWLEDGE_PACKAGE" source-files --source platform-lib
+"$JENKINS_KNOWLEDGE_RUNTIME" --package "$JENKINS_KNOWLEDGE_PACKAGE" source sources/<source-key>/vars/deployApp.groovy
+```
+
+Use the exact package-relative path returned by `symbol-source` or `source-files`. For setup, task walkthroughs, and the interface comparison, see the [AI agent workflow]({{ '/ai-agent-workflow.html' | relative_url }}).
 
 ### Use with MCP
 
@@ -135,7 +164,7 @@ The bundle includes the `jenkins-lsp` executable. Configure the VS Code extensio
 
 The configured profile must match the package manifest. The LSP custom requests `jenkinsKnowledge/collection` and `jenkinsKnowledge/coverage` expose collection outcomes and API-surface coverage separately. The LSP does not infer compatibility with a local Jenkins installation.
 
-Runtime, MCP, LSP, and groovy-stubs do not download releases, contact Jenkins or Git, or update the package in the background. Builder is the only executable in the bundle that collects from the configured Jenkins/Shared Library sources. Selecting a different package is an explicit user action. The Runtime release version is independent of the Knowledge Package version; opening a package performs embedded manifest/catalog schema, metadata, and checksum validation. This establishes package-format compatibility only, not compatibility with a different Jenkins controller or plugin environment.
+Runtime, CLI, Skill, MCP, LSP, and groovy-stubs do not download releases, contact Jenkins or remote Git, run Git operations, or update the package in the background. For source-file scoping, LSP may read the local `.git/config` but does not invoke Git or access the network. Builder is the only executable in the bundle that collects from configured Jenkins/Shared Library sources. Selecting a different package is an explicit user action. The Runtime release version is independent of the Knowledge Package version; opening a package performs embedded manifest/catalog schema, metadata, and checksum validation. This establishes package-format compatibility only, not compatibility with a different Jenkins controller or plugin environment.
 
 ## 2. Build a custom package from your Jenkins
 
