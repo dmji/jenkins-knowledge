@@ -1630,6 +1630,7 @@ mod tests {
         fs::write(&library_file, "def deployApp() {}\n").unwrap();
         let uri = format!("file://{}", library_file.to_string_lossy());
         assert!(is_shared_library_document(Some(&runtime), &uri, Some(workspace.path())));
+        assert!(is_shared_library_document(Some(&runtime), &uri, Some(library_file.parent().unwrap())));
         let completion = completion_for_document(Some(&runtime), &uri, "dep", 0, 3, Some(workspace.path()));
         assert!(completion["items"].as_array().unwrap().iter().any(|item| item["label"] == "deployApp"));
         let hover_result = hover(Some(&runtime), Some("deployApp".into()));
