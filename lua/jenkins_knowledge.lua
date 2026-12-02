@@ -46,7 +46,7 @@ function M.setup(opts)
     },
     root_dir = function(bufnr, on_dir)
       local filename = vim.api.nvim_buf_get_name(bufnr)
-      local root = shared_library_root(filename) or vim.fs.root(bufnr, { ".git" }) or vim.fs.dirname(filename)
+      local root = vim.fs.root(bufnr, { ".git" }) or shared_library_root(filename) or vim.fs.dirname(filename)
       on_dir(root)
     end,
   })
