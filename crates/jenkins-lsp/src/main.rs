@@ -591,11 +591,8 @@ fn git_remote_repositories(config_path: &Path) -> Vec<String> {
 }
 
 fn is_shared_library_document(runtime: Option<&Runtime>, uri: &str, workspace_root: Option<&Path>) -> bool {
-    let (Some(runtime), Some(workspace_root), Some(uri_path)) =
-        (runtime, workspace_root, uri.strip_prefix("file://")) else { return false; };
-    let Some(uri_path) = uri.strip_prefix("file://") else { return false; };
-    let Some(file_path) = file_uri_path(&format!("file://{uri_path}"))
-        .and_then(|path| path.canonicalize().ok()) else { return false; };
+    let (Some(runtime), Some(workspace_root)) = (runtime, workspace_root) else { return false; };
+    let Some(file_path) = file_uri_path(uri).and_then(|path| path.canonicalize().ok()) else { return false; };
     let Ok(workspace_root) = workspace_root.canonicalize() else { return false; };
     if file_path.extension().and_then(|extension| extension.to_str()) != Some("groovy")
         || !file_path.starts_with(&workspace_root)
