@@ -1,5 +1,20 @@
 local M = {}
 
+local function shared_library_root(filename)
+  local directory = vim.fs.dirname(filename)
+  while directory and directory ~= "" do
+    local name = vim.fs.basename(directory)
+    if name == "vars" or name == "src" or name == "resources" then
+      return vim.fs.dirname(directory)
+    end
+    local parent = vim.fs.dirname(directory)
+    if parent == directory then
+      break
+    end
+    directory = parent
+  end
+end
+
 ---@class JenkinsKnowledgeOptions
 ---@field server_path? string Path or executable name for jenkins-lsp
 ---@field package_path string Absolute path to a built Knowledge Package directory
@@ -31,7 +46,7 @@ function M.setup(opts)
     },
     root_dir = function(bufnr, on_dir)
       local filename = vim.api.nvim_buf_get_name(bufnr)
-      local root = vim.fs.root(bufnr, { ".git" }) or vim.fs.dirname(filename)
+      local root = vim.fs.root(bufnr, { ".git" }) or shared_library_root(filename) or vim.fs.dirname(filename)
       on_dir(root)
     end,
   })
