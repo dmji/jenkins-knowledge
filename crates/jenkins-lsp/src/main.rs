@@ -1155,7 +1155,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     }
                 }
             }
-            Message::Request(request) => handle_request(&connection, request, runtime.as_ref(), &documents)?,
+            Message::Request(request) => handle_request(&connection, request, runtime.as_ref(), &documents, root.as_deref())?,
             Message::Notification(notification) => match notification.method.as_str() {
                 "exit" => break,
                 "textDocument/didOpen" => {
@@ -1265,7 +1265,7 @@ fn dispatch_knowledge_request(runtime: &Runtime, method: &str, params: &Value) -
 }
 
 fn handle_request(connection: &Connection, request: Request, runtime: Option<&Runtime>,
-    documents: &HashMap<String, String>) -> Result<(), Box<dyn Error>> {
+    documents: &HashMap<String, String>, workspace_root: Option<&Path>) -> Result<(), Box<dyn Error>> {
     let result = match request.method.as_str() {
         "shutdown" => Value::Null,
         "textDocument/completion" => {
@@ -1273,7 +1273,7 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
-            completion_for_document(runtime, uri, text, line, character)
+            completion_for_document(runtime, uri, text, line, character, workspace_root)
         },
         "jenkinsKnowledge/coverage" => json!({
             "profile": runtime.map(Runtime::profile),
@@ -1317,11 +1317,22 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
                 }
             }
         },
+        "textDocument/signatureHelp" => {
+            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+            let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            let jenkinsfile = is_jenkinsfile_uri(uri);
+            let shared_library = !jenkinsfile && is_shared_library_document(runtime, uri, workspace_root);
+            if jenkinsfile || shared_library {
+                signature_help(runtime, text, line, character, shared_library)
+            } else { Value::Null }
+        },
         "textDocument/hover" => {
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
-            let word = if is_jenkinsfile_uri(uri) {
+            let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
                 documents.get(uri).and_then(|text| word_at(text, line, character))
             } else { None };
             hover(runtime, word)
@@ -1360,6 +1371,7 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
         "capabilities": {
             "textDocumentSync": {"openClose": true, "change": 1},
             "completionProvider": {"resolveProvider": false, "triggerCharacters": ["."]},
+            "signatureHelpProvider": {"triggerCharacters": ["(", ","], "retriggerCharacters": [","]},
             "hoverProvider": true,
             "definitionProvider": true
         },
