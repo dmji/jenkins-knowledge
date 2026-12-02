@@ -351,6 +351,23 @@ jobs:
           from your own Jenkins instance. The extension requires both the
           `jenkins-lsp` executable and a valid Knowledge Package to provide
           Jenkins catalog features.
+
+          ## AI agent workflow: Skill + Runtime CLI
+
+          The default OpenCode workflow is the portable Jenkins Knowledge Skill
+          plus the local `jenkins-runtime` CLI. MCP is optional and is not
+          required for source-aware Shared Library reuse. Install the Skill from
+          the repository's `skills/jenkins-knowledge/SKILL.md` into
+          `.opencode/skills/jenkins-knowledge/SKILL.md`, then set
+          `JENKINS_KNOWLEDGE_RUNTIME` to the bundled Runtime executable and
+          `JENKINS_KNOWLEDGE_PACKAGE` to the extracted package directory.
+
+          The Skill guides the agent to search the selected catalog, inspect
+          exact symbol details/examples, resolve a Shared Library symbol to its
+          pinned source file, and read that file locally with the Runtime
+          `symbol-source`, `source-files`, and `source` commands. This
+          workflow needs no Jenkins/Git credentials or MCP server. See the
+          [AI agent workflow guide](https://github.com/dmji/jenkins-knowledge/blob/master/docs/ai-agent-workflow.md).
           EOF
       - name: Publish or append verified assets without losing existing assets
         env:
@@ -364,8 +381,12 @@ jobs:
             gh release view "$RELEASE_TAG" --json body --jq .body > target/release/EXISTING-RELEASE-NOTES.md
             if ! grep -q '^## Platform tool bundles$' target/release/EXISTING-RELEASE-NOTES.md; then
               sed -n '/^## Platform tool bundles$/,$p' target/release/RELEASE-NOTES.md >> target/release/EXISTING-RELEASE-NOTES.md
-            elif ! grep -q '^## VS Code extension$' target/release/EXISTING-RELEASE-NOTES.md; then
+            fi
+            if ! grep -q '^## VS Code extension$' target/release/EXISTING-RELEASE-NOTES.md; then
               sed -n '/^## VS Code extension$/,$p' target/release/RELEASE-NOTES.md >> target/release/EXISTING-RELEASE-NOTES.md
+            fi
+            if ! grep -q '^## AI agent workflow: Skill + Runtime CLI$' target/release/EXISTING-RELEASE-NOTES.md; then
+              sed -n '/^## AI agent workflow: Skill + Runtime CLI$/,$p' target/release/RELEASE-NOTES.md >> target/release/EXISTING-RELEASE-NOTES.md
             fi
             gh release edit "$RELEASE_TAG" --notes-file target/release/EXISTING-RELEASE-NOTES.md
             gh release upload "$RELEASE_TAG" "$PACKAGE" "$CHECKSUM" target/runtime-assets/*.tar.gz target/runtime-assets/*.tar.gz.sha256 target/vscode-extension/jenkins-knowledge-0.1.0.vsix --clobber
