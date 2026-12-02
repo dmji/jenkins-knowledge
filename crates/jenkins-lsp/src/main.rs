@@ -766,9 +766,14 @@ fn signature_help(runtime: Option<&Runtime>, text: &str, line: usize, character:
         }
         information
     }).flatten().collect::<Vec<_>>();
-    let parameter_count = signatures.iter().filter_map(|signature| signature["parameters"].as_array())
-        .map(Vec::len).max().unwrap_or(0);
-    let mut result = json!({"signatures":signatures,"activeSignature":0});
+    let active_signature = signatures.iter().position(|signature| {
+        signature["parameters"].as_array().is_some_and(|parameters| parameters.len() > active_parameter)
+    }).unwrap_or_else(|| signatures.iter().enumerate()
+        .max_by_key(|(_, signature)| signature["parameters"].as_array().map_or(0, Vec::len))
+        .map_or(0, |(index, _)| index));
+    let parameter_count = signatures.get(active_signature)
+        .and_then(|signature| signature["parameters"].as_array()).map_or(0, Vec::len);
+    let mut result = json!({"signatures":signatures,"activeSignature":active_signature});
     if parameter_count > 0 { result["activeParameter"] = json!(active_parameter.min(parameter_count - 1)); }
     result
 }
@@ -1630,6 +1635,7 @@ mod tests {
         let signatures = result["signatures"].as_array().unwrap();
         assert_eq!(signatures.len(), 2);
         assert_eq!(result["activeParameter"], 1);
+        assert_eq!(result["activeSignature"], 1);
         let typed = signatures.iter().find(|signature| signature["label"].as_str().unwrap().contains("String target")).unwrap();
         assert_eq!(typed["parameters"][0]["label"], "String target");
         assert_eq!(typed["parameters"][1]["label"], "options");
