@@ -1,7 +1,7 @@
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde_json::{json, Value};
-use std::{collections::HashMap, error::Error, path::{Path, PathBuf}, process};
+use std::{collections::HashMap, error::Error, fs, path::{Path, PathBuf}, process};
 
 fn log(connection: &Connection, message: impl Into<String>, kind: i64) {
     let notification = Notification::new(
@@ -532,18 +532,142 @@ fn symbol_markdown(runtime: &Runtime, symbol: &Value) -> String {
     sections.join("\n\n")
 }
 
+
+fn normalized_repository(value: &str) -> Option<String> {
+    let value = value.trim().trim_end_matches('/');
+    let value = value.strip_prefix("git@github.com:")
+        .map(|path| format!("https://github.com/{path}"))
+        .or_else(|| value.strip_prefix("ssh://git@github.com/").map(|path| format!("https://github.com/{path}")))
+        .unwrap_or_else(|| value.to_owned());
+    let value = value.strip_prefix("https://github.com/")?;
+    let value = value.trim_end_matches(".git").trim_end_matches('/');
+    let mut parts = value.split('/');
+    let owner = parts.next()?.trim();
+    let repository = parts.next()?.trim();
+    if owner.is_empty() || repository.is_empty() || parts.next().is_some()
+        || owner.contains(['?', '#', '@']) || repository.contains(['?', '#', '@'])
+    {
+        return None;
+    }
+    Some(format!("{}/{}", owner.to_ascii_lowercase(), repository.to_ascii_lowercase()))
+}
+
+fn git_config_path(repository_root: &Path) -> Option<PathBuf> {
+    let dot_git = repository_root.join(".git");
+    if dot_git.is_dir() {
+        return Some(dot_git.join("config"));
+    }
+    let pointer = fs::read_to_string(&dot_git).ok()?;
+    let git_dir = pointer.lines().find_map(|line| line.trim().strip_prefix("gitdir:"))?.trim();
+    let git_dir = PathBuf::from(git_dir);
+    let git_dir = if git_dir.is_absolute() { git_dir } else { repository_root.join(git_dir) };
+    Some(git_dir.join("config"))
+}
+
+fn git_remote_repositories(config_path: &Path) -> Vec<String> {
+    let Ok(config) = fs::read_to_string(config_path) else { return Vec::new(); };
+    let mut in_remote = false;
+    let mut remotes = Vec::new();
+    for line in config.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_remote = line.starts_with("[remote ");
+        } else if in_remote {
+            if let Some((key, value)) = line.split_once('=') {
+                if key.trim() == "url" {
+                    if let Some(repository) = normalized_repository(value.trim().trim_matches('"')) {
+                        remotes.push(repository);
+                    }
+                }
+            }
+        }
+    }
+    remotes
+}
+
+fn is_shared_library_document(runtime: Option<&Runtime>, uri: &str, workspace_root: Option<&Path>) -> bool {
+    let (Some(runtime), Some(workspace_root), Some(uri_path)) =
+        (runtime, workspace_root, uri.strip_prefix("file://")) else { return false; };
+    let decoded = percent_decode_path(uri_path);
+    #[cfg(windows)]
+    let decoded = decoded.strip_prefix('/').filter(|path| path.as_bytes().get(1) == Some(&b':'))
+        .unwrap_or(&decoded).to_owned();
+    let file_path = PathBuf::from(decoded);
+    if file_path.extension().and_then(|extension| extension.to_str()) != Some("groovy")
+        || !file_path.starts_with(workspace_root)
+    {
+        return false;
+    }
+
+    for file in runtime.manifest()["sourceFiles"].as_array().into_iter().flatten() {
+        let Some(source_id) = file["sourceId"].as_str() else { continue; };
+        let Some(relative_path) = file["relativePath"].as_str() else { continue; };
+        let Some(source) = runtime.sources().iter().find(|source| source["id"].as_str() == Some(source_id)) else { continue; };
+        if source["kind"] != "shared-library" { continue; }
+        let Some(repository) = source["url"].as_str().and_then(normalized_repository)
+            .or_else(|| file["repository"].as_str().and_then(normalized_repository)) else { continue; };
+
+        for repository_root in file_path.ancestors().skip(1) {
+            if !repository_root.starts_with(workspace_root) { break; }
+            let Some(config_path) = git_config_path(repository_root) else { continue; };
+            if !git_remote_repositories(&config_path).iter().any(|remote| remote == &repository) { continue; }
+            let Ok(local_relative) = file_path.strip_prefix(repository_root) else { continue; };
+            let local_relative = local_relative.to_string_lossy().replace('\\', "/");
+            if local_relative == relative_path { return true; }
+        }
+    }
+    false
+}
+
 fn completion_for_document(
     runtime: Option<&Runtime>,
     uri: &str,
     text: &str,
     line: usize,
     character: usize,
+    workspace_root: Option<&Path>,
 ) -> Value {
     if is_jenkinsfile_uri(uri) {
         completion(runtime, text, line, character)
+    } else if is_shared_library_document(runtime, uri, workspace_root) {
+        shared_library_completion(runtime, text, line, character)
     } else {
         json!({"isIncomplete": false, "items": []})
     }
+}
+
+fn shared_library_completion(runtime: Option<&Runtime>, text: &str, line: usize, character: usize) -> Value {
+    let Some(runtime) = runtime else { return json!({"isIncomplete": false, "items": []}); };
+    let prefix = prefix_at(text, line, character);
+    let options = SearchOptions {
+        prefix: Some(prefix),
+        kinds: Some(vec!["global-variable".into(), "method".into(), "class".into(), "property".into(), "constructor".into()]),
+        source_kind: Some("shared-library".into()),
+        limit: MAX_SEARCH_RESULTS,
+        ..SearchOptions::default()
+    };
+    let page = runtime.search_page(&options, 0).expect("zero offset is valid");
+    let mut symbols = page.results;
+    symbols.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str())
+        .then_with(|| left["id"].as_str().cmp(&right["id"].as_str())));
+    symbols.dedup_by(|left, right| left["id"] == right["id"]);
+    let items = symbols.iter().map(|symbol| {
+        let name = symbol["name"].as_str().unwrap_or_default();
+        let kind = symbol["kind"].as_str().unwrap_or_default();
+        let lsp_kind = match kind { "class" => 7, "property" => 10, "global-variable" => 6, _ => 2 };
+        let signature = symbol["signature"].as_str().unwrap_or_default();
+        json!({
+            "label": name,
+            "kind": lsp_kind,
+            "detail": if signature.is_empty() { format!("{kind} · Shared Library") } else { format!("{signature} · Shared Library") },
+            "documentation": {"kind":"markdown", "value":symbol_markdown(runtime, symbol)},
+            "insertText": name,
+            "filterText": name,
+            "sortText": format!("{kind}-{name}"),
+            "data": {"id":symbol["id"], "profile":runtime.profile()}
+        })
+    }).collect::<Vec<_>>();
+    json!({"isIncomplete": page.has_more, "items": items})
 }
 
 fn completion(runtime: Option<&Runtime>, text: &str, line: usize, character: usize) -> Value {
