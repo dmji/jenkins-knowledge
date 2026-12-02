@@ -328,7 +328,7 @@ fn signature_information(
     if return_evidence == Some("inferred") {
         docs.push("Return type is inferred; treat it as best-effort.".into());
     }
-    if parameters.is_empty() && signature.is_none() {
+    if parameters.is_empty() && !has_parameter_list {
         docs.push("A callable symbol is known, but its signature metadata is unavailable.".into());
     }
     json!({
