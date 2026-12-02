@@ -47,7 +47,9 @@ fn identifier_before(bytes: &[u8], offset: usize) -> Option<String> {
         end -= 1;
     }
     let mut start = end;
-    while start > 0 && (bytes[start - 1].is_ascii_alphanumeric() || matches!(bytes[start - 1], b'_' | b'$')) {
+    while start > 0
+        && (bytes[start - 1].is_ascii_alphanumeric() || matches!(bytes[start - 1], b'_' | b'$'))
+    {
         start -= 1;
     }
     (start < end).then(|| String::from_utf8_lossy(&bytes[start..end]).into_owned())
@@ -62,12 +64,16 @@ fn call_context(text: &str, line: usize, character: usize) -> Option<CallContext
 
     while index < cursor {
         if index + 1 < cursor && bytes[index] == b'/' && bytes[index + 1] == b'/' {
-            while index < cursor && bytes[index] != b'\n' { index += 1; }
+            while index < cursor && bytes[index] != b'\n' {
+                index += 1;
+            }
             continue;
         }
         if index + 1 < cursor && bytes[index] == b'/' && bytes[index + 1] == b'*' {
             index += 2;
-            while index + 1 < cursor && !(bytes[index] == b'*' && bytes[index + 1] == b'/') { index += 1; }
+            while index + 1 < cursor && !(bytes[index] == b'*' && bytes[index + 1] == b'/') {
+                index += 1;
+            }
             index = (index + 2).min(cursor);
             continue;
         }
@@ -96,8 +102,12 @@ fn call_context(text: &str, line: usize, character: usize) -> Option<CallContext
                 }
             }
             b'[' | b'{' => delimiters.push(bytes[index]),
-            b']' if delimiters.last() == Some(&b'[') => { delimiters.pop(); }
-            b'}' if delimiters.last() == Some(&b'{') => { delimiters.pop(); }
+            b']' if delimiters.last() == Some(&b'[') => {
+                delimiters.pop();
+            }
+            b'}' if delimiters.last() == Some(&b'{') => {
+                delimiters.pop();
+            }
             b',' if delimiters.last() == Some(&b'(') => {
                 if let Some((_, active_parameter)) = calls.last_mut() {
                     *active_parameter += 1;
@@ -119,9 +129,13 @@ fn call_context(text: &str, line: usize, character: usize) -> Option<CallContext
 fn split_parameters(signature: &str) -> Option<Vec<&str>> {
     let open = signature.find('(')?;
     let close = signature.rfind(')')?;
-    if close < open { return None; }
+    if close < open {
+        return None;
+    }
     let contents = &signature[open + 1..close];
-    if contents.trim().is_empty() { return Some(Vec::new()); }
+    if contents.trim().is_empty() {
+        return Some(Vec::new());
+    }
 
     let mut parts = Vec::new();
     let mut start = 0;
@@ -142,12 +156,19 @@ fn split_parameters(signature: &str) -> Option<Vec<&str>> {
 }
 
 fn parsed_parameter(value: &str, index: usize, include_types: bool) -> Parameter {
-    let value = value.split_once('=').map(|(before, _)| before.trim()).unwrap_or(value.trim());
+    let value = value
+        .split_once('=')
+        .map(|(before, _)| before.trim())
+        .unwrap_or(value.trim());
     let (name, ty) = if let Some((name, ty)) = value.split_once(':') {
         (name.trim(), Some(ty.trim()))
     } else if let Some((ty, name)) = value.rsplit_once(' ') {
         let name = name.trim();
-        if !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$')) {
+        if !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$'))
+        {
             (name, Some(ty.trim()))
         } else {
             (value, None)
@@ -155,76 +176,122 @@ fn parsed_parameter(value: &str, index: usize, include_types: bool) -> Parameter
     } else {
         (value, None)
     };
-    let name = if name.is_empty() || name.contains(' ') { format!("arg{index}") } else { name.to_owned() };
+    let name = if name.is_empty() || name.contains(' ') {
+        format!("arg{index}")
+    } else {
+        name.to_owned()
+    };
     let label = match (include_types, ty.filter(|ty| !ty.is_empty())) {
         (true, Some(ty)) => format!("{ty} {name}"),
         _ => name.clone(),
     };
-    Parameter { label, documentation: None }
+    Parameter {
+        label,
+        documentation: None,
+    }
 }
 
-fn catalog_parameters(symbol: &Value, signature: Option<&str>, evidence_field: &str) -> Vec<Parameter> {
+fn catalog_parameters(
+    symbol: &Value,
+    signature: Option<&str>,
+    evidence_field: &str,
+) -> Vec<Parameter> {
     let parameter_evidence = evidence(symbol, "parameters");
     let signature_evidence = evidence(symbol, "signature");
     if evidence_field == "parameters"
         && !evidence_has_types(parameter_evidence)
         && evidence_has_types(signature_evidence)
     {
-        return split_parameters(signature.unwrap_or_default()).unwrap_or_default().into_iter().enumerate()
+        return split_parameters(signature.unwrap_or_default())
+            .unwrap_or_default()
+            .into_iter()
+            .enumerate()
             .map(|(index, value)| parsed_parameter(value, index, true))
             .collect();
     }
+
     let type_evidence = evidence(symbol, evidence_field);
     let include_types = evidence_has_types(type_evidence);
     if evidence_field == "parameters" {
         if let Some(parameters) = symbol["parameters"].as_array().filter(|items| !items.is_empty()) {
-            return parameters.iter().enumerate().map(|(index, parameter)| {
-                let name = if parameter["namePresent"] == false {
-                    format!("arg{index}")
-                } else {
-                    parameter["name"].as_str().unwrap_or("arg").to_owned()
-                };
-                let ty = parameter["type"].as_str()
-                    .or_else(|| (parameter["genericTypeStatus"] == "available").then(|| parameter["genericType"].as_str()).flatten());
-                let label = match (include_types, ty) {
-                    (true, Some(ty)) if !ty.is_empty() => format!("{ty} {name}"),
-                    _ => name.clone(),
-                };
-                let mut docs = Vec::new();
-                if let Some(description) = parameter["description"].as_str() {
-                    docs.push(description.to_owned());
-                }
-                if type_evidence == Some("inferred") {
-                    if let Some(ty) = ty { docs.push(format!("Inferred type: {ty} (confidence: inferred).")); }
-                }
-                Parameter { label, documentation: (!docs.is_empty()).then(|| docs.join("\n\n")) }
-            }).collect();
+            return parameters
+                .iter()
+                .enumerate()
+                .map(|(index, parameter)| {
+                    let name = if parameter["namePresent"] == false {
+                        format!("arg{index}")
+                    } else {
+                        parameter["name"].as_str().unwrap_or("arg").to_owned()
+                    };
+                    let ty = parameter["type"].as_str().or_else(|| {
+                        (parameter["genericTypeStatus"] == "available")
+                            .then(|| parameter["genericType"].as_str())
+                            .flatten()
+                    });
+                    let label = match (include_types, ty) {
+                        (true, Some(ty)) if !ty.is_empty() => format!("{ty} {name}"),
+                        _ => name.clone(),
+                    };
+                    let mut docs = Vec::new();
+                    if let Some(description) = parameter["description"].as_str() {
+                        docs.push(description.to_owned());
+                    }
+                    if type_evidence == Some("inferred") {
+                        if let Some(ty) = ty {
+                            docs.push(format!("Inferred type: {ty} (confidence: inferred)."));
+                        }
+                    }
+                    Parameter {
+                        label,
+                        documentation: (!docs.is_empty()).then(|| docs.join("\n\n")),
+                    }
+                })
+                .collect();
         }
     }
 
-    split_parameters(signature.unwrap_or_default()).unwrap_or_default().into_iter().enumerate()
+    split_parameters(signature.unwrap_or_default())
+        .unwrap_or_default()
+        .into_iter()
+        .enumerate()
         .map(|(index, value)| parsed_parameter(value, index, include_types))
         .collect()
 }
 
-fn signature_information(symbol: &Value, signature: Option<&str>, evidence_field: &str, use_catalog_parameters: bool) -> Value {
+fn signature_information(
+    symbol: &Value,
+    signature: Option<&str>,
+    evidence_field: &str,
+    use_catalog_parameters: bool,
+) -> Value {
     let name = symbol["name"].as_str().unwrap_or("unknown");
     let parameters = if use_catalog_parameters {
         catalog_parameters(symbol, signature, evidence_field)
     } else {
-        split_parameters(signature.unwrap_or_default()).unwrap_or_default().into_iter().enumerate()
-            .map(|(index, value)| parsed_parameter(value, index, evidence_has_types(evidence(symbol, evidence_field))))
+        split_parameters(signature.unwrap_or_default())
+            .unwrap_or_default()
+            .into_iter()
+            .enumerate()
+            .map(|(index, value)| {
+                parsed_parameter(value, index, evidence_has_types(evidence(symbol, evidence_field)))
+            })
             .collect()
     };
-    let parameters: Vec<Value> = parameters.iter().map(|parameter| {
-        let mut info = json!({"label": parameter.label.clone()});
-        if let Some(documentation) = parameter.documentation.as_ref() {
-            info["documentation"] = json!({"kind":"markdown","value":documentation});
-        }
-        info
-    }).collect();
+    let parameters: Vec<Value> = parameters
+        .iter()
+        .map(|parameter| {
+            let mut info = json!({"label": parameter.label.clone()});
+            if let Some(documentation) = parameter.documentation.as_ref() {
+                info["documentation"] = json!({"kind":"markdown","value":documentation});
+            }
+            info
+        })
+        .collect();
 
-    let parameter_labels = parameters.iter().filter_map(|parameter| parameter["label"].as_str()).collect::<Vec<_>>();
+    let parameter_labels = parameters
+        .iter()
+        .filter_map(|parameter| parameter["label"].as_str())
+        .collect::<Vec<_>>();
     let mut label = if signature.is_some() || !parameter_labels.is_empty() {
         format!("{name}({})", parameter_labels.join(", "))
     } else {
@@ -271,13 +338,20 @@ fn signature_information(symbol: &Value, signature: Option<&str>, evidence_field
 }
 
 pub fn display_signatures(symbol: &Value) -> Vec<String> {
-    let has_signature = symbol["signature"].as_str().is_some_and(|value| !value.is_empty());
-    let has_parameters = symbol["parameters"].as_array().is_some_and(|items| !items.is_empty());
-    let has_overloads = symbol["overloads"].as_array().is_some_and(|items| !items.is_empty());
+    let has_signature = symbol["signature"]
+        .as_str()
+        .is_some_and(|value| !value.is_empty());
+    let has_parameters = symbol["parameters"]
+        .as_array()
+        .is_some_and(|items| !items.is_empty());
+    let has_overloads = symbol["overloads"]
+        .as_array()
+        .is_some_and(|items| !items.is_empty());
     if !has_signature && !has_parameters && !has_overloads {
         return Vec::new();
     }
-    symbol_signatures(symbol).iter()
+    symbol_signatures(symbol)
+        .iter()
         .filter_map(|signature| signature["label"].as_str().map(str::to_owned))
         .collect()
 }
@@ -288,15 +362,24 @@ pub fn display_signature(symbol: &Value) -> Option<String> {
 
 fn symbol_signatures(symbol: &Value) -> Vec<Value> {
     let mut signatures = Vec::new();
-    let primary = symbol["signature"].as_str().filter(|value| !value.is_empty());
-    let parameters = symbol["parameters"].as_array().is_some_and(|items| !items.is_empty());
+    let primary = symbol["signature"]
+        .as_str()
+        .filter(|value| !value.is_empty());
+    let parameters = symbol["parameters"]
+        .as_array()
+        .is_some_and(|items| !items.is_empty());
     let overloads = symbol["overloads"].as_array().cloned().unwrap_or_default();
 
     if primary.is_some() || parameters || overloads.is_empty() {
         signatures.push(signature_information(symbol, primary, "parameters", true));
     }
     for overload in overloads.iter().filter_map(Value::as_str) {
-        signatures.push(signature_information(symbol, Some(overload), "overloads", false));
+        signatures.push(signature_information(
+            symbol,
+            Some(overload),
+            "overloads",
+            false,
+        ));
     }
     signatures
 }
@@ -309,35 +392,60 @@ pub fn signature_help(
     source_kind: Option<&str>,
     include_shared_library: bool,
 ) -> Value {
-    let Some(call) = call_context(text, line, character) else { return Value::Null; };
+    let Some(call) = call_context(text, line, character) else {
+        return Value::Null;
+    };
     let options = SearchOptions {
         query: call.name.clone(),
         source_kind: source_kind.map(str::to_owned),
         limit: MAX_SEARCH_RESULTS,
         ..SearchOptions::default()
     };
-    let mut symbols = runtime.search_with_options(&options).into_iter()
+    let mut symbols = runtime
+        .search_with_options(&options)
+        .into_iter()
         .filter(|symbol| {
             symbol["name"].as_str() == Some(call.name.as_str())
-                && matches!(symbol["kind"].as_str(), Some("step" | "global-variable" | "method" | "constructor"))
+                && matches!(
+                    symbol["kind"].as_str(),
+                    Some("step" | "global-variable" | "method" | "constructor")
+                )
                 && (include_shared_library || symbol["source"]["kind"] != "shared-library")
         })
         .collect::<Vec<_>>();
-    symbols.sort_by(|left, right| left["signature"].as_str().cmp(&right["signature"].as_str())
-        .then_with(|| left["id"].as_str().cmp(&right["id"].as_str())));
+    symbols.sort_by(|left, right| {
+        left["signature"]
+            .as_str()
+            .cmp(&right["signature"].as_str())
+            .then_with(|| left["id"].as_str().cmp(&right["id"].as_str()))
+    });
 
     let mut signatures = Vec::new();
     for summary in symbols {
-        let detail = summary["id"].as_str().and_then(|id| runtime.get(id).ok()).unwrap_or(summary);
+        let detail = summary["id"]
+            .as_str()
+            .and_then(|id| runtime.get(id).ok())
+            .unwrap_or(summary);
         signatures.extend(symbol_signatures(&detail));
     }
     let mut seen = std::collections::HashSet::new();
-    signatures.retain(|signature| signature["label"].as_str().is_some_and(|label| seen.insert(label.to_owned())));
-    if signatures.is_empty() { return Value::Null; }
+    signatures.retain(|signature| {
+        signature["label"]
+            .as_str()
+            .is_some_and(|label| seen.insert(label.to_owned()))
+    });
+    if signatures.is_empty() {
+        return Value::Null;
+    }
 
-    let active_signature = signatures.iter().position(|signature| {
-        signature["parameters"].as_array().is_some_and(|parameters| call.active_parameter < parameters.len())
-    }).unwrap_or(0);
+    let active_signature = signatures
+        .iter()
+        .position(|signature| {
+            signature["parameters"]
+                .as_array()
+                .is_some_and(|parameters| call.active_parameter < parameters.len())
+        })
+        .unwrap_or(0);
     json!({
         "signatures": signatures,
         "activeSignature": active_signature,
@@ -365,9 +473,21 @@ mod tests {
 
     #[test]
     fn parses_generic_and_named_parameters() {
-        let parsed = split_parameters("helper(Map<String, Object> args, script: String, count = 1)").unwrap();
-        assert_eq!(parsed, vec!["Map<String, Object> args", "script: String", "count = 1"]);
-        assert_eq!(parsed_parameter(parsed[0], 0, true).label, "Map<String, Object> args");
+        let parsed =
+            split_parameters("helper(Map<String, Object> args, script: String, count = 1)")
+                .unwrap();
+        assert_eq!(
+            parsed,
+            vec![
+                "Map<String, Object> args",
+                "script: String",
+                "count = 1"
+            ]
+        );
+        assert_eq!(
+            parsed_parameter(parsed[0], 0, true).label,
+            "Map<String, Object> args"
+        );
         assert_eq!(parsed_parameter(parsed[1], 1, true).label, "String script");
         assert_eq!(parsed_parameter(parsed[2], 2, false).label, "count");
     }
