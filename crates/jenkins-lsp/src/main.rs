@@ -797,8 +797,10 @@ fn completion(runtime: Option<&Runtime>, text: &str, line: usize, character: usi
         .collect::<Vec<_>>();
     let mut is_incomplete = pages.iter().any(|page| page.has_more);
     let mut symbols = pages.into_iter().flat_map(|page| page.results).collect::<Vec<_>>();
-    symbols.retain(|symbol| supported_symbol(symbol)
-        && (include_api_types || symbol["source"]["kind"] != "shared-library"));
+    symbols.retain(|symbol| {
+        supported_symbol(symbol)
+            && (include_api_types || symbol["source"]["kind"] != "shared-library")
+    });
     symbols.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str())
         .then_with(|| left["id"].as_str().cmp(&right["id"].as_str())));
     symbols.dedup_by(|left, right| left["id"] == right["id"]);
@@ -843,14 +845,36 @@ fn collection_outcome(runtime: Option<&Runtime>) -> Value {
 }
 
 fn hover(runtime: Option<&Runtime>, word: Option<String>, source_kind: Option<&str>) -> Value {
-    let (Some(runtime), Some(word)) = (runtime, word) else { return Value::Null; };
-    let options = SearchOptions { query: word.clone(), source_kind: source_kind.map(str::to_owned), limit: MAX_SEARCH_RESULTS, ..SearchOptions::default() };
-    let mut symbols: Vec<_> = runtime.search_with_options(&options).into_iter()
-        .filter(|symbol| supported_symbol(symbol) && symbol["name"].as_str() == Some(word.as_str())).collect();
-    symbols.sort_by(|left, right| left["signature"].as_str().cmp(&right["signature"].as_str())
-        .then_with(|| left["id"].as_str().cmp(&right["id"].as_str())));
-    if symbols.is_empty() { return Value::Null; }
-    let sections = symbols.iter().map(|symbol| symbol_markdown(runtime, symbol)).collect::<Vec<_>>().join("\n\n---\n\n");
+    let (Some(runtime), Some(word)) = (runtime, word) else {
+        return Value::Null;
+    };
+    let options = SearchOptions {
+        query: word.clone(),
+        source_kind: source_kind.map(str::to_owned),
+        limit: MAX_SEARCH_RESULTS,
+        ..SearchOptions::default()
+    };
+    let mut symbols: Vec<_> = runtime
+        .search_with_options(&options)
+        .into_iter()
+        .filter(|symbol| {
+            supported_symbol(symbol) && symbol["name"].as_str() == Some(word.as_str())
+        })
+        .collect();
+    symbols.sort_by(|left, right| {
+        left["signature"]
+            .as_str()
+            .cmp(&right["signature"].as_str())
+            .then_with(|| left["id"].as_str().cmp(&right["id"].as_str()))
+    });
+    if symbols.is_empty() {
+        return Value::Null;
+    }
+    let sections = symbols
+        .iter()
+        .map(|symbol| symbol_markdown(runtime, symbol))
+        .collect::<Vec<_>>()
+        .join("\n\n---\n\n");
     json!({"contents": {"kind": "markdown", "value": sections}})
 }
 
@@ -913,9 +937,18 @@ fn source_location(symbol: &Value) -> Option<Value> {
 
 fn definition(runtime: Option<&Runtime>, word: Option<String>, source_kind: Option<&str>) -> Value {
     let (Some(runtime), Some(word)) = (runtime, word) else { return Value::Null; };
-    let options = SearchOptions { query: word.clone(), source_kind: source_kind.map(str::to_owned), limit: MAX_SEARCH_RESULTS, ..SearchOptions::default() };
-    let locations = runtime.search_with_options(&options).into_iter()
-        .filter(|symbol| supported_symbol(symbol) && symbol["name"].as_str() == Some(word.as_str()))
+    let options = SearchOptions {
+        query: word.clone(),
+        source_kind: source_kind.map(str::to_owned),
+        limit: MAX_SEARCH_RESULTS,
+        ..SearchOptions::default()
+    };
+    let locations = runtime
+        .search_with_options(&options)
+        .into_iter()
+        .filter(|symbol| {
+            supported_symbol(symbol) && symbol["name"].as_str() == Some(word.as_str())
+        })
         .filter_map(|symbol| symbol["id"].as_str().and_then(|id| runtime.get(id).ok()))
         .filter_map(|detail| source_location(&detail))
         .collect::<Vec<_>>();
@@ -1353,8 +1386,13 @@ fn dispatch_knowledge_request(runtime: &Runtime, method: &str, params: &Value) -
     }
 }
 
-fn handle_request(connection: &Connection, request: Request, runtime: Option<&Runtime>,
-    root: Option<&Path>, documents: &HashMap<String, String>) -> Result<(), Box<dyn Error>> {
+fn handle_request(
+    connection: &Connection,
+    request: Request,
+    runtime: Option<&Runtime>,
+    root: Option<&Path>,
+    documents: &HashMap<String, String>,
+) -> Result<(), Box<dyn Error>> {
     let result = match request.method.as_str() {
         "shutdown" => Value::Null,
         "textDocument/completion" => {
