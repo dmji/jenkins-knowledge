@@ -36,7 +36,7 @@ The LSP executable is jenkins-lsp. It communicates using LSP framing over stdin/
 
 ### Supported editor features
 
-The server advertises completion, signature help, hover, definition, and document synchronization. Jenkinsfile features are available in files named Jenkinsfile, Jenkinsfile.* or *.jenkinsfile. For other Groovy files, the server enables catalog features only when the workspace-relative path exactly matches a Shared Library source file recorded in the selected package manifest. The VS Code extension and Neovim adapter can therefore select Groovy documents broadly without injecting Jenkins symbols into unrelated Groovy projects.
+The server advertises completion, signature help, hover, definition, and document synchronization. Jenkinsfile features are available in files named Jenkinsfile, Jenkinsfile.* or *.jenkinsfile. For other Groovy files, the server enables catalog features only when the workspace-relative path exactly matches a Shared Library source file recorded in the selected package manifest. The VS Code extension and Neovim adapter can therefore select Groovy documents broadly without injecting Jenkins symbols into unrelated Groovy projects. If a library is nested in a larger repository, open the library directory itself as the editor workspace root so its `vars/`, `src/`, and `resources/` paths match the package manifest.
 
 **Completion**
 
