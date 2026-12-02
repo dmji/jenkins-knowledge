@@ -796,15 +796,28 @@ fn lsp_range(range: &SyntaxRange) -> Value {
     })
 }
 
-fn lsp_symbol_kind(kind: SymbolKind) -> u8 {
+fn completion_item_kind(kind: SymbolKind) -> u8 {
     match kind {
         SymbolKind::Class | SymbolKind::Import => 7,
         SymbolKind::Method => 2,
         SymbolKind::Constructor => 4,
-        SymbolKind::Field => 8,
+        SymbolKind::Field => 5,
         SymbolKind::Property => 10,
+        SymbolKind::Parameter | SymbolKind::Local => 6,
+        SymbolKind::Package => 9,
+    }
+}
+
+fn document_symbol_kind(kind: SymbolKind) -> u8 {
+    match kind {
+        SymbolKind::Class => 5,
+        SymbolKind::Import => 3,
+        SymbolKind::Method => 6,
+        SymbolKind::Constructor => 9,
+        SymbolKind::Field => 8,
+        SymbolKind::Property => 7,
         SymbolKind::Parameter | SymbolKind::Local => 13,
-        SymbolKind::Package => 3,
+        SymbolKind::Package => 4,
     }
 }
 
@@ -856,7 +869,7 @@ fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
         );
         json!({
             "label": symbol.name,
-            "kind": lsp_symbol_kind(symbol.kind),
+            "kind": completion_item_kind(symbol.kind),
             "detail": detail,
             "documentation": {"kind":"markdown", "value":documentation},
             "insertText": symbol.name,
@@ -974,7 +987,7 @@ fn groovy_document_symbols(index: &WorkspaceIndex, uri: &str, text: &str) -> Val
     let symbols = model.document_symbols().into_iter().map(|symbol| {
         let mut item = json!({
             "name":symbol.name,
-            "kind":lsp_symbol_kind(symbol.kind),
+            "kind":document_symbol_kind(symbol.kind),
             "range":lsp_range(&symbol.full_range),
             "selectionRange":lsp_range(&symbol.range)
         });
