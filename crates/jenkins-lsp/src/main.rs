@@ -1341,7 +1341,7 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
-            let word = if is_jenkinsfile_uri(uri) {
+            let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
                 documents.get(uri).and_then(|text| word_at(text, line, character))
             } else { None };
             definition(runtime, word)
