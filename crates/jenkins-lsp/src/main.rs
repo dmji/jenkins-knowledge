@@ -769,7 +769,8 @@ fn is_jenkinsfile_uri(uri: &str) -> bool {
 
 fn relative_workspace_path(uri: &str, root: Option<&Path>) -> Option<String> {
     let root = root?;
-    let encoded_path = uri.strip_prefix("file://")?;
+    let uri_path = uri.split(['?', '#']).next()?;
+    let encoded_path = uri_path.strip_prefix("file://")?;
     let file_path = PathBuf::from(percent_decode_path(encoded_path));
     let relative = file_path.strip_prefix(root).ok()?;
     let components = relative.components().map(|component| match component {
