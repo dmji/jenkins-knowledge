@@ -2,17 +2,17 @@
 
 **Build or consume a versioned Jenkins Knowledge Package — with or without administering Jenkins.**
 
-Jenkins Knowledge separates administrator-controlled collection from developer queries. Builder reads the configured Jenkins controller and optional Shared Libraries, then produces an immutable Knowledge Package. Runtime, MCP, and LSP-compatible editors use that package locally — without Jenkins credentials, Git access, or background collection.
+Jenkins Knowledge separates administrator-controlled collection from two developer workflows. Builder reads the configured Jenkins controller and pinned Shared Libraries, then produces an immutable Knowledge Package with catalog metadata and source snapshots. AI agents use a portable Skill with the Runtime CLI; VS Code and Neovim use the LSP. MCP is optional. Consumers use the selected package locally without Jenkins credentials, remote Git access, or background collection.
 
 <div class="guide-summary">
   <div><strong>For administrators</strong><span>Collect and publish an evidence-backed package from an existing controller</span></div>
-  <div><strong>For developers</strong><span>Download a prebuilt package or query a package collected from your own controller</span></div>
+  <div><strong>For developers</strong><span>Reuse pinned Shared Library code with an AI agent or edit Jenkinsfiles and library sources in an IDE</span></div>
   <div><strong>For operators</strong><span>Promote immutable releases and roll back without recollecting</span></div>
 </div>
 
 ## Choose your starting point
 
-- **No Jenkins controller to collect from?** Start with a [published prebuilt package]({{ '/prebuilt-packages.html' | relative_url }}). Releases include the package plus ready-to-run Builder/Runtime/MCP/LSP/Groovy-stub tool bundles for Linux x86_64 and Windows x86_64; no Rust toolchain or source checkout is required. Browse the [GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases).
+- **No Jenkins controller to collect from?** Start with a [published prebuilt package]({{ '/prebuilt-packages.html' | relative_url }}). Releases include the package, Linux x86_64 and Windows x86_64 tool bundles, and one platform-independent VS Code VSIX. The VSIX still requires the matching platform `jenkins-lsp` executable and a Knowledge Package. Browse the [GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases).
 - **Need knowledge from your own Jenkins?** Follow the [custom deployment guide]({{ '/reference-deployment/guide.html' | relative_url }}). An administrator configures Builder for the real controller, Java runtime, plugin inventory, and Shared Libraries; developers consume the resulting package locally.
 
 Both paths produce the same package contract and use the same offline Runtime. The [optional local demo]({{ '/reference-deployment/demo-environment/walkthrough.html' | relative_url }}) is a disposable Builder example, not a prerequisite for the prebuilt path.
@@ -20,7 +20,7 @@ Both paths produce the same package contract and use the same offline Runtime. T
 ## Reference material
 
 - [AI agent workflow]({{ '/ai-agent-workflow.html' | relative_url }}) — portable Skill, Runtime CLI, OpenCode setup, realistic retrieval tasks, and CLI/MCP comparison.
-- [LSP and MCP interfaces]({{ '/interfaces.html' | relative_url }}) — editor assistance, optional MCP tools/resources, and editor setup.
+- [AI agent and IDE interfaces]({{ '/interfaces.html' | relative_url }}) — Skill + CLI retrieval, VS Code/Neovim LSP features, and optional MCP tools/resources.
 - [Architecture and trust boundaries]({{ '/architecture.html' | relative_url }}) — why collection and consumption are separate.
 - [Catalog contract]({{ '/catalog-contract.html' | relative_url }}) — package schema, evidence, coverage, and completeness semantics.
 - [Prebuilt package releases]({{ '/prebuilt-packages.html' | relative_url }}) — download, verify, extract, and use the versioned Jenkins 2.356 reference package.
@@ -31,7 +31,7 @@ Both paths produce the same package contract and use the same offline Runtime. T
 ## Product components
 
 - [Builder source and commands](https://github.com/dmji/jenkins-knowledge/tree/master/crates/knowledge-builder)
-- [Runtime and MCP](https://github.com/dmji/jenkins-knowledge/tree/master/crates/jenkins-runtime)
+- [Runtime CLI and optional MCP](https://github.com/dmji/jenkins-knowledge/tree/master/crates/jenkins-runtime)
 - [LSP server](https://github.com/dmji/jenkins-knowledge/tree/master/crates/jenkins-lsp)
 - [VS Code extension](https://github.com/dmji/jenkins-knowledge/tree/master/editors/vscode)
 
