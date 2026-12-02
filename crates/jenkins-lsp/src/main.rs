@@ -952,9 +952,13 @@ fn groovy_definition(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
     );
     let location = if let Some(symbol) = model.declaration_at(byte_offset) {
         Some((uri.to_owned(), symbol.clone()))
+    } else if let Some(reference) = model.reference_at(byte_offset) {
+        if reference.candidates.len() > 1 {
+            return json!([]);
+        }
+        indexed_symbol_for_reference(index, uri, &model, reference)
     } else {
-        model.reference_at(byte_offset)
-            .and_then(|reference| indexed_symbol_for_reference(index, uri, &model, reference))
+        None
     };
     let Some((symbol_uri, symbol)) = location else { return Value::Null; };
     json!([{"uri":symbol_uri, "range":lsp_range(&symbol.range)}])
