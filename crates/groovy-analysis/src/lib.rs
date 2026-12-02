@@ -915,7 +915,7 @@ mod tests {
 
     #[test]
     fn resolves_method_parameters_and_fields_to_exact_ranges() {
-        let source = "class Service {\n  String endpoint\n  String send(String value) { return value }\n}\n";
+        let source = "class Service {\n  String endpoint\n  String send(String value) { return value }\n  String endpointValue() { return this.endpoint }\n}\n";
         let model = model(source);
         let field = symbols(&model, "endpoint").into_iter().next().unwrap();
         let parameter = symbols(&model, "value").into_iter().next().unwrap();
@@ -927,6 +927,9 @@ mod tests {
             reference.name == "value" && reference.range.bytes.start > parameter.range.bytes.start
         }).unwrap();
         assert_eq!(reference.resolved_symbol, Some(parameter.id));
+        let field_reference = model.references.iter()
+            .find(|reference| reference.name == "endpoint").unwrap();
+        assert_eq!(field_reference.resolved_symbol, Some(field.id));
     }
 
     #[test]
