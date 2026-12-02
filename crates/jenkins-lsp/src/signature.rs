@@ -500,8 +500,8 @@ mod tests {
 
     #[test]
     fn handles_crlf_documents_and_utf16_positions() {
-        let source = "helper(\r\n  'text',\r\n  ";
-        let call = call_context(source, 2, 2).unwrap();
+        let source = "helper(\r\n  '😀', ";
+        let call = call_context(source, 1, 8).unwrap();
         assert_eq!(call.name, "helper");
         assert_eq!(call.active_parameter, 1);
     }
