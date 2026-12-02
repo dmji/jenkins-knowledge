@@ -1931,6 +1931,61 @@ mod tests {
     }
 
     #[test]
+    fn generic_groovy_semantics_drive_completion_hover_definition_and_symbols() {
+        let uri = "file:///workspace/Service.groovy";
+        let text = "class Service {\n    String endpoint\n    String greet(String target) {\n        def local = 'ok'\n        return target\n    }\n}\n";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(uri, text, PositionEncoding::Utf16).unwrap();
+
+        let completion = completion_for_document_with_index(
+            None, uri, text, 4, 0, None, &index,
+        );
+        let labels = completion["items"].as_array().unwrap().iter()
+            .filter_map(|item| item["label"].as_str())
+            .collect::<HashSet<_>>();
+        assert!(labels.contains("endpoint"));
+        assert!(labels.contains("greet"));
+        assert!(labels.contains("target"));
+        assert!(labels.contains("local"));
+
+        let reference_character = text.lines().nth(4).unwrap().find("target").unwrap() + 1;
+        let hover_result = groovy_hover(&index, uri, text, 4, reference_character);
+        assert!(hover_result["contents"]["value"].as_str().unwrap().contains("Groovy parameter"));
+
+        let definition_result = groovy_definition(&index, uri, text, 4, reference_character);
+        assert_eq!(definition_result[0]["uri"], uri);
+        let declaration_line = text.lines().nth(2).unwrap();
+        let declaration_character = declaration_line.find("target").unwrap() as u64;
+        assert_eq!(definition_result[0]["range"]["start"]["line"], 2);
+        assert_eq!(definition_result[0]["range"]["start"]["character"], declaration_character);
+
+        let document_symbols = groovy_document_symbols(&index, uri, text);
+        let names = document_symbols.as_array().unwrap().iter()
+            .filter_map(|item| item["name"].as_str())
+            .collect::<HashSet<_>>();
+        assert!(names.contains("Service"));
+        assert!(names.contains("greet"));
+        assert!(names.contains("endpoint"));
+    }
+
+    #[test]
+    fn imported_workspace_classes_resolve_to_their_source_file() {
+        let mut index = WorkspaceIndex::default();
+        let class_uri = "file:///workspace/Foo.groovy";
+        let class_text = "package demo\\nclass Foo {}\\n";
+        let usage_uri = "file:///workspace/Bar.groovy";
+        let usage_text = "package demo\\nimport demo.Foo\\nclass Bar { Foo item }\\n";
+        index.update_source(class_uri, class_text, PositionEncoding::Utf16).unwrap();
+        index.update_source(usage_uri, usage_text, PositionEncoding::Utf16).unwrap();
+
+        let type_character = usage_text.lines().nth(2).unwrap().find("Foo").unwrap() + 1;
+        let definition = groovy_definition(&index, usage_uri, usage_text, 2, type_character);
+        assert_eq!(definition[0]["uri"], class_uri);
+        let hover_result = groovy_hover(&index, usage_uri, usage_text, 2, type_character);
+        assert!(hover_result["contents"]["value"].as_str().unwrap().contains("Groovy class"));
+    }
+
+    #[test]
     fn exposes_collection_completeness_without_changing_symbol_confidence() {
         let runtime = fixture_runtime("fixture");
         let collection = collection_outcome(Some(&runtime));
