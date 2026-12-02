@@ -36,7 +36,7 @@ Verify the connection with:
 opencode mcp list
 ~~~
 
-In the OpenCode TUI, use **/mcps** to inspect the connected server and its tools. With Code Mode disabled, tools are exposed with the **jenkins_knowledge_** prefix. The complete setup, expected tool list, realistic prompts, package selection, and troubleshooting are in the [LSP and MCP interface guide]({{ '/interfaces.html' | relative_url }}).
+In the OpenCode TUI, use **/mcps** to inspect the connected server and its tools. With Code Mode disabled, tools are exposed with the **jenkins_knowledge_** prefix. The complete setup, expected tool list, realistic prompts, package selection, and troubleshooting are in the [AI agent and IDE interface guide]({{ '/interfaces.html' | relative_url }}).
 
 ## MCP capabilities
 
