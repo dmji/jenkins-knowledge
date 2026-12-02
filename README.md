@@ -111,7 +111,7 @@ The output contains `catalog.json`, `manifest.json`, and (when configured Shared
 
 ## Read-only Runtime CLI
 
-A package directory contains `manifest.json` and the catalog file named by its `catalog` field (currently `catalog.json`). Runtime embeds the manifest and catalog schemas in the executable, verifies every file listed in `manifest.checksums` with SHA-256 before parsing the catalog, and rejects packages with missing or mismatched files, malformed or duplicate checksum entries, unsafe paths, or symbolic links. Schema loading and package validation are independent of the process working directory. It performs no Jenkins, Git, or network access.
+A package directory contains `manifest.json`, the catalog file named by its `catalog` field (currently `catalog.json`), and any pinned Shared Library source payloads declared by `manifest.sourceFiles`. Runtime embeds the manifest and catalog schemas in the executable, verifies every file listed in `manifest.checksums` with SHA-256 before parsing the catalog, and rejects packages with missing or mismatched files, malformed or duplicate checksum entries, unsafe paths, or symbolic links. Schema loading and package validation are independent of the process working directory. It performs no Jenkins, Git, or network access.
 
 ```sh
 cargo --locked run -p jenkins-runtime -- --package target/fixture-package search deploy
@@ -172,7 +172,7 @@ It contains no Git client, Rust toolchain, Builder, or Jenkins credentials.
 
 ## Local Jenkins 2.356 demo
 
-An optional Docker Compose environment starts an isolated Jenkins 2.356/Java 17 controller with the exact plugin lock used by the live compatibility test. It builds a local Knowledge Package, exposes Runtime/MCP/LSP, and verifies the VS Code extension against a pinned Shared Library. It does not connect to a production Jenkins controller. See [the local demo guide](demo/README.md).
+An optional Docker Compose environment starts an isolated Jenkins 2.356/Java 17 controller with the exact plugin lock used by the live compatibility test. It builds a local Knowledge Package, exposes the Runtime CLI, optional MCP, and LSP, and verifies the VS Code extension against a pinned Shared Library. It does not connect to a production Jenkins controller. See [the local demo guide](demo/README.md).
 
 ## VS Code integration
 
