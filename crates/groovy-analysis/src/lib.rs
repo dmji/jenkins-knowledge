@@ -238,7 +238,7 @@ struct Builder<'a> {
 impl Builder<'_> {
     fn visit(&mut self, node_id: usize, mut scope_id: usize, class_name: Option<String>) {
         self.model.node_scopes[node_id] = scope_id;
-        let kind = self.nodes[node_id].kind.as_str();
+        let kind = self.nodes[node_id].kind.clone();
 
         if kind == "package_declaration" {
             if let Some(name) = self.field_text(node_id, "name") {
@@ -250,7 +250,7 @@ impl Builder<'_> {
             self.add_import(node_id, scope_id);
         }
 
-        if is_class_declaration(kind) {
+        if is_class_declaration(&kind) {
             let name_node = self.field_child(node_id, "name");
             let name = name_node.map(|id| self.node_text(id)).unwrap_or_default();
             if !name.is_empty() {
@@ -273,7 +273,7 @@ impl Builder<'_> {
             }
         }
 
-        if matches!(kind, "method_declaration" | "constructor_declaration") {
+        if matches!(kind.as_str(), "method_declaration" | "constructor_declaration") {
             if let Some(name_node) = self.field_child(node_id, "name") {
                 let name = self.node_text(name_node);
                 let parameters = self.method_parameters(node_id);
@@ -408,7 +408,7 @@ impl Builder<'_> {
     fn add_variable(&mut self, node_id: usize, scope_id: usize, class_name: Option<&str>) {
         let Some(name_node) = self.field_child(node_id, "name") else { return; };
         let parent = self.nodes[node_id].parent;
-        let parent_kind = parent.map(|id| self.nodes[id].kind.as_str()).unwrap_or("");
+        let parent_kind = parent.map(|id| self.nodes[id].kind.clone()).unwrap_or_default();
         let kind = match parent_kind {
             "field_declaration" => SymbolKind::Field,
             "local_variable_declaration" | "multi_assignment_declaration" => {
