@@ -1663,12 +1663,15 @@ mod tests {
         assert!(!declarative_labels.contains(&"deployApp"));
         assert!(!declarative_labels.contains(&"publish"));
 
-        let scripted_text = "node {\n  pub";
-        let scripted = completion(Some(&runtime), scripted_text, 1, 5);
-        let scripted_labels: Vec<_> = scripted["items"].as_array().unwrap().iter()
+        let scripted_globals = completion(Some(&runtime), "node {\n  de", 1, 4);
+        let scripted_global_labels: Vec<_> = scripted_globals["items"].as_array().unwrap().iter()
             .filter_map(|item| item["label"].as_str()).collect();
-        assert!(scripted_labels.contains(&"deployApp"));
-        assert!(scripted_labels.contains(&"publish"));
+        assert!(scripted_global_labels.contains(&"deployApp"));
+
+        let scripted_methods = completion(Some(&runtime), "node {\n  pub", 1, 5);
+        let scripted_method_labels: Vec<_> = scripted_methods["items"].as_array().unwrap().iter()
+            .filter_map(|item| item["label"].as_str()).collect();
+        assert!(scripted_method_labels.contains(&"publish"));
 
         let scripted_signature = signature_help_for_document(
             Some(&runtime), Some(Path::new("/workspace")), "file:///workspace/Jenkinsfile",
