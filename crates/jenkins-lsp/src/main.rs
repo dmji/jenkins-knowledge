@@ -792,7 +792,8 @@ fn normalize_workspace_path(path: &str) -> String {
         normalized.remove(0);
     }
     if normalized.as_bytes().get(1) == Some(&b':') {
-        normalized.replace_range(..1, &normalized[..1].to_ascii_uppercase());
+        let drive = normalized[..1].to_ascii_uppercase();
+        normalized.replace_range(..1, &drive);
     }
     normalized
 }
@@ -808,7 +809,7 @@ fn relative_workspace_path(uri: &str, root: Option<&Path>) -> Option<String> {
     let relative = file_path.get(root_prefix.len()..)
         .filter(|_| {
             let candidate = file_path.get(..root_prefix.len()).unwrap_or_default();
-            if cfg!(windows) { candidate.eq_ignore_ascii_case(&root_prefix) } else { candidate == root_prefix }
+            if cfg!(windows) { candidate.eq_ignore_ascii_case(&root_prefix) } else { candidate == root_prefix.as_str() }
         })?;
     if relative.is_empty() || relative.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
         return None;
