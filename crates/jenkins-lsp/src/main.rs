@@ -1846,10 +1846,19 @@ mod tests {
             1,
             4,
         );
-        assert!(jenkinsfile["items"].as_array().unwrap().iter()
-            .any(|item| item["label"] == "deployApp"));
-        let deploy_item = jenkinsfile["items"].as_array().unwrap().iter()
-            .find(|item| item["label"] == "deployApp").unwrap();
+        assert!(
+            jenkinsfile["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["label"] == "deployApp")
+        );
+        let deploy_item = jenkinsfile["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["label"] == "deployApp")
+            .unwrap();
         assert!(deploy_item["detail"].as_str().unwrap().contains("deployApp(config)"));
         assert!(!deploy_item["detail"].as_str().unwrap().contains("Map"));
 
@@ -1870,8 +1879,12 @@ mod tests {
             "de",
             2,
         );
-        let labels: Vec<_> = shared_library["items"].as_array().unwrap().iter()
-            .filter_map(|item| item["label"].as_str()).collect();
+        let labels: Vec<_> = shared_library["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["label"].as_str())
+            .collect();
         assert!(labels.contains(&"deployApp"));
         assert!(!labels.contains(&"sh"));
         assert!(!labels.contains(&"agent"));
@@ -1915,19 +1928,31 @@ mod tests {
 
         let declarative_text = "pipeline {\n  stages {\n    stage('Build') {\n      steps {\n        de";
         let declarative = completion(Some(&runtime), declarative_text, 4, 10);
-        let declarative_labels: Vec<_> = declarative["items"].as_array().unwrap().iter()
-            .filter_map(|item| item["label"].as_str()).collect();
+        let declarative_labels: Vec<_> = declarative["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["label"].as_str())
+            .collect();
         assert!(!declarative_labels.contains(&"deployApp"));
         assert!(!declarative_labels.contains(&"publish"));
 
         let scripted_globals = completion(Some(&runtime), "node {\n  de", 1, 4);
-        let scripted_global_labels: Vec<_> = scripted_globals["items"].as_array().unwrap().iter()
-            .filter_map(|item| item["label"].as_str()).collect();
+        let scripted_global_labels: Vec<_> = scripted_globals["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["label"].as_str())
+            .collect();
         assert!(scripted_global_labels.contains(&"deployApp"));
 
         let scripted_methods = completion(Some(&runtime), "node {\n  pub", 1, 5);
-        let scripted_method_labels: Vec<_> = scripted_methods["items"].as_array().unwrap().iter()
-            .filter_map(|item| item["label"].as_str()).collect();
+        let scripted_method_labels: Vec<_> = scripted_methods["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["label"].as_str())
+            .collect();
         assert!(scripted_method_labels.contains(&"publish"));
 
         let scripted_signature = signature_help_for_document(
