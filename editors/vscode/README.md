@@ -99,3 +99,7 @@ JENKINS_LSP_PATH="$PWD/target/debug/jenkins-lsp" \
 JENKINS_KNOWLEDGE_PACKAGE="$PWD/target/vscode-acceptance-package" \
 xvfb-run -a npm --prefix editors/vscode test
 ```
+
+## Groovy and Pipeline snippets
+
+The extension contributes package-independent Groovy language and Jenkins Pipeline snippets. See the [snippet reference](../../docs/editor-snippets.md) for trigger prefixes and the shared VS Code/Neovim set.
