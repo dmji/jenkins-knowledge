@@ -6,6 +6,8 @@ on:
     paths:
       - ".github/workflows/jenkins-demo.yml"
       - "demo/**"
+      - "editors/vscode/src/**"
+      - "editors/vscode/test/extension-host.test.cjs"
       - "tests/jenkins-2.356/Dockerfile"
       - "tests/jenkins-2.356/plugins.lock.json"
       - "tests/jenkins-2.356/resolve_plugins.py"
