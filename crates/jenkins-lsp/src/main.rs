@@ -710,18 +710,34 @@ fn signature_help(runtime: Option<&Runtime>, text: &str, line: usize, character:
                 _ => name.to_owned(),
             };
             let mut info = json!({"label":label});
-            if let Some(description) = parameter["description"].as_str() { info["documentation"] = json!(description); }
+            let description = parameter["description"].as_str().map(str::to_owned);
+            let evidence = detail["fieldEvidence"]["parameters"].as_str().unwrap_or_default();
+            let documentation = if evidence == "inferred" && detail["confidence"] == "inferred" {
+                Some(match description {
+                    Some(description) => format!("{description}\nParameter type is inferred from catalog evidence."),
+                    None => "Parameter type is inferred from catalog evidence.".to_owned(),
+                })
+            } else { description };
+            if let Some(documentation) = documentation { info["documentation"] = json!(documentation); }
             info
         }).collect::<Vec<_>>();
-        let label = if source_kind == "shared-library" && !parameters.is_empty() {
+        let label = if !parameters.is_empty() {
             format!("{name}({})", parameters.iter().map(|parameter| parameter["label"].as_str().unwrap_or("parameter")).collect::<Vec<_>>().join(", "))
         } else {
             detail["signature"].as_str().filter(|value| !value.is_empty())
                 .map(str::to_owned).unwrap_or_else(|| format!("{name}(…)"))
         };
-        json!({"label":label,"documentation":{"kind":"markdown","value":symbol_markdown(runtime, &detail)},"parameters":parameters})
-    }).collect::<Vec<_>>();
-    let parameter_count = signatures.first().and_then(|signature| signature["parameters"].as_array()).map_or(0, Vec::len);
+        let documentation = json!({"kind":"markdown","value":symbol_markdown(runtime, &detail)});
+        let mut information = vec![json!({"label":label,"documentation":documentation,"parameters":parameters})];
+        if let Some(overloads) = detail["overloads"].as_array() {
+            for overload in overloads.iter().filter_map(Value::as_str).filter(|value| !value.is_empty()) {
+                information.push(json!({"label":overload,"documentation":documentation}));
+            }
+        }
+        information
+    }).flatten().collect::<Vec<_>>();
+    let parameter_count = signatures.iter().filter_map(|signature| signature["parameters"].as_array())
+        .map(Vec::len).max().unwrap_or(0);
     let mut result = json!({"signatures":signatures,"activeSignature":0});
     if parameter_count > 0 { result["activeParameter"] = json!(active_parameter.min(parameter_count - 1)); }
     result
