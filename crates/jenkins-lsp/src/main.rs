@@ -681,24 +681,54 @@ fn call_context(text: &str, line: usize, character: usize) -> Option<(String, us
 
 fn signature_help(runtime: Option<&Runtime>, text: &str, line: usize, character: usize, shared_library_only: bool) -> Value {
     let (Some(runtime), Some((name, active_parameter))) = (runtime, call_context(text, line, character)) else { return Value::Null; };
+    let source_kind = if shared_library_only { Some("shared-library".to_owned()) } else { None };
     let options = SearchOptions {
         query: name.clone(),
         limit: MAX_SEARCH_RESULTS,
-        source_kind: if shared_library_only { Some("shared-library".into()) } else { None },
+        source_kind: source_kind.clone(),
         ..SearchOptions::default()
     };
     let mut symbols = runtime.search_with_options(&options).into_iter()
         .filter(|symbol| symbol["name"].as_str() == Some(name.as_str())
             && matches!(symbol["kind"].as_str(), Some("method" | "constructor"))
             && supported_symbol(symbol))
+        .map(|symbol| (symbol, None::<String>))
         .collect::<Vec<_>>();
-    symbols.sort_by(|left, right| left["signature"].as_str().cmp(&right["signature"].as_str())
-        .then_with(|| left["id"].as_str().cmp(&right["id"].as_str())));
-    symbols.dedup_by(|left, right| left["id"] == right["id"]);
+
+    let globals = runtime.search_with_options(&SearchOptions {
+        query: name.clone(),
+        kind: Some("global-variable".into()),
+        source_kind: source_kind.clone(),
+        limit: MAX_SEARCH_RESULTS,
+        ..SearchOptions::default()
+    });
+    for global in globals.into_iter().filter(|symbol| {
+        symbol["name"].as_str() == Some(name.as_str())
+            && symbol["source"]["kind"] == "shared-library"
+            && supported_symbol(symbol)
+    }) {
+        let source_id = global["sourceId"].as_str().map(str::to_owned);
+        let methods = runtime.search_with_options(&SearchOptions {
+            query: "call".into(),
+            kind: Some("method".into()),
+            source: source_id,
+            owner: Some(name.clone()),
+            source_kind: Some("shared-library".into()),
+            limit: MAX_SEARCH_RESULTS,
+            ..SearchOptions::default()
+        });
+        symbols.extend(methods.into_iter()
+            .filter(|symbol| symbol["name"] == "call" && symbol["namespace"] == name)
+            .map(|symbol| (symbol, Some(name.clone()))));
+    }
+
+    symbols.sort_by(|left, right| left.0["signature"].as_str().cmp(&right.0["signature"].as_str())
+        .then_with(|| left.0["id"].as_str().cmp(&right.0["id"].as_str())));
+    symbols.dedup_by(|left, right| left.0["id"] == right.0["id"]);
     if symbols.is_empty() { return Value::Null; }
-    let signatures = symbols.iter().map(|symbol| {
+    let signatures = symbols.iter().map(|(symbol, alias)| {
         let detail = symbol["id"].as_str().and_then(|id| runtime.get(id).ok()).unwrap_or_else(|| symbol.clone());
-        let name = detail["name"].as_str().unwrap_or("unknown");
+        let name = alias.as_deref().unwrap_or_else(|| detail["name"].as_str().unwrap_or("unknown"));
         let source_kind = detail["source"]["kind"].as_str().unwrap_or_default();
         let parameters = detail["parameters"].as_array().into_iter().flatten().map(|parameter| {
             let name = parameter["name"].as_str().unwrap_or("parameter");
@@ -721,7 +751,7 @@ fn signature_help(runtime: Option<&Runtime>, text: &str, line: usize, character:
             if let Some(documentation) = documentation { info["documentation"] = json!(documentation); }
             info
         }).collect::<Vec<_>>();
-        let label = if !parameters.is_empty() {
+        let label = if !parameters.is_empty() || alias.is_some() {
             format!("{name}({})", parameters.iter().map(|parameter| parameter["label"].as_str().unwrap_or("parameter")).collect::<Vec<_>>().join(", "))
         } else {
             detail["signature"].as_str().filter(|value| !value.is_empty())
