@@ -581,7 +581,8 @@ fn shared_library_completion(runtime: &Runtime, text: &str, line: usize, charact
             "constructor" => 4,
             _ => 2,
         };
-        let signature = symbol["signature"].as_str().unwrap_or_default();
+        let detail_symbol = symbol["id"].as_str().and_then(|id| runtime.get(id).ok()).unwrap_or_else(|| symbol.clone());
+        let signature = signature::display_signature(&detail_symbol).unwrap_or_default();
         let source = symbol["source"]["name"].as_str()
             .or_else(|| symbol["sourceId"].as_str()).unwrap_or("unknown source");
         json!({
@@ -656,7 +657,8 @@ fn completion(runtime: Option<&Runtime>, text: &str, line: usize, character: usi
             "property" => 10,
             _ => 2,
         };
-        let signature = symbol["signature"].as_str().unwrap_or_default();
+        let detail_symbol = symbol["id"].as_str().and_then(|id| runtime.get(id).ok()).unwrap_or_else(|| symbol.clone());
+        let signature = signature::display_signature(&detail_symbol).unwrap_or_default();
         let source = symbol["source"]["name"].as_str()
             .or_else(|| symbol["sourceId"].as_str()).unwrap_or("unknown source");
         json!({
