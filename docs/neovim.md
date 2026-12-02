@@ -13,7 +13,7 @@ Jenkins Knowledge provides a small Lua setup module for the existing `jenkins-ls
 - A built Knowledge Package directory containing `manifest.json`. Use a package collected from the target Jenkins controller for controller-specific assistance.
 - An absolute path to the executable if it is not on `PATH`, and an absolute package path.
 
-The server advertises completion, hover, go-to-definition, signature help, and text synchronization. It serves Jenkinsfile features for `Jenkinsfile`, `Jenkinsfile.*`, and `*.jenkinsfile`. For Groovy files, it enables catalog features only when the workspace-relative path exactly matches a source file from a Shared Library recorded in the selected package; unrelated Groovy files receive no Jenkins catalog results.
+The server advertises completion, hover, go-to-definition, signature help, and text synchronization. It serves Jenkinsfile features for `Jenkinsfile`, `Jenkinsfile.*`, and `*.jenkinsfile`. For Groovy files, it enables catalog features only when the workspace-relative path exactly matches a source file from a Shared Library recorded in the selected package; unrelated Groovy files receive no Jenkins catalog results. If a Shared Library checkout is nested inside a larger repository, open the library directory as the workspace root so its `vars/`, `src/`, and `resources/` paths align with the package manifest.
 
 ## Stock Neovim with the built-in package manager
 
