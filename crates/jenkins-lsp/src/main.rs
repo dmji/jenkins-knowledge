@@ -539,8 +539,7 @@ fn normalized_repository(value: &str) -> Option<String> {
         remote.split_once(':')?
     } else if let Some(remote) = value.strip_prefix("ssh://") {
         remote.strip_prefix("git@").unwrap_or(remote).split_once('/')?
-    } else if let Some(remote) = value.strip_prefix("https://") {
-        if remote.contains('@') { return None; }
+    } else if let Some(remote) = value.strip_prefix("https://").filter(|remote| !remote.contains('@')) {
         remote.split_once('/')?
     } else {
         return None;
@@ -726,7 +725,7 @@ fn signature_help(runtime: Option<&Runtime>, text: &str, line: usize, character:
         .then_with(|| left.0["id"].as_str().cmp(&right.0["id"].as_str())));
     symbols.dedup_by(|left, right| left.0["id"] == right.0["id"]);
     if symbols.is_empty() { return Value::Null; }
-    let signatures = symbols.iter().map(|(symbol, alias)| {
+    let signatures = symbols.iter().flat_map(|(symbol, alias)| {
         let detail = symbol["id"].as_str().and_then(|id| runtime.get(id).ok()).unwrap_or_else(|| symbol.clone());
         let name = alias.as_deref().unwrap_or_else(|| detail["name"].as_str().unwrap_or("unknown"));
         let source_kind = detail["source"]["kind"].as_str().unwrap_or_default();
@@ -765,7 +764,7 @@ fn signature_help(runtime: Option<&Runtime>, text: &str, line: usize, character:
             }
         }
         information
-    }).flatten().collect::<Vec<_>>();
+    }).collect::<Vec<_>>();
     let active_signature = signatures.iter().position(|signature| {
         signature["parameters"].as_array().is_some_and(|parameters| parameters.len() > active_parameter)
     }).unwrap_or_else(|| signatures.iter().enumerate()
