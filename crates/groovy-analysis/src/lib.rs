@@ -685,8 +685,13 @@ impl Builder<'_> {
                 let values = self.field_children(node_id, "value");
                 declarations.extend(names.into_iter().zip(values));
             } else if node.kind == "variable_declarator" {
-                let Some(parent_id) = node.parent else { continue; };
-                if !matches!(self.nodes[parent_id].kind.as_str(), "field_declaration" | "local_variable_declaration") {
+                let Some(parent_id) = node.parent else {
+                    continue;
+                };
+                if !matches!(
+                    self.nodes[parent_id].kind.as_str(),
+                    "field_declaration" | "local_variable_declaration"
+                ) {
                     continue;
                 }
                 if self.nodes[parent_id].kind == "local_variable_declaration"
@@ -708,7 +713,12 @@ impl Builder<'_> {
             let scope_id = self.model.node_scopes[name_node];
             let position = self.nodes[name_node].range.bytes.start;
             let Some(symbol_id) = self.lookup_symbol(
-                &name, scope_id, position, ReferenceKind::Variable, None, &[],
+                &name,
+                scope_id,
+                position,
+                ReferenceKind::Variable,
+                None,
+                &[],
             ) else {
                 continue;
             };
