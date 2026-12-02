@@ -614,9 +614,7 @@ impl Builder<'_> {
                         let matching = candidates.iter().copied().filter(|id| {
                             accepts_arguments(&self.model.symbols[*id], count, argument_types)
                         }).collect::<Vec<_>>();
-                        if !matching.is_empty() {
-                            candidates = matching;
-                        }
+                        candidates = matching;
                     }
                 }
                 if kind == ReferenceKind::Variable {
