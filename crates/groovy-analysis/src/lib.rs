@@ -409,7 +409,7 @@ impl Builder<'_> {
         let Some(name_node) = self.field_child(node_id, "name") else { return; };
         let parent = self.nodes[node_id].parent;
         let parent_kind = parent.map(|id| self.nodes[id].kind.clone()).unwrap_or_default();
-        let kind = match parent_kind {
+        let kind = match parent_kind.as_str() {
             "field_declaration" => SymbolKind::Field,
             "local_variable_declaration" | "multi_assignment_declaration" => {
                 if parent.is_some_and(|id| self.field_child(id, "name").is_some()) {
