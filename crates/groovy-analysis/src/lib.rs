@@ -802,6 +802,7 @@ pub struct WorkspaceIndex {
     documents: HashMap<String, SemanticModel>,
     classes_by_name: HashMap<String, Vec<IndexedSymbol>>,
     classes_by_qualified_name: HashMap<String, Vec<IndexedSymbol>>,
+    class_entries_by_uri: HashMap<String, Vec<IndexedSymbol>>,
 }
 
 impl WorkspaceIndex {
@@ -813,6 +814,7 @@ impl WorkspaceIndex {
             documents: documents.into_iter().collect(),
             classes_by_name: HashMap::new(),
             classes_by_qualified_name: HashMap::new(),
+            class_entries_by_uri: HashMap::new(),
         };
         index.rebuild_class_index();
         index
@@ -865,6 +867,7 @@ impl WorkspaceIndex {
     }
 
     fn add_class_entries(&mut self, uri: &str, model: &SemanticModel) {
+        let mut document_entries = Vec::new();
         for symbol in &model.symbols {
             if symbol.kind != SymbolKind::Class {
                 continue;
@@ -872,25 +875,38 @@ impl WorkspaceIndex {
             let indexed = IndexedSymbol { uri: uri.to_owned(), symbol: symbol.clone() };
             self.classes_by_name.entry(symbol.name.clone()).or_default().push(indexed.clone());
             if let Some(name) = &symbol.qualified_name {
-                self.classes_by_qualified_name.entry(name.clone()).or_default().push(indexed);
+                self.classes_by_qualified_name.entry(name.clone()).or_default().push(indexed.clone());
             }
+            document_entries.push(indexed);
         }
+        self.class_entries_by_uri.insert(uri.to_owned(), document_entries);
     }
 
     fn remove_class_entries(&mut self, uri: &str) {
-        self.classes_by_name.retain(|_, entries| {
-            entries.retain(|entry| entry.uri != uri);
-            !entries.is_empty()
-        });
-        self.classes_by_qualified_name.retain(|_, entries| {
-            entries.retain(|entry| entry.uri != uri);
-            !entries.is_empty()
-        });
+        let Some(entries) = self.class_entries_by_uri.remove(uri) else { return; };
+        for entry in entries {
+            let name = entry.symbol.name;
+            if let Some(bucket) = self.classes_by_name.get_mut(&name) {
+                bucket.retain(|candidate| candidate.uri != uri);
+                if bucket.is_empty() {
+                    self.classes_by_name.remove(&name);
+                }
+            }
+            if let Some(qualified_name) = entry.symbol.qualified_name {
+                if let Some(bucket) = self.classes_by_qualified_name.get_mut(&qualified_name) {
+                    bucket.retain(|candidate| candidate.uri != uri);
+                    if bucket.is_empty() {
+                        self.classes_by_qualified_name.remove(&qualified_name);
+                    }
+                }
+            }
+        }
     }
 
     fn rebuild_class_index(&mut self) {
         self.classes_by_name.clear();
         self.classes_by_qualified_name.clear();
+        self.class_entries_by_uri.clear();
         let documents = self.documents.iter().map(|(uri, model)| (uri.clone(), model.clone())).collect::<Vec<_>>();
         for (uri, model) in documents {
             self.add_class_entries(&uri, &model);
