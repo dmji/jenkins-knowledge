@@ -229,7 +229,7 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
             "jsonrpc":"2.0",
             "id":13,
             "method":"textDocument/signatureHelp",
-            "params":{"textDocument":{"uri":uri},"position":{"line":4,"character":20}}
+            "params":{"textDocument":{"uri":uri},"position":{"line":4,"character":22}}
         }),
     );
     let signature_help = lsp_response(&mut reader, 13);
