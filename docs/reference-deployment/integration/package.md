@@ -1,8 +1,8 @@
 # Inspect and publish a Knowledge Package
 
-A build creates `manifest.json` and `catalog.json`. The manifest records package/schema/tool versions, build timestamp, source revisions, checksums, and collection outcomes. The catalog contains normalized symbols, provenance, controller snapshot, and optional coverage/runtime metadata.
+A build creates `manifest.json`, `catalog.json`, and pinned Shared Library source payloads under `sources/` when libraries are configured. The manifest records package/schema/tool versions, build timestamp, source revisions, source-file repository/path/size/revision metadata, checksums, and collection outcomes. The catalog contains normalized symbols, provenance, controller snapshot, and optional coverage/runtime metadata.
 
-Runtime verifies declared files with SHA-256 before parsing and rejects missing/mismatched files, malformed or duplicate checksum entries, unsafe paths, symlinks, and schema violations. The manifest is not self-checksummed.
+Each source-file entry is tied to the exact repository and resolved commit used by the Shared Library scanner. The `checksums` map covers `catalog.json` and every declared source payload; `manifest.json` is not self-checksummed. Runtime verifies all declared files with SHA-256 before parsing and rejects missing/mismatched files, malformed or duplicate checksum entries, unsafe paths, symlinks, and schema violations.
 
 ## Completeness
 
