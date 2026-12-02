@@ -670,13 +670,14 @@ fn completion_for_document(
 ) -> Value {
     if is_jenkinsfile_uri(uri) {
         completion(runtime, text, line, character)
-    } else if let Some(runtime) = runtime.filter(|runtime| is_shared_library_source_uri(runtime, root, uri)) {
+    } else if let Some(runtime) =
+        runtime.filter(|runtime| is_shared_library_source_uri(runtime, root, uri))
+    {
         shared_library_completion(runtime, text, line, character)
     } else {
         json!({"isIncomplete": false, "items": []})
     }
 }
-
 fn shared_library_completion(
     runtime: &Runtime,
     text: &str,
@@ -942,28 +943,55 @@ fn relative_workspace_path(uri: &str, root: Option<&Path>) -> Option<String> {
     let file_path = normalize_workspace_path(&percent_decode_path(encoded_path));
     let root_path = normalize_workspace_path(&root.to_string_lossy());
     let root_path = root_path.trim_end_matches('/');
-    let root_prefix = if root_path.is_empty() { "/".to_owned() } else { format!("{root_path}/") };
-    let relative = file_path.get(root_prefix.len()..)
+    let root_prefix = if root_path.is_empty() {
+        "/".to_owned()
+    } else {
+        format!("{root_path}/")
+    };
+    let relative = file_path
+        .get(root_prefix.len()..)
         .filter(|_| {
             let candidate = file_path.get(..root_prefix.len()).unwrap_or_default();
-            if cfg!(windows) { candidate.eq_ignore_ascii_case(&root_prefix) } else { candidate == root_prefix.as_str() }
+            if cfg!(windows) {
+                candidate.eq_ignore_ascii_case(&root_prefix)
+            } else {
+                candidate == root_prefix.as_str()
+            }
         })?;
-    if relative.is_empty() || relative.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
+    if relative.is_empty()
+        || relative
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+    {
         return None;
     }
     Some(relative.to_owned())
 }
-fn is_shared_library_source_uri(runtime: &Runtime, root: Option<&Path>, uri: &str) -> bool {
-    if !uri.split(['?', '#']).next().unwrap_or(uri).to_ascii_lowercase().ends_with(".groovy") { return false; }
-    let Some(relative_path) = relative_workspace_path(uri, root) else { return false; };
-    runtime.manifest()["sourceFiles"].as_array().is_some_and(|files| files.iter().any(|file| {
-        file["relativePath"].as_str() == Some(relative_path.as_str())
-            && runtime.sources().iter().any(|source| {
-                source["id"] == file["sourceId"] && source["kind"] == "shared-library"
-            })
-    }))
-}
 
+fn is_shared_library_source_uri(runtime: &Runtime, root: Option<&Path>, uri: &str) -> bool {
+    if !uri
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(uri)
+        .to_ascii_lowercase()
+        .ends_with(".groovy")
+    {
+        return false;
+    }
+    let Some(relative_path) = relative_workspace_path(uri, root) else {
+        return false;
+    };
+    runtime.manifest()["sourceFiles"]
+        .as_array()
+        .is_some_and(|files| {
+            files.iter().any(|file| {
+                file["relativePath"].as_str() == Some(relative_path.as_str())
+                    && runtime.sources().iter().any(|source| {
+                        source["id"] == file["sourceId"] && source["kind"] == "shared-library"
+                    })
+            })
+        })
+}
 fn catalog_document(runtime: Option<&Runtime>, root: Option<&Path>, uri: &str) -> bool {
     is_jenkinsfile_uri(uri)
         || runtime.is_some_and(|runtime| is_shared_library_source_uri(runtime, root, uri))
@@ -977,18 +1005,33 @@ fn signature_help_for_document(
     line: usize,
     character: usize,
 ) -> Value {
-    let Some(runtime) = runtime else { return Value::Null; };
+    let Some(runtime) = runtime else {
+        return Value::Null;
+    };
     if is_jenkinsfile_uri(uri) {
         let (_, contexts, _) = completion_context(text, line, character);
         let include_shared_library = contexts.iter().any(|context| context == "scripted");
-        signature::signature_help(runtime, text, line, character, None, include_shared_library)
+        signature::signature_help(
+            runtime,
+            text,
+            line,
+            character,
+            None,
+            include_shared_library,
+        )
     } else if is_shared_library_source_uri(runtime, root, uri) {
-        signature::signature_help(runtime, text, line, character, Some("shared-library"), true)
+        signature::signature_help(
+            runtime,
+            text,
+            line,
+            character,
+            Some("shared-library"),
+            true,
+        )
     } else {
         Value::Null
     }
 }
-
 fn has_verified_symbol_evidence(symbol: &Value) -> bool {
     symbol["evidence"].as_array().is_some_and(|items| {
         items.iter().any(|item| item["confidence"].as_str() == Some("verified"))
