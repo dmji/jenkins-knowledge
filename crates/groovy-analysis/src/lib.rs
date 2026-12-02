@@ -493,7 +493,7 @@ impl Builder<'_> {
     fn resolve_assignments(&mut self) {
         let assignments = self.nodes.iter().enumerate()
             .filter(|(_, node)| node.kind == "assignment_expression")
-            .filter_map(|(id, node)| {
+            .filter_map(|(id, _node)| {
                 let left = self.child_field(id, "left")?;
                 let right = self.child_field(id, "right")?;
                 (self.nodes[left].kind == "identifier").then_some((left, right))
@@ -810,17 +810,24 @@ fn accepts_arguments(symbol: &Symbol, count: usize, argument_types: &[Option<Str
 }
 
 fn types_compatible(actual: &str, expected: &str) -> bool {
-    let normalize = |name: &str| match name.rsplit('.').next().unwrap_or(name) {
-        "String" => "String",
-        "Integer" => "Integer",
-        "Boolean" => "Boolean",
-        "Long" => "Long",
-        "Double" => "Double",
-        other => other,
-    };
-    let actual = normalize(actual.trim());
-    let expected = normalize(expected.trim());
+    let actual = normalize_type_name(actual.trim());
+    let expected = normalize_type_name(expected.trim());
     actual == expected || expected == "Object" || expected == "def"
+}
+
+fn normalize_type_name(name: &str) -> &str {
+    match name.rsplit('.').next().unwrap_or(name) {
+        "String" => "String",
+        "Integer" | "int" => "Integer",
+        "Boolean" | "boolean" => "Boolean",
+        "Long" | "long" => "Long",
+        "Double" | "double" => "Double",
+        "Float" | "float" => "Float",
+        "Short" | "short" => "Short",
+        "Byte" | "byte" => "Byte",
+        "Character" | "char" => "Character",
+        other => other,
+    }
 }
 
 fn format_signature(name: &str, return_type: Option<&str>, parameters: &[Parameter], constructor: bool) -> String {
