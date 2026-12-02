@@ -171,6 +171,8 @@ impl SemanticModel {
             builder.visit(0, 0, None);
             builder.resolve_assignments();
             builder.collect_references();
+            builder.propagate_initializer_types();
+            builder.resolve_assignments();
         }
         builder.model
     }
@@ -675,6 +677,49 @@ impl Builder<'_> {
         }
     }
 
+    fn propagate_initializer_types(&mut self) {
+        let mut declarations = Vec::new();
+        for (node_id, node) in self.nodes.iter().enumerate() {
+            if node.kind == "local_variable_declaration" {
+                let names = self.field_children(node_id, "name");
+                let values = self.field_children(node_id, "value");
+                declarations.extend(names.into_iter().zip(values));
+            } else if node.kind == "variable_declarator" {
+                let Some(parent_id) = node.parent else { continue; };
+                if !matches!(self.nodes[parent_id].kind.as_str(), "field_declaration" | "local_variable_declaration") {
+                    continue;
+                }
+                if self.nodes[parent_id].kind == "local_variable_declaration"
+                    && self.field_child(parent_id, "name").is_some()
+                {
+                    continue;
+                }
+                if let (Some(name), Some(value)) = (
+                    self.field_child(node_id, "name"),
+                    self.field_child(node_id, "value"),
+                ) {
+                    declarations.push((name, value));
+                }
+            }
+        }
+
+        for (name_node, value_node) in declarations {
+            let name = self.node_text(name_node);
+            let scope_id = self.model.node_scopes[name_node];
+            let position = self.nodes[name_node].range.bytes.start;
+            let Some(symbol_id) = self.lookup_symbol(
+                &name, scope_id, position, ReferenceKind::Variable, None, &[],
+            ) else {
+                continue;
+            };
+            if self.model.symbols[symbol_id].type_name.is_none() {
+                if let Some(type_name) = self.infer_type(value_node) {
+                    self.model.symbols[symbol_id].type_name = Some(type_name);
+                }
+            }
+        }
+    }
+
     fn collect_references(&mut self) {
         for node_id in 0..self.nodes.len() {
             let node = &self.nodes[node_id];
@@ -944,6 +989,14 @@ impl Builder<'_> {
                     return None;
                 };
                 let name = self.node_text(function_name_node);
+                if let Some(reference) = self.model.references.iter().find(|reference| {
+                    reference.kind == ReferenceKind::MethodCall
+                        && reference.range.bytes == self.nodes[function_name_node].range.bytes
+                }) {
+                    if let Some(symbol_id) = reference.resolved_symbol {
+                        return self.model.symbols[symbol_id].type_name.clone();
+                    }
+                }
                 let scope_id = self.model.node_scopes[node_id];
                 let argument_count = self.call_argument_count(function_name_node);
                 let argument_types = self.call_argument_types(function_name_node);
