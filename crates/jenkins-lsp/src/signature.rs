@@ -307,6 +307,7 @@ pub fn signature_help(
     line: usize,
     character: usize,
     source_kind: Option<&str>,
+    include_shared_library: bool,
 ) -> Value {
     let Some(call) = call_context(text, line, character) else { return Value::Null; };
     let options = SearchOptions {
@@ -319,6 +320,7 @@ pub fn signature_help(
         .filter(|symbol| {
             symbol["name"].as_str() == Some(call.name.as_str())
                 && matches!(symbol["kind"].as_str(), Some("step" | "global-variable" | "method" | "constructor"))
+                && (include_shared_library || symbol["source"]["kind"] != "shared-library")
         })
         .collect::<Vec<_>>();
     symbols.sort_by(|left, right| left["signature"].as_str().cmp(&right["signature"].as_str())
