@@ -33,7 +33,6 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
-      - "editors/vscode/**"
   workflow_dispatch:
     inputs:
       release_tag:
@@ -43,6 +42,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: prebuilt-package-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-prebuilt-package:
