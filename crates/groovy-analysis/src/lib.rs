@@ -949,7 +949,7 @@ mod tests {
 
     #[test]
     fn resolves_method_parameters_and_fields_to_exact_ranges() {
-        let source = "package demo\\nclass Service {\n  String endpoint\n  private String secret\n  String send(String value) { return value }\n  String endpointValue() { return this.endpoint }\n}\n";
+        let source = "package demo\nclass Service {\n  String endpoint\n  private String secret\n  String send(String value) { return value }\n  String endpointValue() { return this.endpoint }\n}\n";
         let model = model(source);
         let field = symbols(&model, "endpoint").into_iter().next().unwrap();
         let parameter = symbols(&model, "value").into_iter().next().unwrap();
