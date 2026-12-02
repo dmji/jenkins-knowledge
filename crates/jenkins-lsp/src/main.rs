@@ -1552,8 +1552,12 @@ mod tests {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
-        let library_source = catalog["sources"].as_array().unwrap().iter()
-            .find(|source| source["id"] == "platform-lib").unwrap();
+        let library_source = catalog["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|source| source["id"] == "platform-lib")
+            .unwrap();
         let library_repository = library_source["url"].as_str().unwrap().to_owned();
         let library_revision = library_source["revision"].as_str().unwrap().to_owned();
         let mut checksums = json!({"catalog.json": checksum});
@@ -1570,7 +1574,7 @@ mod tests {
                 .iter()
                 .map(|byte| format!("{byte:02x}"))
                 .collect::<String>();
-            checksums[&path] = json!(sha256);
+            checksums[&path] = json!(sha256.clone());
             source_files.push(json!({
                 "path": path.clone(),
                 "sourceId": "platform-lib",
