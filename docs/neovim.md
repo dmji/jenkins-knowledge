@@ -73,7 +73,7 @@ Then perform an end-to-end check against a real package:
 2. Run `:set filetype?`; it should report `filetype=groovy`.
 3. Run `:checkhealth vim.lsp` and confirm `jenkins_knowledge` is enabled.
 4. Run `:lua =vim.lsp.get_clients({ name = "jenkins_knowledge", bufnr = 0 })` and confirm that a client is attached.
-5. Type a known Pipeline step followed by a dot to trigger completion, request signature help after `(` or `,`, hover a known symbol, and use the editor's definition action on a symbol with source-location evidence.
+5. Type a known Pipeline step followed by a dot to trigger completion, hover a known symbol, and use the editor's definition action on a symbol with source-location evidence. The server advertises signature-help triggers for `(` and `,`; Neovim also exposes an explicit request through `:lua vim.lsp.buf.signature_help()`. Add an insert-mode mapping if you want a convenient shortcut, for example `vim.keymap.set("i", "<C-k>", vim.lsp.buf.signature_help, { desc = "LSP signature help" })`.
 6. Open a Groovy file listed in the package's Shared Library `sourceFiles` manifest and verify Shared Library completion/signature help. Open an unrelated Groovy file and verify that no Jenkins catalog results appear.
 
 The client may attach to ordinary `.groovy` buffers, but the server must return no Jenkins catalog results unless the file matches a pinned Shared Library source entry in the selected package.
