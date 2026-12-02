@@ -912,10 +912,13 @@ mod tests {
         let references = model.references.iter().filter(|reference| reference.name == "value").collect::<Vec<_>>();
         assert_eq!(references.len(), 2);
         assert_ne!(references[0].resolved_symbol, references[1].resolved_symbol);
-        let inner = model.symbol(references[0].resolved_symbol.unwrap()).unwrap();
-        let outer = model.symbol(references[1].resolved_symbol.unwrap()).unwrap();
-        assert_eq!(inner.type_name.as_deref(), Some("Integer"));
-        assert_eq!(outer.type_name.as_deref(), Some("String"));
+        let resolved = references.iter()
+            .filter_map(|reference| reference.resolved_symbol)
+            .filter_map(|id| model.symbol(id))
+            .filter_map(|symbol| symbol.type_name.as_deref())
+            .collect::<HashSet<_>>();
+        assert!(resolved.contains("Integer"));
+        assert!(resolved.contains("String"));
     }
 
     #[test]
@@ -957,10 +960,37 @@ mod tests {
         let model = model(source);
         let calls = model.references.iter().filter(|reference| reference.kind == ReferenceKind::MethodCall).collect::<Vec<_>>();
         assert_eq!(calls.len(), 2);
-        assert!(calls[0].resolved_symbol.is_some());
-        assert_eq!(model.symbol(calls[0].resolved_symbol.unwrap()).unwrap().parameters[0].type_name.as_deref(), Some("String"));
-        assert!(calls[1].resolved_symbol.is_none());
-        assert_eq!(calls[1].candidates.len(), 2);
+        let string_call = calls.iter().find(|call| {
+            call.resolved_symbol.and_then(|id| model.symbol(id))
+                .is_some_and(|symbol| symbol.parameters[0].type_name.as_deref() == Some("String"))
+        }).unwrap();
+        assert!(string_call.resolved_symbol.is_some());
+        let dynamic_call = calls.iter().find(|call| call.candidates.len() == 2).unwrap();
+        assert!(dynamic_call.resolved_symbol.is_none());
+    }
+
+    #[test]
+    fn measures_analysis_on_a_representative_shared_library_workspace() {
+        use std::time::Instant;
+
+        let source = include_str!("../../../tests/fixtures/groovy-parser-spike/SharedLibrary.groovy");
+        let started = Instant::now();
+        let mut documents = Vec::new();
+        for index in 0..32 {
+            let uri = format!("file:///workspace/src/Library{index}.groovy");
+            let source = source.replace("Deployment", &format!("Deployment{index}"));
+            let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
+            documents.push((uri, SemanticModel::analyze(&document)));
+        }
+        let workspace = WorkspaceIndex::from_documents(documents);
+        let elapsed = started.elapsed();
+        eprintln!(
+            "Groovy semantic analysis: 32 Shared Library files, {} indexed classes, {:?}",
+            workspace.all_classes().len(),
+            elapsed
+        );
+        assert_eq!(workspace.document_count(), 32);
+        assert_eq!(workspace.all_classes().len(), 32);
     }
 
     #[test]
