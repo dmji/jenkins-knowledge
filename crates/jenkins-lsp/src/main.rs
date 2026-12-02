@@ -1684,32 +1684,36 @@ mod tests {
     #[test]
     fn shared_library_groovy_documents_require_matching_repository_and_manifest_path() {
         let (runtime, package) = fixture_runtime_with_shared_source();
-        let workspace = tempfile::tempdir().unwrap();
-        let git_config = workspace.path().join(".git/config");
+        let workspace = std::env::temp_dir().join(format!(
+            "jenkins-lsp-shared-source-{}",
+            NEXT_PACKAGE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&workspace).unwrap();
+        let git_config = workspace.as_path().join(".git/config");
         fs::create_dir_all(git_config.parent().unwrap()).unwrap();
         fs::write(&git_config, "[remote \"origin\"]\n    url = https://github.com/example/jenkins-shared-library.git\n").unwrap();
-        let library_file = workspace.path().join("vars/deployApp.groovy");
+        let library_file = workspace.as_path().join("vars/deployApp.groovy");
         fs::create_dir_all(library_file.parent().unwrap()).unwrap();
         fs::write(&library_file, "def deployApp() {}\n").unwrap();
         let uri = format!("file://{}", library_file.to_string_lossy());
-        assert!(is_shared_library_document(Some(&runtime), &uri, Some(workspace.path())));
+        assert!(is_shared_library_document(Some(&runtime), &uri, Some(workspace.as_path())));
         assert!(is_shared_library_document(Some(&runtime), &uri, Some(library_file.parent().unwrap())));
-        let completion = completion_for_document(Some(&runtime), &uri, "dep", 0, 3, Some(workspace.path()));
+        let completion = completion_for_document(Some(&runtime), &uri, "dep", 0, 3, Some(workspace.as_path()));
         assert!(completion["items"].as_array().unwrap().iter().any(|item| item["label"] == "deployApp"));
         let hover_result = hover(Some(&runtime), Some("deployApp".into()));
         assert!(hover_result["contents"]["value"].as_str().unwrap().contains("Fixture Shared Library"));
         let definitions = definition(Some(&runtime), Some("deployApp".into()));
         assert!(definitions.as_array().unwrap().iter().any(|location| location["uri"].as_str().unwrap().contains("vars/deployApp.groovy")));
 
-        let unrelated = workspace.path().join("src/Other.groovy");
+        let unrelated = workspace.as_path().join("src/Other.groovy");
         fs::create_dir_all(unrelated.parent().unwrap()).unwrap();
         fs::write(&unrelated, "class Other {}\n").unwrap();
         let unrelated_uri = format!("file://{}", unrelated.to_string_lossy());
-        assert!(!is_shared_library_document(Some(&runtime), &unrelated_uri, Some(workspace.path())));
-        assert!(completion_for_document(Some(&runtime), &unrelated_uri, "dep", 0, 3, Some(workspace.path()))["items"].as_array().unwrap().is_empty());
+        assert!(!is_shared_library_document(Some(&runtime), &unrelated_uri, Some(workspace.as_path())));
+        assert!(completion_for_document(Some(&runtime), &unrelated_uri, "dep", 0, 3, Some(workspace.as_path()))["items"].as_array().unwrap().is_empty());
 
         fs::write(&git_config, "[remote \"origin\"]\n    url = https://github.com/other/unrelated.git\n").unwrap();
-        assert!(!is_shared_library_document(Some(&runtime), &uri, Some(workspace.path())));
+        assert!(!is_shared_library_document(Some(&runtime), &uri, Some(workspace.as_path())));
         fs::remove_dir_all(package).unwrap();
     }
 
