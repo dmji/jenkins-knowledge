@@ -1050,6 +1050,14 @@ mod tests {
     }
 
     #[test]
+    fn explicit_method_return_signatures_propagate_to_local_values() {
+        let model = model(
+            "class Factory { Service create() { new Service() } void run() { def service = create() } }\\nclass Service {}\\n",
+        );
+        assert_eq!(symbols(&model, "service")[0].type_name.as_deref(), Some("Service"));
+    }
+
+    #[test]
     fn assignment_propagates_a_known_type_to_an_untyped_local() {
         let model = model("def value\nvalue = 'assigned'\n");
         assert_eq!(symbols(&model, "value")[0].type_name.as_deref(), Some("String"));
