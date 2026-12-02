@@ -786,19 +786,36 @@ fn is_jenkinsfile_uri(uri: &str) -> bool {
     name == "Jenkinsfile" || name.starts_with("Jenkinsfile.") || name.ends_with(".jenkinsfile")
 }
 
+fn normalize_workspace_path(path: &str) -> String {
+    let mut normalized = path.replace('\\\\', "/");
+    if normalized.starts_with('/') && normalized.as_bytes().get(2) == Some(&b':') {
+        normalized.remove(0);
+    }
+    if normalized.as_bytes().get(1) == Some(&b':') {
+        normalized.replace_range(..1, &normalized[..1].to_ascii_uppercase());
+    }
+    normalized
+}
+
 fn relative_workspace_path(uri: &str, root: Option<&Path>) -> Option<String> {
     let root = root?;
     let uri_path = uri.split(['?', '#']).next()?;
     let encoded_path = uri_path.strip_prefix("file://")?;
-    let file_path = PathBuf::from(percent_decode_path(encoded_path));
-    let relative = file_path.strip_prefix(root).ok()?;
-    let components = relative.components().map(|component| match component {
-        std::path::Component::Normal(value) => Some(value.to_string_lossy().into_owned()),
-        _ => None,
-    }).collect::<Option<Vec<_>>>()?;
-    (!components.is_empty()).then(|| components.join("/"))
+    let file_path = normalize_workspace_path(&percent_decode_path(encoded_path));
+    let root_path = normalize_workspace_path(&root.to_string_lossy());
+    let root_path = root_path.trim_end_matches('/');
+    let prefix = if root_path.is_empty() { "/" } else { "" };
+    let root_prefix = if prefix == "/" { "/".to_owned() } else { format!("{root_path}/") };
+    let relative = file_path.get(root_prefix.len()..)
+        .filter(|_| {
+            let candidate = file_path.get(..root_prefix.len()).unwrap_or_default();
+            if cfg!(windows) { candidate.eq_ignore_ascii_case(&root_prefix) } else { candidate == root_prefix }
+        })?;
+    if relative.is_empty() || relative.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
+        return None;
+    }
+    Some(relative.to_owned())
 }
-
 fn is_shared_library_source_uri(runtime: &Runtime, root: Option<&Path>, uri: &str) -> bool {
     if !uri.split(['?', '#']).next().unwrap_or(uri).to_ascii_lowercase().ends_with(".groovy") { return false; }
     let Some(relative_path) = relative_workspace_path(uri, root) else { return false; };
