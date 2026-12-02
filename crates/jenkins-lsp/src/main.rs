@@ -815,10 +815,6 @@ fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
     let Some(model) = semantic_model(index, uri, text) else {
         return json!({"isIncomplete": false, "items": []});
     };
-    let document = match GroovyDocument::new(text, PositionEncoding::Utf16) {
-        Ok(document) => document,
-        Err(_) => return json!({"isIncomplete": false, "items": []}),
-    };
     let byte_offset = position_to_byte(
         text,
         TextPosition { line: line as u32, character: character as u32 },
@@ -864,7 +860,6 @@ fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
             "data": {"uri":symbol_uri, "start":symbol.range.bytes.start}
         })
     }).collect::<Vec<_>>();
-    let _ = document;
     json!({"isIncomplete": false, "items": items})
 }
 
@@ -993,12 +988,31 @@ fn completion_for_document(
     character: usize,
     workspace_root: Option<&Path>,
 ) -> Value {
-    if is_jenkinsfile_uri(uri) {
+    completion_for_document_with_index(
+        runtime, uri, text, line, character, workspace_root, &WorkspaceIndex::default(),
+    )
+}
+
+fn completion_for_document_with_index(
+    runtime: Option<&Runtime>,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+    workspace_root: Option<&Path>,
+    workspace_index: &WorkspaceIndex,
+) -> Value {
+    let base = if is_jenkinsfile_uri(uri) {
         completion(runtime, text, line, character)
     } else if is_shared_library_document(runtime, uri, workspace_root) {
         shared_library_completion(runtime, text, line, character)
     } else {
         json!({"isIncomplete": false, "items": []})
+    };
+    if is_groovy_document_uri(uri) {
+        merge_completion(base, groovy_completion(workspace_index, uri, text, line, character))
+    } else {
+        base
     }
 }
 
