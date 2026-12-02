@@ -145,6 +145,11 @@ impl GroovyDocument {
                     },
                     range: self.range(node.byte_range()),
                 });
+                // An ERROR node can contain several recovered descendants. Reporting
+                // only the outer range avoids producing a diagnostic storm.
+                if node.is_error() || node.is_missing() {
+                    continue;
+                }
             }
             for index in (0..node.child_count()).rev() {
                 if let Some(child) = node.child(index) {
@@ -276,6 +281,18 @@ mod tests {
         assert_eq!(position_to_byte(source, utf16, PositionEncoding::Utf16), byte);
         assert_eq!(position_to_byte(source, utf8, PositionEncoding::Utf8), byte);
         assert_eq!(position_to_byte(source, utf32, PositionEncoding::Utf32), byte);
+    }
+
+    #[test]
+    fn syntax_nodes_expose_exact_byte_and_lsp_ranges() {
+        let source = "def name = 'x'\\n";
+        let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
+        let name = document.nodes().into_iter()
+            .find(|node| node.kind == "identifier" && &source[node.range.bytes.clone()] == "name")
+            .expect("name identifier");
+        assert_eq!(name.range.bytes, 4..8);
+        assert_eq!(name.range.start, TextPosition { line: 0, character: 4 });
+        assert_eq!(name.range.end, TextPosition { line: 0, character: 8 });
     }
 
     #[test]
