@@ -147,9 +147,7 @@ impl GroovyDocument {
                 });
                 // An ERROR node can contain several recovered descendants. Reporting
                 // only the outer range avoids producing a diagnostic storm.
-                if node.is_error() || node.is_missing() {
-                    continue;
-                }
+                continue;
             }
             for index in (0..node.child_count()).rev() {
                 if let Some(child) = node.child(index) {
