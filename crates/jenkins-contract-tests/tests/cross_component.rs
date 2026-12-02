@@ -138,6 +138,7 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
     );
     let initialized = lsp_response(&mut reader, 1);
     assert!(initialized["result"]["capabilities"]["hoverProvider"] == true);
+    assert!(initialized["result"]["capabilities"]["signatureHelpProvider"]["triggerCharacters"].as_array().is_some());
     lsp_write(
         &mut writer,
         &json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
@@ -153,7 +154,7 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
                 "uri":uri,
                 "languageId":"groovy",
                 "version":1,
-                "text":"node {\n  sh 'echo ok'\n  unavailableStep()\n  deployApp()\n}\n"
+                "text":"node {\n  sh('echo ok')\n  unavailableStep()\n  deployApp()\n}\n"
             }}
         }),
     );
@@ -188,6 +189,34 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
         .collect();
     assert!(labels.contains(&"sh"));
 
+    lsp_write(
+        &mut writer,
+        &json!({
+            "jsonrpc":"2.0",
+            "id":13,
+            "method":"textDocument/signatureHelp",
+            "params":{"textDocument":{"uri":uri},"position":{"line":1,"character":5}}
+        }),
+    );
+    let sh_signature = lsp_response(&mut reader, 13);
+    let sh_labels: Vec<_> = sh_signature["result"]["signatures"].as_array().unwrap().iter()
+        .filter_map(|signature| signature["label"].as_str()).collect();
+    assert!(sh_labels.contains(&"sh(script)"));
+
+    lsp_write(
+        &mut writer,
+        &json!({
+            "jsonrpc":"2.0",
+            "id":14,
+            "method":"textDocument/signatureHelp",
+            "params":{"textDocument":{"uri":uri},"position":{"line":3,"character":12}}
+        }),
+    );
+    let library_signature = lsp_response(&mut reader, 14);
+    let library_labels: Vec<_> = library_signature["result"]["signatures"].as_array().unwrap().iter()
+        .filter_map(|signature| signature["label"].as_str()).collect();
+    assert!(library_labels.contains(&"deployApp(config)"));
+
     let ordinary_uri = "file:///workspace/Ordinary.groovy";
     lsp_write(
         &mut writer,
@@ -215,6 +244,17 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
         .as_array()
         .unwrap()
         .is_empty());
+
+    lsp_write(
+        &mut writer,
+        &json!({
+            "jsonrpc":"2.0",
+            "id":15,
+            "method":"textDocument/signatureHelp",
+            "params":{"textDocument":{"uri":ordinary_uri},"position":{"line":1,"character":8}}
+        }),
+    );
+    assert!(lsp_response(&mut reader, 15)["result"].is_null());
 
     lsp_write(
         &mut writer,
