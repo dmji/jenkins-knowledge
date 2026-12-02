@@ -492,6 +492,25 @@ mod tests {
     }
 
     #[test]
+    fn display_signature_requires_type_evidence_and_marks_inference() {
+        let unknown = json!({
+            "name": "helper",
+            "signature": "helper(String value)"
+        });
+        assert_eq!(display_signature(&unknown).as_deref(), Some("helper(value)"));
+
+        let inferred = json!({
+            "name": "helper",
+            "signature": "helper(String value)",
+            "fieldEvidence": {"signature": "inferred"}
+        });
+        assert_eq!(
+            display_signature(&inferred).as_deref(),
+            Some("helper(String value) (inferred)")
+        );
+    }
+
+    #[test]
     fn parses_generic_and_named_parameters() {
         let parsed =
             split_parameters("helper(Map<String, Object> args, script: String, count = 1)")
