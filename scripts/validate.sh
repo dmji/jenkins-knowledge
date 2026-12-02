@@ -65,6 +65,7 @@ rm -f "$format_fixture"
 format_fixture=""
 cargo --locked test --workspace --all-targets --exclude jenkins-contract-tests
 cargo --locked clippy --workspace --all-targets -- -D warnings
+cargo --locked test -p jenkins-contract-tests --test cross_component
 cargo --locked run -p catalog-validator -- examples/catalog/catalog.json schemas/catalog.schema.json
 
 rm -rf target/fixture-package target/fixture-package-repeat
@@ -77,6 +78,19 @@ cargo --locked build -p jenkins-runtime --bin jenkins-mcp
 cargo --locked build -p jenkins-lsp
 npm --prefix editors/vscode ci --ignore-scripts --no-audit --no-fund
 npm --prefix editors/vscode test
+
+cargo --locked run -p knowledge-builder -- build crates/jenkins-contract-tests/tests/fixtures/primary/profile.yml target/vscode-acceptance-primary
+cargo --locked run -p knowledge-builder -- build crates/jenkins-contract-tests/tests/fixtures/alternate/profile.yml target/vscode-acceptance-alternate
+JENKINS_LSP_PATH="$PWD/target/debug/jenkins-lsp" \
+JENKINS_KNOWLEDGE_PRIMARY_PACKAGE="$PWD/target/vscode-acceptance-primary" \
+JENKINS_KNOWLEDGE_ALTERNATE_PACKAGE="$PWD/target/vscode-acceptance-alternate" \
+xvfb-run -a npm --prefix editors/vscode run test:host
+
+mkdir -p target
+(cd editors/vscode && npx --yes @vscode/vsce@3.6.2 package --out ../../target/jenkins-knowledge-0.1.0.vsix)
+test -s target/jenkins-knowledge-0.1.0.vsix
+unzip -l target/jenkins-knowledge-0.1.0.vsix | grep -q 'extension/out/extension.js'
+unzip -l target/jenkins-knowledge-0.1.0.vsix | grep -q 'extension/node_modules/vscode-languageclient/package.json'
 
 cargo --locked build --release -p knowledge-builder -p catalog-validator -p jenkins-runtime -p jenkins-lsp --bins
 docker build --file Dockerfile.builder --tag jenkins-knowledge-builder:local .
