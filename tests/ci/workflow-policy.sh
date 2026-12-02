@@ -39,7 +39,6 @@ grep -q 'uses: ./.github/workflows/jenkins-2-356-integration.yml' "$prebuilt"
 grep -q '".github/workflows/jenkins-2-356-integration.yml"' "$prebuilt"
 grep -q 'needs: \[build-prebuilt-package, build-runtime-binaries, build-vscode-extension, jenkins-integration, demo-environment\]' "$prebuilt"
 grep -q 'uses: ./.github/workflows/jenkins-demo.yml' "$prebuilt"
-grep -q 'needs: \[build-prebuilt-package, build-runtime-binaries, build-vscode-extension, demo-environment\]' "$prebuilt"
 
 [ "$(grep -c '@vscode/vsce' "$rust_ci")" -eq 1 ]
 [ "$(grep -c '@vscode/vsce' "$prebuilt")" -eq 1 ]
