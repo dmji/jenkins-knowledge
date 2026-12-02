@@ -2501,12 +2501,11 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 [[package]]
 name = "dekobon-tree-sitter-groovy"
 version = "0.7.0"
+source = "git+https://github.com/dekobon/tree-sitter-groovy?rev=fc6c8f52df39ff0816e69d545e013368dcf8f449#fc6c8f52df39ff0816e69d545e013368dcf8f449"
 dependencies = [
  "cc",
- "tree-sitter",
  "tree-sitter-language",
 ]
-
 [[package]]
 name = "streaming-iterator"
 version = "0.1.9"
