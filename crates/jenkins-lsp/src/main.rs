@@ -787,7 +787,7 @@ fn is_jenkinsfile_uri(uri: &str) -> bool {
 }
 
 fn normalize_workspace_path(path: &str) -> String {
-    let mut normalized = path.replace('\\\\', "/");
+    let mut normalized = path.replace('\\', "/");
     if normalized.starts_with('/') && normalized.as_bytes().get(2) == Some(&b':') {
         normalized.remove(0);
     }
@@ -804,8 +804,7 @@ fn relative_workspace_path(uri: &str, root: Option<&Path>) -> Option<String> {
     let file_path = normalize_workspace_path(&percent_decode_path(encoded_path));
     let root_path = normalize_workspace_path(&root.to_string_lossy());
     let root_path = root_path.trim_end_matches('/');
-    let prefix = if root_path.is_empty() { "/" } else { "" };
-    let root_prefix = if prefix == "/" { "/".to_owned() } else { format!("{root_path}/") };
+    let root_prefix = if root_path.is_empty() { "/".to_owned() } else { format!("{root_path}/") };
     let relative = file_path.get(root_prefix.len()..)
         .filter(|_| {
             let candidate = file_path.get(..root_prefix.len()).unwrap_or_default();
