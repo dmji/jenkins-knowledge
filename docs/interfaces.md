@@ -36,7 +36,7 @@ The LSP executable is jenkins-lsp. It communicates using LSP framing over stdin/
 
 ### Supported editor features
 
-The server advertises completion, hover, definition, and document synchronization. Jenkins catalog intelligence is restricted to files named Jenkinsfile, Jenkinsfile.* or *.jenkinsfile. The VS Code extension selects Groovy documents at the client boundary, but the server intentionally returns no Jenkins catalog features for ordinary .groovy files.
+The server advertises completion, signature help, hover, definition, and document synchronization. Jenkinsfile documents retain context-aware Pipeline intelligence. A `.groovy` document receives Shared Library features only when its local Git remote and repository-relative path match a Shared Library source snapshot in the selected package. Other Groovy projects remain isolated and receive no Jenkins-specific catalog features.
 
 **Completion**
 
