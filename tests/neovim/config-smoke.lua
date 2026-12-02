@@ -41,5 +41,16 @@ assert(started, "Jenkinsfile should start Jenkins Knowledge")
 
 vim.api.nvim_buf_delete(buffer, { force = true })
 vim.fn.delete(workspace, "rf")
-print("Neovim Jenkins Knowledge configuration smoke test passed")
+require("jenkins_knowledge_snippets").setup()
+local snippet_autocmds = vim.api.nvim_get_autocmds({ group = "JenkinsKnowledgeSnippets", event = "FileType" })
+assert(#snippet_autocmds > 0, "Groovy snippet autocmd was not registered")
+vim.bo[buffer].filetype = "groovy"
+vim.api.nvim_exec_autocmds("FileType", { buffer = buffer, modeline = false })
+local groovy_map = vim.fn.maparg("g-if", "i", false, true)
+assert(groovy_map.buffer == buffer, "Groovy snippets should be buffer-local")
+assert(groovy_map.desc == "Expand g-if snippet", "Groovy snippet mapping is missing")
+vim.bo[buffer].filetype = "text"
+vim.api.nvim_exec_autocmds("FileType", { buffer = buffer, modeline = false })
+assert(vim.fn.maparg("j-pipeline", "i", false, true).buffer == 0, "Jenkins snippets must not be installed for unrelated filetypes")
+print("Neovim Jenkins Knowledge configuration and snippets smoke test passed")
 vim.cmd("qa!")
