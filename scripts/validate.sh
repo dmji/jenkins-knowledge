@@ -15,6 +15,7 @@ trap cleanup EXIT
 
 expected_sha="${GITHUB_SHA:-$(git rev-parse HEAD)}"
 actual_sha="$(git rev-parse HEAD)"
+sh tests/ci/workflow-policy.sh
 if [ ! -f Cargo.lock ] || [ ! -f editors/vscode/package-lock.json ]; then
   echo "dependency lockfiles are missing; run sh scripts/refresh-lockfiles.sh" >&2
   exit 1
