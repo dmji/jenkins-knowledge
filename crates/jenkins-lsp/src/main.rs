@@ -1408,12 +1408,68 @@ fn select_runtime(settings: &Value, runtime: &mut Option<Runtime>, root: Option<
     }
 }
 
+fn index_workspace(root: &Path) -> WorkspaceIndex {
+    const MAX_FILES: usize = 2_000;
+    const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+    const SKIP_DIRECTORIES: &[&str] = &[
+        ".git", ".gradle", ".idea", ".vscode", "build", "dist", "node_modules",
+        "target", "vendor", ".venv",
+    ];
+
+    let mut directories = vec![root.to_path_buf()];
+    let mut documents = Vec::new();
+    while let Some(directory) = directories.pop() {
+        let Ok(entries) = fs::read_dir(directory) else { continue; };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(file_type) = entry.file_type() else { continue; };
+            if file_type.is_dir() {
+                if path.file_name().and_then(|name| name.to_str())
+                    .is_some_and(|name| !SKIP_DIRECTORIES.contains(&name))
+                {
+                    directories.push(path);
+                }
+                continue;
+            }
+            if !file_type.is_file() || documents.len() >= MAX_FILES {
+                continue;
+            }
+            let is_groovy = path.extension().and_then(|extension| extension.to_str()) == Some("groovy")
+                || path.file_name().and_then(|name| name.to_str()) == Some("Jenkinsfile");
+            if !is_groovy || fs::metadata(&path).map_or(true, |metadata| metadata.len() > MAX_FILE_BYTES) {
+                continue;
+            }
+            let Ok(source) = fs::read_to_string(&path) else { continue; };
+            let Ok(document) = GroovyDocument::new(&source, PositionEncoding::Utf16) else { continue; };
+            documents.push((path_to_file_uri(&path), SemanticModel::analyze(&document)));
+        }
+        if documents.len() >= MAX_FILES {
+            break;
+        }
+    }
+    WorkspaceIndex::from_documents(documents)
+}
+
+fn path_to_file_uri(path: &Path) -> String {
+    let path = path.to_string_lossy().replace('\\', "/");
+    let mut uri = if path.starts_with('/') { "file://".to_owned() } else { "file:///".to_owned() };
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b':' | b'-' | b'_' | b'.' | b'~') {
+            uri.push(byte as char);
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    uri
+}
+
 fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Error>> {
     let root = workspace_root(&initialization);
     let mut runtime = match open_runtime(initialization.get("initializationOptions").unwrap_or(&Value::Null), root.as_deref()) {
         Ok(runtime) => Some(runtime),
         Err(error) => { log(&connection, error.to_string(), 1); None }
     };
+    let mut workspace_index = root.as_deref().map(index_workspace).unwrap_or_default();
     let mut documents: HashMap<String, String> = HashMap::new();
 
     while let Ok(message) = connection.receiver.recv() {
@@ -1436,7 +1492,9 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     }
                 }
             }
-            Message::Request(request) => handle_request(&connection, request, runtime.as_ref(), &documents, root.as_deref())?,
+            Message::Request(request) => handle_request(
+                &connection, request, runtime.as_ref(), &documents, &workspace_index, root.as_deref(),
+            )?,
             Message::Notification(notification) => match notification.method.as_str() {
                 "exit" => break,
                 "textDocument/didOpen" => {
@@ -1445,6 +1503,9 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         notification.params.pointer("/textDocument/text").and_then(Value::as_str),
                     ) {
                         documents.insert(uri.into(), text.into());
+                        if is_groovy_document_uri(uri) {
+                            let _ = workspace_index.update_source(uri, text, PositionEncoding::Utf16);
+                        }
                         publish_diagnostics(&connection, uri, runtime.as_ref(), text);
                     }
                 }
@@ -1460,6 +1521,17 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                 "textDocument/didClose" => {
                     if let Some(uri) = notification.params.pointer("/textDocument/uri").and_then(Value::as_str) {
                         documents.remove(uri);
+                        if is_groovy_document_uri(uri) {
+                            if let Some(path) = file_uri_path(uri) {
+                                if let Ok(text) = fs::read_to_string(path) {
+                                    let _ = workspace_index.update_source(uri, &text, PositionEncoding::Utf16);
+                                } else {
+                                    workspace_index.remove(uri);
+                                }
+                            } else {
+                                workspace_index.remove(uri);
+                            }
+                        }
                         publish_diagnostics(&connection, uri, None, "");
                     }
                 }
@@ -1545,8 +1617,14 @@ fn dispatch_knowledge_request(runtime: &Runtime, method: &str, params: &Value) -
     }
 }
 
-fn handle_request(connection: &Connection, request: Request, runtime: Option<&Runtime>,
-    documents: &HashMap<String, String>, workspace_root: Option<&Path>) -> Result<(), Box<dyn Error>> {
+fn handle_request(
+    connection: &Connection,
+    request: Request,
+    runtime: Option<&Runtime>,
+    documents: &HashMap<String, String>,
+    workspace_index: &WorkspaceIndex,
+    workspace_root: Option<&Path>,
+) -> Result<(), Box<dyn Error>> {
     let result = match request.method.as_str() {
         "shutdown" => Value::Null,
         "textDocument/completion" => {
@@ -1554,7 +1632,9 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
-            completion_for_document(runtime, uri, text, line, character, workspace_root)
+            completion_for_document_with_index(
+                runtime, uri, text, line, character, workspace_root, workspace_index,
+            )
         },
         "jenkinsKnowledge/coverage" => json!({
             "profile": runtime.map(Runtime::profile),
@@ -1613,19 +1693,48 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
-            let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
-                documents.get(uri).and_then(|text| word_at(text, line, character))
-            } else { None };
-            hover(runtime, word)
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            let semantic = if is_groovy_document_uri(uri) {
+                groovy_hover(workspace_index, uri, text, line, character)
+            } else {
+                Value::Null
+            };
+            if !semantic.is_null() {
+                semantic
+            } else {
+                let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
+                    documents.get(uri).and_then(|text| word_at(text, line, character))
+                } else { None };
+                hover(runtime, word)
+            }
         }
         "textDocument/definition" => {
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
-            let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
-                documents.get(uri).and_then(|text| word_at(text, line, character))
-            } else { None };
-            definition(runtime, word)
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            let semantic = if is_groovy_document_uri(uri) {
+                groovy_definition(workspace_index, uri, text, line, character)
+            } else {
+                Value::Null
+            };
+            if !semantic.is_null() {
+                semantic
+            } else {
+                let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
+                    documents.get(uri).and_then(|text| word_at(text, line, character))
+                } else { None };
+                definition(runtime, word)
+            }
+        }
+        "textDocument/documentSymbol" => {
+            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            if is_groovy_document_uri(uri) {
+                groovy_document_symbols(workspace_index, uri, text)
+            } else {
+                json!([])
+            }
         }
         _ => {
             let response = Response::new_err(request.id, lsp_server::ErrorCode::MethodNotFound as i32,
@@ -1654,7 +1763,9 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
             "completionProvider": {"resolveProvider": false, "triggerCharacters": ["."]},
             "signatureHelpProvider": {"triggerCharacters": ["(", ","], "retriggerCharacters": [","]},
             "hoverProvider": true,
-            "definitionProvider": true
+            "definitionProvider": true,
+            "documentSymbolProvider": true,
+            "positionEncoding": "utf-16"
         },
         "serverInfo": {"name": "jenkins-knowledge", "version": env!("CARGO_PKG_VERSION")}
     }))?;
