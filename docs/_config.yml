@@ -11,3 +11,4 @@ header_pages:
   - neovim.md
   - architecture.md
   - catalog-contract.md
+  - ci-validation.md
