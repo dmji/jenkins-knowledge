@@ -436,8 +436,11 @@ impl Builder<'_> {
         let alias = self.field_text(node_id, "alias")
             .or_else(|| qualified_name.rsplit('.').next().map(str::to_owned))
             .unwrap_or_default();
-        let name_node = self.field_child(node_id, "alias")
-            .or_else(|| self.field_child(node_id, "name"));
+        let name_node = self.field_child(node_id, "alias").or_else(|| {
+            let qualified_name_node = self.field_child(node_id, "name")?;
+            self.nodes[qualified_name_node].children.iter().rev().copied()
+                .find(|child| self.nodes[*child].kind == "identifier")
+        });
         let Some(name_node) = name_node else { return; };
         self.model.imports.push(ImportBinding {
             name: alias.clone(),
