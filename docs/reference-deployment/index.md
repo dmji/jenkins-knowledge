@@ -17,9 +17,11 @@ For a feature-oriented explanation of the two consumer workflows, see the [AI ag
 
 - [Collection profiles and commands]({{ '/reference-deployment/integration/collection.html' | relative_url }})
 - [Package structure and completeness]({{ '/reference-deployment/integration/package.html' | relative_url }})
-- [Runtime CLI]({{ '/reference-deployment/integration/runtime.html' | relative_url }})
-- [MCP server]({{ '/reference-deployment/integration/mcp.html' | relative_url }})
+- [Runtime CLI and source retrieval]({{ '/reference-deployment/integration/runtime.html' | relative_url }})
+- [AI agent Skill + CLI workflow]({{ '/ai-agent-workflow.html' | relative_url }})
 - [VS Code extension]({{ '/reference-deployment/integration/vscode.html' | relative_url }})
+- [Neovim 0.12.6 / LazyVim]({{ '/neovim.html' | relative_url }})
+- [Optional MCP server]({{ '/reference-deployment/integration/mcp.html' | relative_url }})
 
 ## Operations
 
