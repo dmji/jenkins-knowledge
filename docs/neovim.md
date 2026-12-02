@@ -13,7 +13,7 @@ Jenkins Knowledge provides a small Lua setup module for the existing `jenkins-ls
 - A built Knowledge Package directory containing `manifest.json`. Use a package collected from the target Jenkins controller for controller-specific assistance.
 - An absolute path to the executable if it is not on `PATH`, and an absolute package path.
 
-The server currently advertises text synchronization, completion (triggered by `.`), hover, and go-to-definition. Jenkins catalog features are limited to files named `Jenkinsfile`, `Jenkinsfile.*`, or `*.jenkinsfile`; ordinary Groovy source files are not treated as Jenkinsfiles.
+The server advertises completion, hover, go-to-definition, signature help, and text synchronization. It serves Jenkinsfile features for `Jenkinsfile`, `Jenkinsfile.*`, and `*.jenkinsfile`. For Groovy files, it enables catalog features only when the workspace-relative path exactly matches a source file from a Shared Library recorded in the selected package; unrelated Groovy files receive no Jenkins catalog results.
 
 ## Stock Neovim with the built-in package manager
 
@@ -35,7 +35,7 @@ require("jenkins_knowledge").setup({
 
 If `jenkins-lsp` is available on `PATH`, `server_path` may be omitted. `profile` is optional; when supplied, it must match the profile recorded in the package.
 
-The module registers Jenkinsfile filename patterns as the `groovy` filetype, configures `vim.lsp.config`, and enables the `jenkins_knowledge` client. Its root-directory callback filters out ordinary Groovy files before starting the server.
+The module registers Jenkinsfile filename patterns as the `groovy` filetype, configures `vim.lsp.config`, and enables the `jenkins_knowledge` client for Groovy buffers. The Rust LSP checks each document against the selected package's pinned Shared Library source-file manifest, so ordinary Groovy files do not receive Jenkins catalog features.
 
 ## LazyVim
 
@@ -73,16 +73,17 @@ Then perform an end-to-end check against a real package:
 2. Run `:set filetype?`; it should report `filetype=groovy`.
 3. Run `:checkhealth vim.lsp` and confirm `jenkins_knowledge` is enabled.
 4. Run `:lua =vim.lsp.get_clients({ name = "jenkins_knowledge", bufnr = 0 })` and confirm that a client is attached.
-5. Type a known Pipeline step followed by a dot to trigger completion, hover a known symbol, and use the editor's definition action on a symbol with source-location evidence.
+5. Type a known Pipeline step followed by a dot to trigger completion, request signature help after `(` or `,`, hover a known symbol, and use the editor's definition action on a symbol with source-location evidence.
+6. Open a Groovy file listed in the package's Shared Library `sourceFiles` manifest and verify Shared Library completion/signature help. Open an unrelated Groovy file and verify that no Jenkins catalog results appear.
 
-Open an ordinary `.groovy` file and confirm that the Jenkins Knowledge client does not attach.
+The client may attach to ordinary `.groovy` buffers, but the server must return no Jenkins catalog results unless the file matches a pinned Shared Library source entry in the selected package.
 
 ## Troubleshooting
 
 - **No client starts:** run `jenkins-lsp` from a terminal to verify that the executable can start; check `server_path` and execute permissions.
 - **Package cannot be opened:** confirm that `package_path` is an absolute path to a built package directory containing `manifest.json`.
 - **Profile mismatch:** remove the optional `profile` setting or set it to the exact package profile.
-- **No completion or hover:** confirm the filename is `Jenkinsfile`, `Jenkinsfile.*`, or ends in `.jenkinsfile`; confirm the LSP client is attached and the selected package contains the requested symbol.
+- **No completion or hover:** confirm the document is a supported Jenkinsfile or a Shared Library source file present in the selected package; confirm the LSP client is attached and the package contains the requested symbol.
 - **Wrong filetype:** inspect `:set filetype?`; the module registers the supported Jenkinsfile naming patterns as Groovy.
 
 See [LSP and MCP interfaces]({{ '/interfaces.html' | relative_url }}) for the server's implemented capabilities and protocol details.
