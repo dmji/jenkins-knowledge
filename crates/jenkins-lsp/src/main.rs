@@ -1538,8 +1538,10 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         notification.params.pointer("/contentChanges/0/text").and_then(Value::as_str),
                     ) {
                         documents.insert(uri.into(), text.into());
-                        if is_groovy_document_uri(uri) {
-                            let _ = workspace_index.update_source(uri, text, PositionEncoding::Utf16);
+                        if is_groovy_document_uri(uri)
+                            && workspace_index.update_source(uri, text, PositionEncoding::Utf16).is_err()
+                        {
+                            workspace_index.remove(uri);
                         }
                         publish_diagnostics(&connection, uri, runtime.as_ref(), text);
                     }
