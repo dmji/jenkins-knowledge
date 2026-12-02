@@ -20,7 +20,7 @@ Additional read-only requests are available: `jenkinsKnowledge/list` (the same f
 
 ## Generic Groovy semantic model
 
-The LSP builds a workspace index for `.groovy` files and Jenkinsfiles. It tracks class, method/constructor, field, parameter, local, and import symbols across compilation-unit, class, method, closure, and nested-block scopes. Completion observes lexical visibility and shadowing; hover and go-to-definition use exact declaration/reference ranges; Document Symbols exposes declarations for navigation.
+The LSP builds a workspace index for `.groovy` files and Jenkinsfiles. It tracks package/import, class, method/constructor, field/property, parameter, and local symbols across compilation-unit, class, method, closure, and nested-block scopes. Completion observes lexical visibility and shadowing; hover and go-to-definition use exact declaration/reference ranges; Document Symbols exposes declarations for navigation.
 
 Type information is conservative: explicit types and basic literal/constructor/assignment inference are retained, and method overloads are filtered by arity and known argument types. When dynamic dispatch leaves multiple candidates, the model reports ambiguity instead of selecting an arbitrary overload. Workspace class imports resolve to indexed source files when the qualified name is unique. The model does not execute Groovy, load a JVM, perform reflection, or claim certainty for arbitrary dynamic receivers.
 
