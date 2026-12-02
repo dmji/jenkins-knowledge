@@ -1,19 +1,17 @@
 ---
-title: LSP and MCP interfaces
+title: AI agent and IDE interfaces
 ---
 
-# Use Jenkins Knowledge from editors and AI agents
+# AI agent and IDE workflows over one Knowledge Package
 
-Neovim users can follow the dedicated [Neovim 0.12.6 and LazyVim setup guide]({{ '/neovim.html' | relative_url }}). It uses the same `jenkins-lsp` server described below.
+Neovim users can follow the dedicated [Neovim 0.12.6 and LazyVim setup guide]({{ '/neovim.html' | relative_url }}). It uses the same `jenkins-lsp` server as VS Code.
 
-Jenkins Knowledge exposes one selected Knowledge Package through two complementary interfaces:
+Jenkins Knowledge has two complementary user workflows over one selected Knowledge Package:
 
-- **Language Server Protocol (LSP)** gives an editor contextual assistance while a developer writes a Jenkinsfile.
-- **Model Context Protocol (MCP)** gives an AI agent or MCP-compatible client structured access to the same catalog.
+- **AI-assisted reuse:** the portable OpenCode Skill guides an agent to use the local Runtime CLI for catalog search, exact symbol details, examples, and bounded reads of pinned Shared Library source files. This is the default workflow and does not require MCP.
+- **IDE-assisted authoring:** the Rust LSP powers VS Code and Neovim completion, Signature Help, hover, navigation, and evidence-based diagnostics. It supports Jenkinsfiles and only those Shared Library Groovy files whose local repository identity/path match a package source snapshot.
 
-Both interfaces use the read-only Runtime. Neither connects to Jenkins or Git, runs a Pipeline, refreshes a package, or substitutes for the administrative Builder. Builder collects the target controller and configured Shared Libraries; the package records the Core/plugin snapshot and evidence that the two interfaces expose.
-
-Use LSP for inline authoring assistance. For AI agents, start with the portable Skill and Runtime CLI; MCP is an optional structured interface for clients such as OpenCode. OpenCode does not automatically use the LSP integration.
+**MCP is optional.** It is a thin structured-tool adapter for clients that benefit from native MCP discovery; it is not the primary retrieval path and does not expose the CLI's bounded source-file read command. All paths use the read-only Runtime and the same package. They do not contact Jenkins or remote Git, run Pipelines, refresh a package, or substitute for the administrative Builder. The LSP may read local `.git/config` metadata to verify a Groovy file's repository identity; it does not run Git or access the network.
 
 ## Choose an interface
 
@@ -28,20 +26,21 @@ Use LSP for inline authoring assistance. For AI agents, start with the portable 
 | Inspect controller/plugin inventory and package compatibility | Custom LSP requests | get_controller_inventory and get_package_compatibility |
 | Ask an AI agent to use Jenkins-specific context | Not an agent interface | Yes; OpenCode is the worked example below |
 
-Both interfaces read the same package and preserve its profile, source revisions, confidence, and unknown values. Neither proves that a Pipeline will execute successfully on a live controller.
+Skill + CLI, LSP, and MCP read the same package and preserve its profile, source revisions, confidence, and unknown values. None proves that a Pipeline will execute successfully on a live controller.
 
-## LSP: editor assistance for Jenkinsfiles
+## LSP: editor assistance for Jenkinsfiles and Shared Library sources
 
 The LSP executable is jenkins-lsp. It communicates using LSP framing over stdin/stdout and receives the package selection in the LSP initialize options; it does not accept a --package command-line flag.
 
 ### Supported editor features
 
-The server advertises completion, signature help, hover, definition, and document synchronization. Jenkinsfile documents retain context-aware Pipeline intelligence. A `.groovy` document receives Shared Library features only when its local Git remote and repository-relative path match a Shared Library source snapshot in the selected package. Other Groovy projects remain isolated and receive no Jenkins-specific catalog features.
+The server advertises completion, Signature Help, hover, definition, and document synchronization. Jenkinsfile documents receive context-aware Pipeline intelligence. A `.groovy` document receives Shared Library completion, hover, definition, and Signature Help only when its canonical local path and Git remote match a Shared Library source snapshot in the selected package. Other Groovy projects remain isolated and receive no Jenkins-specific catalog features; ordinary Groovy snippets/tooling remain available.
 
 **Completion**
 
 - Scripted Pipeline contexts include registered Pipeline steps, catalogued globals, Shared Library symbols, and context-supported Jenkins Core/plugin types.
 - Declarative Pipeline directives are offered outside steps; inside a script block, the completion scope switches to Scripted/Groovy symbols.
+- In a matched Shared Library checkout, Groovy source completion is limited to symbols from the selected package's Shared Library catalog.
 - A dot is a completion trigger. Context is derived from a bounded lexical scan; this is not a full Groovy parser.
 
 **Hover**
@@ -50,7 +49,7 @@ Hover resolves exact-name overloads and shows available parameter and return-typ
 
 **Signature Help**
 
-Signature Help is triggered by opening parentheses and argument separators. It reports known method/constructor signatures and overloads, with the active parameter derived from the current call. Explicit types are shown when present in the declaration or marked verified by catalog evidence; inferred types are labeled as inferred. When only parameter names are known, the LSP shows names without types. If no signature can be recovered, completion and hover remain available.
+Signature Help is triggered by opening parentheses and argument separators. It reports known method/constructor signatures and overloads, with the active parameter derived from the current call. Calls to a Shared Library global variable such as `deployApp(...)` are resolved through the `call(...)` method in its `vars/deployApp.groovy` source. Explicit types are shown when present in the declaration or marked verified by catalog evidence; inferred types are labeled as inferred. When only parameter names are known, the LSP shows names without types. If no signature can be recovered, completion and hover remain available.
 
 **Go to Definition**
 
@@ -69,7 +68,9 @@ Unknown, missing, inferred, or not-inspected evidence does not become an error. 
 
 ### VS Code setup
 
-Use jenkins-lsp from the platform tool bundle and build the repository's thin VS Code extension from the source checkout. The extension README contains the build and extension-host acceptance procedure.
+Install the platform-independent VSIX from the matching GitHub Release: open the Extensions view, select the `...` menu, choose **Extensions: Install from VSIX...**, and select `jenkins-knowledge-0.1.0.vsix`. The VSIX is built once and works on both supported operating systems. It does not include the platform-specific LSP executable or Knowledge Package; download the matching Linux x86_64 or Windows x86_64 tool bundle and select a package separately.
+
+To build the extension from a source checkout instead, run:
 
 ~~~sh
 cd editors/vscode
@@ -97,7 +98,7 @@ Configure the extension in the workspace settings:
 - profile is optional; when set, it must exactly match the profile recorded in the package manifest.
 - The extension passes packagePath, profile, and workspaceRoot to the LSP during initialization. It does not start Builder.
 
-Use **Jenkins Knowledge: Reload Knowledge Package** after changing the selected package. The extension sends jenkinsKnowledge/reload; a successful reload switches the Runtime, while a failed reload clears the previous package and its diagnostics instead of leaving stale symbols visible. Configuration changes are also handled through workspace/didChangeConfiguration.
+Use **Jenkins Knowledge: Reload Knowledge Package** after changing the selected package. The extension sends jenkinsKnowledge/reload; a successful reload switches the Runtime, while a failed reload clears the previous package and its diagnostics instead of leaving stale symbols visible. Configuration changes are also handled through workspace/didChangeConfiguration. For Neovim 0.12.6 and LazyVim setup, see the [dedicated guide]({{ '/neovim.html' | relative_url }}).
 
 For another LSP-compatible editor, launch jenkins-lsp with no arguments and send the package selection in initialize.initializationOptions:
 
@@ -249,7 +250,7 @@ A client can search for a step, inspect its exact metadata, and then retrieve ex
 
 These calls return data only if the selected package contains the requested symbol/example. An empty result means the package did not expose a matching entry; it does not prove that the live controller lacks the API.
 
-## OpenCode: first-class AI-agent integration
+## OpenCode: optional MCP integration
 
 OpenCode connects to local MCP servers over stdio. Its current configuration format places named servers under mcp.servers, uses type local, and passes the executable and its arguments as a command array. The server name prefixes tool names. See the official [OpenCode MCP server guide](https://opencode.ai/docs/mcp-servers/), [configuration reference](https://opencode.ai/docs/config/), and [CLI command reference](https://opencode.ai/docs/cli/commands).
 
