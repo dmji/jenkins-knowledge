@@ -46,5 +46,7 @@ grep -q 'release_tag:' "$demo"
 [ "$(grep -c '@vscode/vsce' "$prebuilt")" -eq 1 ]
 grep -q 'jenkins-knowledge-0.1.0.vsix' "$rust_ci"
 grep -q 'jenkins-knowledge-0.1.0.vsix' "$prebuilt"
+grep -q 'shared-key: prebuilt-tool-bundle-' "$prebuilt"
+grep -q 'cargo build --locked --release --package knowledge-builder --package jenkins-runtime --package jenkins-lsp --bins' "$prebuilt"
 
 echo "CI platform and workflow policy checks passed"
