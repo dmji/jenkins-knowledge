@@ -5,7 +5,7 @@ This crate builds a repository-owned semantic model on top of `groovy-syntax`. I
 ## Model
 
 - Lexical scopes: compilation unit, class, method, closure, and nested block.
-- Symbols: packages/imports, classes, methods/constructors, fields, parameters, and locals.
+- Symbols: packages/imports, classes, methods/constructors, fields/properties, parameters, and locals.
 - References: type names, variable references, and direct method calls, each with exact source ranges.
 - Resolution: nearest lexical declaration wins; local/parameter shadowing is source-order aware.
 - Types: explicit declarations plus conservative inference from constructors, literals, collections, closures, casts, and assignments.
