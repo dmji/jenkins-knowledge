@@ -43,7 +43,7 @@ require("jenkins_knowledge_snippets").setup()
 local snippet_autocmds = vim.api.nvim_get_autocmds({ group = "JenkinsKnowledgeSnippets", event = "FileType" })
 assert(#snippet_autocmds > 0, "Groovy snippet autocmd was not registered")
 vim.bo[buffer].filetype = "groovy"
-vim.api.nvim_exec_autocmds("FileType", { buffer = buffer, modeline = false })
+vim.api.nvim_exec_autocmds("FileType", { buffer = buffer, pattern = "groovy", modeline = false })
 local groovy_map = vim.api.nvim_buf_call(buffer, function()
   return vim.fn.maparg("g-if", "i", false, true)
 end)
@@ -52,7 +52,7 @@ assert(groovy_map.desc == "Expand g-if snippet", "Groovy snippet mapping is miss
 local plain_buffer = vim.api.nvim_create_buf(false, true)
 vim.api.nvim_buf_set_name(plain_buffer, workspace .. "/notes.txt")
 vim.bo[plain_buffer].filetype = "text"
-vim.api.nvim_exec_autocmds("FileType", { buffer = plain_buffer, modeline = false })
+vim.api.nvim_exec_autocmds("FileType", { buffer = plain_buffer, pattern = "text", modeline = false })
 local plain_map = vim.api.nvim_buf_call(plain_buffer, function()
   return vim.fn.maparg("j-pipeline", "i", false, true)
 end)
