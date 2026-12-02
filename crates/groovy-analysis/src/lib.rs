@@ -984,6 +984,12 @@ mod tests {
     }
 
     #[test]
+    fn assignment_propagates_a_known_type_to_an_untyped_local() {
+        let model = model("def value\\nvalue = 'assigned'\\n");
+        assert_eq!(symbols(&model, "value")[0].type_name.as_deref(), Some("String"));
+    }
+
+    #[test]
     fn overload_candidates_use_known_argument_types_without_guessing_dynamic_calls() {
         let source = "class Sender {\n void send(String value) {}\n void send(Integer value) {}\n void run() { send('x'); send(dynamicCall()) }\n}\n";
         let model = model(source);
