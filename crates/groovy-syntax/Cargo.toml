@@ -1,0 +1,9 @@
+[package]
+name = "groovy-syntax"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+dekobon-tree-sitter-groovy = { git = "https://github.com/dekobon/tree-sitter-groovy", rev = "fc6c8f52df39ff0816e69d545e013368dcf8f449" }
+tree-sitter = "=0.27.2"
