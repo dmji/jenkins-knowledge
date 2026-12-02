@@ -2,6 +2,7 @@ name: Jenkins 2.356 integration
 
 on:
   pull_request:
+    branches: [master]
     paths:
       - ".github/workflows/jenkins-2-356-integration.yml"
       - "tests/jenkins-2.356/**"
