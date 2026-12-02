@@ -1299,13 +1299,13 @@ mod tests {
                 .collect::<String>();
             checksums[&path] = json!(sha256);
             source_files.push(json!({
-                "path": path,
+                "path": path.clone(),
                 "sourceId": "platform-lib",
-                "repository": library_repository,
-                "revision": library_revision,
+                "repository": library_repository.clone(),
+                "revision": library_revision.clone(),
                 "relativePath": relative_path,
                 "size": contents.len(),
-                "sha256": sha256
+                "sha256": sha256.clone()
             }));
         }
         let mut source_revisions = serde_json::Map::new();
