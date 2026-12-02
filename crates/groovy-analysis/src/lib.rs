@@ -41,7 +41,7 @@ impl SymbolKind {
     }
 
     pub fn is_document_symbol(self) -> bool {
-        matches!(self, Self::Class | Self::Method | Self::Constructor | Self::Field | Self::Property)
+        matches!(self, Self::Package | Self::Class | Self::Method | Self::Constructor | Self::Field | Self::Property)
     }
 }
 
@@ -168,6 +168,9 @@ impl SemanticModel {
             let scope = &self.scopes[scope_id];
             for symbol_id in scope.symbols.iter().rev() {
                 let symbol = &self.symbols[*symbol_id];
+                if symbol.kind == SymbolKind::Package {
+                    continue;
+                }
                 if matches!(symbol.kind, SymbolKind::Local | SymbolKind::Parameter)
                     && symbol.range.bytes.start > byte_offset
                 {
@@ -241,8 +244,13 @@ impl Builder<'_> {
         let kind = self.nodes[node_id].kind.clone();
 
         if kind == "package_declaration" {
-            if let Some(name) = self.field_text(node_id, "name") {
-                self.model.package_name = Some(name);
+            if let Some(name_node) = self.field_child(node_id, "name") {
+                let name = self.node_text(name_node);
+                self.model.package_name = Some(name.clone());
+                self.add_symbol(
+                    node_id, name_node, SymbolKind::Package, scope_id,
+                    None, None, Some(name), None, Vec::new(),
+                );
             }
         }
 
@@ -410,7 +418,17 @@ impl Builder<'_> {
         let parent = self.nodes[node_id].parent;
         let parent_kind = parent.map(|id| self.nodes[id].kind.clone()).unwrap_or_default();
         let kind = match parent_kind.as_str() {
-            "field_declaration" => SymbolKind::Field,
+            "field_declaration" => {
+                let declaration = self.source.get(self.nodes[node_id].range.bytes.clone()).unwrap_or_default();
+                let name_offset = self.nodes[name_node].range.bytes.start
+                    .saturating_sub(self.nodes[node_id].range.bytes.start);
+                let prefix = declaration.get(..name_offset).unwrap_or_default();
+                if prefix.split_whitespace().any(|token| matches!(token, "public" | "protected" | "private")) {
+                    SymbolKind::Field
+                } else {
+                    SymbolKind::Property
+                }
+            },
             "local_variable_declaration" | "multi_assignment_declaration" => {
                 if parent.is_some_and(|id| self.field_child(id, "name").is_some()) {
                     return;
@@ -931,11 +949,13 @@ mod tests {
 
     #[test]
     fn resolves_method_parameters_and_fields_to_exact_ranges() {
-        let source = "class Service {\n  String endpoint\n  String send(String value) { return value }\n  String endpointValue() { return this.endpoint }\n}\n";
+        let source = "package demo\\nclass Service {\n  String endpoint\n  private String secret\n  String send(String value) { return value }\n  String endpointValue() { return this.endpoint }\n}\n";
         let model = model(source);
         let field = symbols(&model, "endpoint").into_iter().next().unwrap();
         let parameter = symbols(&model, "value").into_iter().next().unwrap();
-        assert_eq!(field.kind, SymbolKind::Field);
+        assert_eq!(field.kind, SymbolKind::Property);
+        assert_eq!(symbols(&model, "secret")[0].kind, SymbolKind::Field);
+        assert_eq!(symbols(&model, "demo")[0].kind, SymbolKind::Package);
         assert_eq!(field.type_name.as_deref(), Some("String"));
         assert_eq!(parameter.kind, SymbolKind::Parameter);
         assert_eq!(&source[parameter.range.bytes.clone()], "value");
