@@ -1279,6 +1279,35 @@ mod tests {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
+        let library_source = catalog["sources"].as_array().unwrap().iter()
+            .find(|source| source["id"] == "platform-lib").unwrap();
+        let library_repository = library_source["url"].as_str().unwrap().to_owned();
+        let library_revision = library_source["revision"].as_str().unwrap().to_owned();
+        let mut checksums = json!({"catalog.json": checksum});
+        let mut source_files = Vec::new();
+        for (relative_path, contents) in [
+            ("vars/deployApp.groovy", "def call(Map config) { return config }\n"),
+            ("src/DeployUtils.groovy", "class DeployUtils { static String publish(String target) { target } }\n"),
+        ] {
+            let path = format!("sources/platform-lib/{relative_path}");
+            let full_path = package.join(&path);
+            fs::create_dir_all(full_path.parent().unwrap()).unwrap();
+            fs::write(&full_path, contents).unwrap();
+            let sha256 = sha2::Sha256::digest(contents.as_bytes())
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            checksums[&path] = json!(sha256);
+            source_files.push(json!({
+                "path": path,
+                "sourceId": "platform-lib",
+                "repository": library_repository,
+                "revision": library_revision,
+                "relativePath": relative_path,
+                "size": contents.len(),
+                "sha256": sha256
+            }));
+        }
         let mut source_revisions = serde_json::Map::new();
         let mut provenance = serde_json::Map::new();
         for source in catalog["sources"].as_array().into_iter().flatten() {
@@ -1299,7 +1328,8 @@ mod tests {
             "catalog": "catalog.json",
             "sourceRevisions": source_revisions,
             "provenance": provenance,
-            "checksums": {"catalog.json": checksum},
+            "checksums": checksums,
+            "sourceFiles": source_files,
             "toolVersions": {},
             "collection": {
                 "status": "partial",
