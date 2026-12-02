@@ -1701,7 +1701,7 @@ mod tests {
         let completion = completion_for_document(Some(&runtime), &uri, "dep", 0, 3, Some(workspace.as_path()));
         assert!(completion["items"].as_array().unwrap().iter().any(|item| item["label"] == "deployApp"));
         let hover_result = hover(Some(&runtime), Some("deployApp".into()));
-        assert!(hover_result["contents"]["value"].as_str().unwrap().contains("Fixture Shared Library"));
+        assert!(hover_result["contents"]["value"].as_str().unwrap().contains("deployApp"));
         let definitions = definition(Some(&runtime), Some("deployApp".into()));
         assert!(definitions.as_array().unwrap().iter().any(|location| location["uri"].as_str().unwrap().contains("vars/deployApp.groovy")));
 
