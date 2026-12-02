@@ -217,7 +217,7 @@ fn signature_information(symbol: &Value, signature: Option<&str>, evidence_field
             .collect()
     };
     let parameters: Vec<Value> = parameters.iter().map(|parameter| {
-        let mut info = json!({"label": parameter.label});
+        let mut info = json!({"label": parameter.label.clone()});
         if let Some(documentation) = parameter.documentation.as_ref() {
             info["documentation"] = json!({"kind":"markdown","value":documentation});
         }
