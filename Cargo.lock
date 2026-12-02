@@ -851,6 +851,7 @@ dependencies = [
  "lsp-server",
  "serde_json",
  "sha2",
+ "groovy-syntax",
 ]
 
 [[package]]
