@@ -15,22 +15,6 @@ on:
       - "crates/jenkins-lsp/**"
       - "crates/jenkins-contract-tests/**"
       - "Cargo.lock"
-  push:
-    branches:
-      - master
-    paths:
-      - ".github/workflows/jenkins-2-356-integration.yml"
-      - "tests/jenkins-2.356/**"
-      - "Cargo.toml"
-      - "rust-toolchain.toml"
-      - "crates/knowledge-builder/**"
-      - "crates/jenkins-gdsl-collector/**"
-      - "crates/shared-library-scanner/**"
-      - "crates/catalog-validator/**"
-      - "schemas/catalog.schema.json"
-      - "crates/jenkins-lsp/**"
-      - "crates/jenkins-contract-tests/**"
-      - "Cargo.lock"
   workflow_dispatch:
 
 permissions:
