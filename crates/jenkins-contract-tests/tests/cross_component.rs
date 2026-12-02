@@ -138,7 +138,10 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
     );
     let initialized = lsp_response(&mut reader, 1);
     assert!(initialized["result"]["capabilities"]["hoverProvider"] == true);
-    assert!(initialized["result"]["capabilities"]["signatureHelpProvider"]["triggerCharacters"].as_array().is_some());
+    assert_eq!(
+        initialized["result"]["capabilities"]["signatureHelpProvider"]["triggerCharacters"],
+        json!(["(", ","])
+    );
     lsp_write(
         &mut writer,
         &json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
