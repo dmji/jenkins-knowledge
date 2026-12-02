@@ -908,17 +908,45 @@ fn indexed_symbol_for_reference(
     model: &SemanticModel,
     reference: &groovy_analysis::Reference,
 ) -> Option<(String, Symbol)> {
-    let symbol = model.symbol(reference.resolved_symbol?)?.clone();
-    if symbol.kind == SymbolKind::Import {
-        if let Some(qualified_name) = symbol.type_name.as_deref() {
-            let classes = index.find_qualified_class(qualified_name);
+    if let Some(symbol_id) = reference.resolved_symbol {
+        let symbol = model.symbol(symbol_id)?.clone();
+        if symbol.kind == SymbolKind::Import {
+            if let Some(qualified_name) = symbol.type_name.as_deref() {
+                let classes = index.find_qualified_class(qualified_name);
+                if classes.len() == 1 {
+                    let class = classes.into_iter().next().unwrap();
+                    return Some((class.uri, class.symbol));
+                }
+            }
+        }
+        return Some((uri.to_owned(), symbol));
+    }
+
+    if reference.kind == groovy_analysis::ReferenceKind::Type {
+        if let Some(import) = model.imports.iter().find(|import| import.name == reference.name) {
+            let classes = index.find_qualified_class(&import.qualified_name);
             if classes.len() == 1 {
                 let class = classes.into_iter().next().unwrap();
                 return Some((class.uri, class.symbol));
             }
+            return None;
+        }
+        if let Some(package) = &model.package_name {
+            let qualified_name = format!("{package}.{}", reference.name);
+            let classes = index.find_qualified_class(&qualified_name);
+            if classes.len() == 1 {
+                let class = classes.into_iter().next().unwrap();
+                return Some((class.uri, class.symbol));
+            }
+            return None;
+        }
+        let classes = index.find_classes(&reference.name);
+        if classes.len() == 1 {
+            let class = classes.into_iter().next().unwrap();
+            return Some((class.uri, class.symbol));
         }
     }
-    Some((uri.to_owned(), symbol))
+    None
 }
 
 fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
