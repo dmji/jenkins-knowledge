@@ -681,9 +681,9 @@ fn collection_outcome(runtime: Option<&Runtime>) -> Value {
     }))
 }
 
-fn hover(runtime: Option<&Runtime>, word: Option<String>) -> Value {
+fn hover(runtime: Option<&Runtime>, word: Option<String>, source_kind: Option<&str>) -> Value {
     let (Some(runtime), Some(word)) = (runtime, word) else { return Value::Null; };
-    let options = SearchOptions { query: word.clone(), limit: MAX_SEARCH_RESULTS, ..SearchOptions::default() };
+    let options = SearchOptions { query: word.clone(), source_kind: source_kind.map(str::to_owned), limit: MAX_SEARCH_RESULTS, ..SearchOptions::default() };
     let mut symbols: Vec<_> = runtime.search_with_options(&options).into_iter()
         .filter(|symbol| supported_symbol(symbol) && symbol["name"].as_str() == Some(word.as_str())).collect();
     symbols.sort_by(|left, right| left["signature"].as_str().cmp(&right["signature"].as_str())
@@ -750,9 +750,9 @@ fn source_location(symbol: &Value) -> Option<Value> {
     }))
 }
 
-fn definition(runtime: Option<&Runtime>, word: Option<String>) -> Value {
+fn definition(runtime: Option<&Runtime>, word: Option<String>, source_kind: Option<&str>) -> Value {
     let (Some(runtime), Some(word)) = (runtime, word) else { return Value::Null; };
-    let options = SearchOptions { query: word.clone(), limit: MAX_SEARCH_RESULTS, ..SearchOptions::default() };
+    let options = SearchOptions { query: word.clone(), source_kind: source_kind.map(str::to_owned), limit: MAX_SEARCH_RESULTS, ..SearchOptions::default() };
     let locations = runtime.search_with_options(&options).into_iter()
         .filter(|symbol| supported_symbol(symbol) && symbol["name"].as_str() == Some(word.as_str()))
         .filter_map(|symbol| symbol["id"].as_str().and_then(|id| runtime.get(id).ok()))
@@ -1197,7 +1197,7 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
             let word = if catalog_document(runtime, root, uri) {
                 documents.get(uri).and_then(|text| word_at(text, line, character))
             } else { None };
-            hover(runtime, word)
+            hover(runtime, word, (!is_jenkinsfile_uri(uri)).then_some("shared-library"))
         }
         "textDocument/definition" => {
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
@@ -1206,7 +1206,7 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
             let word = if catalog_document(runtime, root, uri) {
                 documents.get(uri).and_then(|text| word_at(text, line, character))
             } else { None };
-            definition(runtime, word)
+            definition(runtime, word, (!is_jenkinsfile_uri(uri)).then_some("shared-library"))
         }
         _ => {
             let response = Response::new_err(request.id, lsp_server::ErrorCode::MethodNotFound as i32,
@@ -1606,7 +1606,7 @@ mod tests {
         assert!(labels.contains(&"deployApp"));
         assert!(!labels.contains(&"agent"));
 
-        let details = hover(Some(&runtime), Some("sh".into()));
+        let details = hover(Some(&runtime), Some("sh".into()), None);
         let value = details["contents"]["value"].as_str().unwrap();
         assert!(value.contains("sh(Map args)"));
         assert!(value.contains("Runs a shell command."));
@@ -1785,7 +1785,7 @@ mod tests {
         assert!(type_labels.contains(&"PluginType"));
         let controller_result = completion(Some(&runtime), "node {\n  ControllerT", 1, 13);
         assert!(controller_result["items"].as_array().unwrap().iter().any(|item| item["label"] == "ControllerType"));
-        let type_hover = hover(Some(&runtime), Some("PluginType".into()));
+        let type_hover = hover(Some(&runtime), Some("PluginType".into()), None);
         assert!(type_hover["contents"]["value"].as_str().unwrap().contains("Members (available)"));
         assert!(type_hover["contents"]["value"].as_str().unwrap().contains("run()"));
     }
@@ -1854,7 +1854,7 @@ mod tests {
                 "executionConstraints":{"cps":"compatible","sandbox":"approved","contexts":["pipeline","scripted"],"pluginDependencies":["workflow-basic-steps"]}
             })
         ]);
-        let result = hover(Some(&runtime), Some("helper".into()));
+        let result = hover(Some(&runtime), Some("helper".into()), None);
         let markdown = result["contents"]["value"].as_str().unwrap();
         assert!(markdown.contains("helper(String text)"));
         assert!(markdown.contains("helper(Map args)"));
@@ -2077,12 +2077,12 @@ mod tests {
             "contexts":["pipeline","scripted"],"provenance":["vars/example1.groovy:1 (global script)"],
             "evidence":[{"sourceId":"platform-lib","kind":"source-scanned","confidence":"verified","retrievedAt":"2026-01-01T00:00:00Z","revision":"0123456789abcdef0123456789abcdef01234567","location":"vars/example1.groovy:1 (global script)"}]
         })]);
-        let locations = definition(Some(&runtime), Some("buildThing".into()));
+        let locations = definition(Some(&runtime), Some("buildThing".into()), None);
         assert_eq!(locations.as_array().unwrap().len(), 1);
         let location = &locations[0];
         assert!(location["uri"].as_str().unwrap().contains("/blob/0123456789abcdef0123456789abcdef01234567/vars/buildThing.groovy#L12"));
         assert_eq!(location["range"]["start"]["line"], 11);
-        let annotated = definition(Some(&runtime), Some("annotatedGlobal".into()));
+        let annotated = definition(Some(&runtime), Some("annotatedGlobal".into()), None);
         assert!(
             annotated[0]["uri"]
                 .as_str()
@@ -2090,7 +2090,7 @@ mod tests {
                 .ends_with("/vars/example1.groovy#L1")
         );
         assert_eq!(annotated[0]["range"]["start"]["line"], 0);
-        assert!(definition(Some(&runtime), Some("sh".into())).is_null());
+        assert!(definition(Some(&runtime), Some("sh".into()), None).is_null());
         assert!(parse_source_location("../secrets.groovy:4").is_none());
     }
 
@@ -2119,14 +2119,14 @@ mod tests {
         assert!(!names.contains(&"profileAOnly"));
         let completion_result = completion(runtime.as_ref(), "node {\n  profileB", 1, 11);
         assert!(completion_result["items"].as_array().unwrap().iter().any(|item| item["label"] == "profileBOnly"));
-        let hover_result = hover(runtime.as_ref(), Some("profileBOnly".into()));
+        let hover_result = hover(runtime.as_ref(), Some("profileBOnly".into()), None);
         assert!(hover_result["contents"]["value"].as_str().unwrap().contains("profile-b"));
         let diagnostics = diagnostics_for_document(runtime.as_ref(), "file:///workspace/Jenkinsfile", "node {\n  profileBOnly()\n}");
         assert_eq!(diagnostics.len(), 1);
         assert!(select_runtime(&json!({"packagePath":first.to_string_lossy(),"profile":"wrong-profile"}), &mut runtime, None).is_err());
         assert!(runtime.is_none(), "failed profile selection must not retain stale symbols");
         assert!(completion(runtime.as_ref(), "node {\n  profileB", 1, 11)["items"].as_array().unwrap().is_empty());
-        assert!(hover(runtime.as_ref(), Some("profileBOnly".into())).is_null());
+        assert!(hover(runtime.as_ref(), Some("profileBOnly".into()), None).is_null());
         assert!(diagnostics_for_document(runtime.as_ref(), "file:///workspace/Jenkinsfile", "node {\n  profileBOnly()\n}").is_empty());
         fs::remove_dir_all(first).unwrap();
         fs::remove_dir_all(second).unwrap();
