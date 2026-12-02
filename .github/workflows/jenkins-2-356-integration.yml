@@ -21,7 +21,6 @@ on:
     paths:
       - ".github/workflows/jenkins-2-356-integration.yml"
       - "tests/jenkins-2.356/**"
-      - "editors/vscode/**"
       - "Cargo.toml"
       - "rust-toolchain.toml"
       - "crates/knowledge-builder/**"
@@ -29,7 +28,6 @@ on:
       - "crates/shared-library-scanner/**"
       - "crates/catalog-validator/**"
       - "schemas/catalog.schema.json"
-      - "editors/vscode/**"
       - "crates/jenkins-lsp/**"
       - "crates/jenkins-contract-tests/**"
       - "Cargo.lock"
