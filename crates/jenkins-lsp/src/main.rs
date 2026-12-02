@@ -1640,19 +1640,48 @@ mod tests {
         assert!(value.contains("fixture"));
     }
     #[test]
-    fn completion_uses_prefix_and_declarative_or_scripted_context() {
-        let runtime = fixture_runtime("fixture");
-        let declarative = completion(Some(&runtime), "pipeline {\n  agent ", 1, 8);
+    fn shared_library_globals_and_methods_are_limited_to_scripted_pipeline_contexts() {
+        let runtime = fixture_runtime_with_symbols("context-profile", vec![json!({
+            "id":"platform-lib:publish:method",
+            "name":"publish",
+            "kind":"method",
+            "namespace":"org.example",
+            "sourceId":"platform-lib",
+            "signature":"publish(String target)",
+            "parameters":[{"name":"target","type":"java.lang.String"}],
+            "description":"Publishes an artifact.",
+            "confidence":"verified",
+            "fieldEvidence":{"parameters":"verified"},
+            "contexts":["pipeline","scripted"],
+            "provenance":["src/DeployUtils.groovy"]
+        })]);
+
+        let declarative_text = "pipeline {\n  stages {\n    stage('Build') {\n      steps {\n        de";
+        let declarative = completion(Some(&runtime), declarative_text, 4, 10);
         let declarative_labels: Vec<_> = declarative["items"].as_array().unwrap().iter()
             .filter_map(|item| item["label"].as_str()).collect();
-        assert!(declarative_labels.contains(&"agent"));
+        assert!(!declarative_labels.contains(&"deployApp"));
+        assert!(!declarative_labels.contains(&"publish"));
 
-        let scripted = completion(Some(&runtime), "node {\n  sh", 1, 4);
+        let scripted_text = "node {\n  pub";
+        let scripted = completion(Some(&runtime), scripted_text, 1, 5);
         let scripted_labels: Vec<_> = scripted["items"].as_array().unwrap().iter()
             .filter_map(|item| item["label"].as_str()).collect();
-        assert!(scripted_labels.contains(&"sh"));
-        assert!(!scripted_labels.contains(&"agent"));
-        assert!(scripted_labels.iter().all(|label| label.starts_with("sh")));
+        assert!(scripted_labels.contains(&"deployApp"));
+        assert!(scripted_labels.contains(&"publish"));
+
+        let scripted_signature = signature_help_for_document(
+            Some(&runtime), Some(Path::new("/workspace")), "file:///workspace/Jenkinsfile",
+            "node {\n  deployApp(", 1, 12
+        );
+        assert!(scripted_signature["signatures"].as_array().unwrap().iter()
+            .any(|signature| signature["label"] == "deployApp(config)"));
+
+        let declarative_signature = signature_help_for_document(
+            Some(&runtime), Some(Path::new("/workspace")), "file:///workspace/Jenkinsfile",
+            "pipeline {\n  stages {\n    stage('Build') {\n      steps {\n        deployApp(", 4, 18
+        );
+        assert!(declarative_signature.is_null());
     }
 
     #[test]
