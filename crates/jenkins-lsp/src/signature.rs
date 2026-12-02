@@ -218,12 +218,11 @@ fn signature_information(symbol: &Value, signature: Option<&str>, evidence_field
             .collect()
     };
     let parameters: Vec<Value> = parameters.iter().map(|parameter| {
-        let documentation = parameter.documentation.as_ref()
-            .map(|value| json!({"kind":"markdown","value":value}));
-        json!({
-            "label": parameter.label,
-            "documentation": documentation
-        })
+        let mut info = json!({"label": parameter.label});
+        if let Some(documentation) = parameter.documentation.as_ref() {
+            info["documentation"] = json!({"kind":"markdown","value":documentation});
+        }
+        info
     }).collect();
 
     let parameter_labels = parameters.iter().filter_map(|parameter| parameter["label"].as_str()).collect::<Vec<_>>();
