@@ -63,6 +63,8 @@ The host test exercises actual VS Code completion and hover against the live pac
 ## Features and limitations
 
 - Scripted and Declarative Jenkinsfiles receive context-aware completion for registered Pipeline steps, globals, Declarative extensions, Shared Library symbols, and selected Jenkins core/plugin types.
+- Groovy files in a local Shared Library checkout receive Shared Library completion, hover, definition, and Signature Help only when the Git remote and relative file path match the selected package's pinned source snapshot.
+- Signature Help shows known overloads and parameter names; it shows only explicit or evidence-backed types and marks inferred types. Unknown types remain omitted.
 - Hover includes overloads, parameters, return types, plugin availability, source revision/provenance, CPS/Sandbox constraints, confidence, and profile.
 - Go-to-definition opens a revision-pinned GitHub source location when the catalog contains a safe file path.
 - Diagnostics report only verified, explicit catalog evidence: invalid Declarative contexts, unavailable plugin symbols, CPS incompatibility, and sandbox rejection. Unknown or uninspected values are not errors.
