@@ -886,18 +886,20 @@ impl WorkspaceIndex {
         let Some(entries) = self.class_entries_by_uri.remove(uri) else { return; };
         for entry in entries {
             let name = entry.symbol.name;
-            if let Some(bucket) = self.classes_by_name.get_mut(&name) {
+            let name_is_empty = self.classes_by_name.get_mut(&name).is_some_and(|bucket| {
                 bucket.retain(|candidate| candidate.uri != uri);
-                if bucket.is_empty() {
-                    self.classes_by_name.remove(&name);
-                }
+                bucket.is_empty()
+            });
+            if name_is_empty {
+                self.classes_by_name.remove(&name);
             }
             if let Some(qualified_name) = entry.symbol.qualified_name {
-                if let Some(bucket) = self.classes_by_qualified_name.get_mut(&qualified_name) {
+                let qualified_name_is_empty = self.classes_by_qualified_name.get_mut(&qualified_name).is_some_and(|bucket| {
                     bucket.retain(|candidate| candidate.uri != uri);
-                    if bucket.is_empty() {
-                        self.classes_by_qualified_name.remove(&qualified_name);
-                    }
+                    bucket.is_empty()
+                });
+                if qualified_name_is_empty {
+                    self.classes_by_qualified_name.remove(&qualified_name);
                 }
             }
         }
