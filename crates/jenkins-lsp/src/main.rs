@@ -1972,9 +1972,9 @@ mod tests {
     fn imported_workspace_classes_resolve_to_their_source_file() {
         let mut index = WorkspaceIndex::default();
         let class_uri = "file:///workspace/Foo.groovy";
-        let class_text = "package demo\\nclass Foo {}\\n";
+        let class_text = "package demo\nclass Foo {}\n";
         let usage_uri = "file:///workspace/Bar.groovy";
-        let usage_text = "package demo\\nimport demo.Foo\\nclass Bar { Foo item }\\n";
+        let usage_text = "package demo\nimport demo.Foo\nclass Bar { Foo item }\n";
         index.update_source(class_uri, class_text, PositionEncoding::Utf16).unwrap();
         index.update_source(usage_uri, usage_text, PositionEncoding::Utf16).unwrap();
 
