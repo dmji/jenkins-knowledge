@@ -1,0 +1,87 @@
+{
+  "Declarative pipeline": {
+    "prefix": "j-pipeline",
+    "body": [
+      "pipeline {",
+      "    agent ${1:any}",
+      "",
+      "    stages {",
+      "        stage('${2:Build}') {",
+      "            steps {",
+      "                ${0:echo 'Build'}",
+      "            }",
+      "        }",
+      "    }",
+      "",
+      "    post {",
+      "        always {",
+      "            ${3:echo 'Finished'}",
+      "        }",
+      "    }",
+      "}"
+    ],
+    "description": "Declarative Jenkins Pipeline"
+  },
+  "Pipeline stage": {
+    "prefix": "j-stage",
+    "body": [
+      "stage('${1:Build}') {",
+      "    steps {",
+      "        ${0:echo 'Build'}",
+      "    }",
+      "}"
+    ],
+    "description": "Declarative Pipeline stage"
+  },
+  "Pipeline post": {
+    "prefix": "j-post",
+    "body": [
+      "post {",
+      "    always {",
+      "        ${0:echo 'Finished'}",
+      "    }",
+      "}"
+    ],
+    "description": "Declarative Pipeline post conditions"
+  },
+  "Parallel stages": {
+    "prefix": "j-parallel",
+    "body": [
+      "stage('${1:Parallel}') {",
+      "    parallel {",
+      "        stage('${2:Linux}') {",
+      "            steps {",
+      "                ${3:echo 'Linux'}",
+      "            }",
+      "        }",
+      "        stage('${4:Windows}') {",
+      "            steps {",
+      "                ${0:echo 'Windows'}",
+      "            }",
+      "        }",
+      "    }",
+      "}"
+    ],
+    "description": "Declarative parallel stages"
+  },
+  "Scripted node": {
+    "prefix": "j-node",
+    "body": [
+      "node('${1:label}') {",
+      "    stage('${2:Build}') {",
+      "        ${0:echo 'Build'}",
+      "    }",
+      "}"
+    ],
+    "description": "Scripted Pipeline node block"
+  },
+  "Credentials binding": {
+    "prefix": "j-credentials",
+    "body": [
+      "withCredentials([${1:string(credentialsId: 'credential-id', variable: 'SECRET')}]) {",
+      "    ${0:sh 'command'}",
+      "}"
+    ],
+    "description": "Bind an existing Jenkins credential by ID; replace placeholders"
+  }
+}
