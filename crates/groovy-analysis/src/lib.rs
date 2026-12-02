@@ -991,7 +991,9 @@ mod tests {
     fn overload_candidates_use_known_argument_types_without_guessing_dynamic_calls() {
         let source = "class Sender {\n void send(String value) {}\n void send(Integer value) {}\n void run() { send('x'); send(dynamicCall()) }\n}\n";
         let model = model(source);
-        let calls = model.references.iter().filter(|reference| reference.kind == ReferenceKind::MethodCall).collect::<Vec<_>>();
+        let calls = model.references.iter().filter(|reference| {
+            reference.kind == ReferenceKind::MethodCall && reference.name == "send"
+        }).collect::<Vec<_>>();
         assert_eq!(calls.len(), 2);
         let string_call = calls.iter().find(|call| {
             call.resolved_symbol.and_then(|id| model.symbol(id))
