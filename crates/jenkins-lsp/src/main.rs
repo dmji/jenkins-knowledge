@@ -502,10 +502,14 @@ fn symbol_markdown(runtime: &Runtime, symbol: &Value) -> String {
                     }
                     _ => String::new(),
                 };
-                let default = parameter["defaultValue"]
-                    .as_str()
-                    .map(|value| format!(" = `{value}`"))
-                    .unwrap_or_default();
+                let default = if parameter_evidence == Some("verified") {
+                    parameter["defaultValue"]
+                        .as_str()
+                        .map(|value| format!(" = `{value}`"))
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                };
                 let description = parameter["description"]
                     .as_str()
                     .map(|value| format!(" — {value}"))
