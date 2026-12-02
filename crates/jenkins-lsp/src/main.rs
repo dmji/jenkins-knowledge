@@ -1542,6 +1542,25 @@ mod tests {
                 "parameters":[{"name":"config","type":"Map"}],
                 "confidence":"verified",
                 "provenance":["vars/deployApp.groovy:5"]
+            }),
+            json!({
+                "id":"library:releaseApp:global",
+                "name":"releaseApp",
+                "kind":"global-variable",
+                "sourceId":"platform-lib",
+                "confidence":"verified",
+                "provenance":["vars/releaseApp.groovy:1"]
+            }),
+            json!({
+                "id":"library:releaseApp:call",
+                "name":"call",
+                "kind":"method",
+                "namespace":"releaseApp",
+                "sourceId":"platform-lib",
+                "signature":"call(String target, options)",
+                "parameters":[{"name":"target","type":"String"},{"name":"options"}],
+                "confidence":"verified",
+                "provenance":["vars/releaseApp.groovy:1"]
             })
         ]);
         let catalog: Value = serde_json::from_slice(&fs::read(package.join("catalog.json")).unwrap()).unwrap();
@@ -1617,6 +1636,10 @@ mod tests {
         assert_eq!(typed["parameters"][1]["label"], "options");
         let overloaded = signatures.iter().find(|signature| signature["label"] == "deployApp(Map config)").unwrap();
         assert_eq!(overloaded["parameters"][0]["label"], "Map config");
+        let global_text = "releaseApp('production', ";
+        let global = signature_help(Some(&runtime), global_text, 0, global_text.encode_utf16().count(), true);
+        assert_eq!(global["signatures"][0]["label"], "releaseApp(String target, options)");
+        assert_eq!(global["activeParameter"], 1);
         assert!(signature_help(Some(&runtime), "unknownFunction(", 0, 16, true).is_null());
         fs::remove_dir_all(package).unwrap();
     }
