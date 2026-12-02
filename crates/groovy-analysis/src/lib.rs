@@ -255,7 +255,7 @@ impl Builder<'_> {
             let name = name_node.map(|id| self.node_text(id)).unwrap_or_default();
             if !name.is_empty() {
                 let qualified_name = match (&self.model.package_name, &class_name) {
-                    (Some(package), Some(parent)) => Some(format!("{parent}.{name}")),
+                    (Some(_package), Some(parent)) => Some(format!("{parent}.{name}")),
                     (Some(package), None) => Some(format!("{package}.{name}")),
                     (None, Some(parent)) => Some(format!("{parent}.{name}")),
                     (None, None) => Some(name.clone()),
@@ -304,6 +304,33 @@ impl Builder<'_> {
 
         if kind == "formal_parameter" || kind == "closure_parameter" {
             self.add_parameter(node_id, scope_id);
+        }
+
+        if kind == "local_variable_declaration" {
+            let names = self.field_children(node_id, "name");
+            let values = self.field_children(node_id, "value");
+            for (index, name_node) in names.iter().enumerate() {
+                let explicit_type = self.field_text(node_id, "type")
+                    .filter(|name| !is_dynamic_type(name));
+                let inferred_type = values.get(index).and_then(|value| self.infer_type(*value));
+                self.add_symbol(
+                    node_id, *name_node, SymbolKind::Local, scope_id,
+                    explicit_type.or(inferred_type), None, None,
+                    class_name.clone(), Vec::new(),
+                );
+            }
+        }
+
+        if kind == "for_in_statement" {
+            scope_id = self.add_scope(node_id, ScopeKind::Block, scope_id, None);
+            if let Some(name_node) = self.field_child(node_id, "variable") {
+                let type_name = self.field_text(node_id, "type")
+                    .filter(|name| !is_dynamic_type(name));
+                self.add_symbol(
+                    node_id, name_node, SymbolKind::Local, scope_id, type_name,
+                    None, None, class_name.clone(), Vec::new(),
+                );
+            }
         }
 
         if kind == "variable_declarator" {
@@ -384,7 +411,12 @@ impl Builder<'_> {
         let parent_kind = parent.map(|id| self.nodes[id].kind.as_str()).unwrap_or("");
         let kind = match parent_kind {
             "field_declaration" => SymbolKind::Field,
-            "local_variable_declaration" | "multi_assignment_declaration" => SymbolKind::Local,
+            "local_variable_declaration" | "multi_assignment_declaration" => {
+                if parent.is_some_and(|id| self.field_child(id, "name").is_some()) {
+                    return;
+                }
+                SymbolKind::Local
+            },
             _ => return,
         };
         let explicit_type = self.field_text(node_id, "type")
@@ -513,7 +545,7 @@ impl Builder<'_> {
             "class_declaration" | "interface_declaration" | "enum_declaration"
             | "record_declaration" | "trait_declaration" | "method_declaration"
             | "constructor_declaration" | "variable_declarator" | "formal_parameter"
-            | "closure_parameter" | "package_declaration" | "import_declaration"
+            | "closure_parameter" | "for_in_statement" | "package_declaration" | "import_declaration"
             | "annotation_type_declaration")
         {
             return None;
@@ -561,7 +593,7 @@ impl Builder<'_> {
                     ReferenceKind::MethodCall => symbol.kind.is_callable(),
                     ReferenceKind::Variable => matches!(symbol.kind,
                         SymbolKind::Local | SymbolKind::Parameter | SymbolKind::Field
-                        | SymbolKind::Property | SymbolKind::Import),
+                        | SymbolKind::Property),
                 } && (!matches!(symbol.kind, SymbolKind::Local | SymbolKind::Parameter)
                     || symbol.range.bytes.start <= position)
             }).collect::<Vec<_>>();
@@ -654,6 +686,12 @@ impl Builder<'_> {
 
     fn field_text(&self, node_id: usize, field: &str) -> Option<String> {
         self.field_child(node_id, field).map(|child| self.node_text(child))
+    }
+
+    fn field_children(&self, node_id: usize, field: &str) -> Vec<usize> {
+        self.nodes[node_id].children.iter().copied()
+            .filter(|child| self.nodes[*child].field_name.as_deref() == Some(field))
+            .collect()
     }
 
     fn node_text(&self, node_id: usize) -> String {
