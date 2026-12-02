@@ -1,12 +1,12 @@
-# MCP server and OpenCode
+# Optional MCP adapter and OpenCode
 
-The **jenkins-mcp** executable exposes one validated Knowledge Package over local MCP stdio. It is not an HTTP endpoint: the client starts the process and exchanges newline-delimited JSON-RPC over stdin/stdout. One process serves one package/profile and reads it once at startup.
+The **jenkins-mcp** executable is an optional structured-tool adapter for clients that need native MCP discovery. The recommended OpenCode workflow is the portable Skill plus Runtime CLI; MCP is not required for source-aware Shared Library reuse and does not expose the CLI's bounded source-file read command. The executable exposes one validated Knowledge Package over local MCP stdio. It is not an HTTP endpoint: the client starts the process and exchanges newline-delimited JSON-RPC over stdin/stdout. One process serves one package/profile and reads it once at startup.
 
 In production, use the **jenkins-mcp** executable from the platform tool bundle. It is located under bin/jenkins-mcp in the extracted archive. Select the package with **--package** or **JENKINS_KNOWLEDGE_PACKAGE**. The process does not contact Jenkins/Git, execute Pipeline steps, refresh a package, or mutate package contents.
 
 ## OpenCode
 
-OpenCode is the first fully documented AI-agent integration. Its current configuration format uses **mcp.servers**, **type: local**, and a command array. Do not use the older **mcpServers** shape or configure this stdio process as a remote HTTP server.
+This page documents OpenCode's optional MCP integration. Its current configuration format uses **mcp.servers**, **type: local**, and a command array. Do not use the older **mcpServers** shape or configure this stdio process as a remote HTTP server.
 
 ~~~json
 {
