@@ -173,7 +173,7 @@ impl SemanticModel {
                 {
                     continue;
                 }
-                let key = (symbol.name.clone(), symbol.kind);
+                let key = (symbol.name.clone(), symbol.kind, symbol.signature.clone());
                 if seen.insert(key) {
                     visible.push(symbol);
                 }
@@ -480,7 +480,7 @@ impl Builder<'_> {
             let candidates = self.lookup_candidates(
                 &name, scope_id, node.range.bytes.start, kind, argument_count, &argument_types,
             );
-            let resolved_symbol = (candidates.len() == 1).then_some(candidates[0]);
+            let resolved_symbol = (candidates.len() == 1).then(|| candidates[0]);
             self.model.references.push(Reference {
                 name,
                 kind,
@@ -613,7 +613,16 @@ impl Builder<'_> {
             "boolean_literal" => Some("boolean".into()),
             "number_literal" => {
                 let literal = self.node_text(node_id);
-                Some(if literal.contains('.') { "BigDecimal" } else if literal.ends_with(['l', 'L']) { "Long" } else { "Integer" }.into())
+                Some(
+                    if literal.contains('.') {
+                        "BigDecimal"
+                    } else if literal.ends_with('l') || literal.ends_with('L') {
+                        "Long"
+                    } else {
+                        "Integer"
+                    }
+                    .into(),
+                )
             }
             "list_literal" => Some("List".into()),
             "map_literal" => Some("Map".into()),
@@ -669,7 +678,7 @@ fn is_class_declaration(kind: &str) -> bool {
 }
 
 fn is_dynamic_type(name: &str) -> bool {
-    matches!(name.trim(), "def" | "var" | "Object" | "java.lang.Object" | "dynamic")
+    matches!(name.trim(), "def" | "var" | "dynamic")
 }
 
 fn is_keyword(name: &str) -> bool {
@@ -693,11 +702,11 @@ fn accepts_arguments(symbol: &Symbol, count: usize, argument_types: &[Option<Str
 
 fn types_compatible(actual: &str, expected: &str) -> bool {
     let normalize = |name: &str| match name.rsplit('.').next().unwrap_or(name) {
-        "java.lang.String" => "String",
-        "java.lang.Integer" => "Integer",
-        "java.lang.Boolean" => "Boolean",
-        "java.lang.Long" => "Long",
-        "java.lang.Double" => "Double",
+        "String" => "String",
+        "Integer" => "Integer",
+        "Boolean" => "Boolean",
+        "Long" => "Long",
+        "Double" => "Double",
         other => other,
     };
     let actual = normalize(actual.trim());
