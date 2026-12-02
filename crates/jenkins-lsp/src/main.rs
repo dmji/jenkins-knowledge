@@ -579,8 +579,7 @@ fn shared_library_completion(runtime: &Runtime, text: &str, line: usize, charact
     };
     let page = runtime.search_page(&options, 0).expect("zero offset is valid");
     let mut symbols = page.results;
-    symbols.retain(|symbol| supported_symbol(symbol)
-        && (include_api_types || symbol["source"]["kind"] != "shared-library"));
+    symbols.retain(supported_symbol);
     symbols.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str())
         .then_with(|| left["id"].as_str().cmp(&right["id"].as_str())));
     symbols.dedup_by(|left, right| left["id"] == right["id"]);
@@ -656,10 +655,11 @@ fn completion(runtime: Option<&Runtime>, text: &str, line: usize, character: usi
         .collect::<Vec<_>>();
     let mut is_incomplete = pages.iter().any(|page| page.has_more);
     let mut symbols = pages.into_iter().flat_map(|page| page.results).collect::<Vec<_>>();
+    symbols.retain(|symbol| supported_symbol(symbol)
+        && (include_api_types || symbol["source"]["kind"] != "shared-library"));
     symbols.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str())
         .then_with(|| left["id"].as_str().cmp(&right["id"].as_str())));
     symbols.dedup_by(|left, right| left["id"] == right["id"]);
-    symbols.retain(supported_symbol);
     is_incomplete |= symbols.len() > MAX_SEARCH_RESULTS;
     symbols.truncate(MAX_SEARCH_RESULTS);
 
