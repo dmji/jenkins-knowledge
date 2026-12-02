@@ -780,9 +780,7 @@ impl Builder<'_> {
         if node.kind != "identifier" {
             return None;
         }
-        let Some(parent_id) = node.parent else {
-            return None;
-        };
+        let parent_id = node.parent?;
         let parent = &self.nodes[parent_id];
         if node.field_name.as_deref() == Some("name")
             || node.field_name.as_deref() == Some("alias")
