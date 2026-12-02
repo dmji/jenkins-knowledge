@@ -985,7 +985,7 @@ mod tests {
 
     #[test]
     fn assignment_propagates_a_known_type_to_an_untyped_local() {
-        let model = model("def value\\nvalue = 'assigned'\\n");
+        let model = model("def value\nvalue = 'assigned'\n");
         assert_eq!(symbols(&model, "value")[0].type_name.as_deref(), Some("String"));
     }
 
