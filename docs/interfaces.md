@@ -48,6 +48,10 @@ The server advertises completion, signature help, hover, definition, and documen
 
 Hover resolves exact-name overloads and shows available parameter and return-type details, plugin availability, source revision/provenance, execution constraints, confidence, and the selected package profile. Missing or uninspected facts remain unknown.
 
+**Signature Help**
+
+Signature Help is triggered by opening parentheses and argument separators. It reports known method/constructor signatures and overloads, with the active parameter derived from the current call. Explicit types are shown when present in the declaration or marked verified by catalog evidence; inferred types are labeled as inferred. When only parameter names are known, the LSP shows names without types. If no signature can be recovered, completion and hover remain available.
+
 **Go to Definition**
 
 A definition target is returned only when catalog evidence identifies a safe source path under a GitHub repository URL and a recorded revision. The URL is pinned to that revision. The LSP does not fetch the URL; symbols without safe source locations have no definition target.
