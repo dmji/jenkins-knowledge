@@ -23,8 +23,9 @@ fn evidence_has_types(value: Option<&str>) -> bool {
 
 fn byte_offset_at_position(text: &str, line: usize, character: usize) -> Option<usize> {
     let mut line_start = 0;
-    for (line_index, line_text) in text.split('\n').enumerate() {
+    for (line_index, raw_line_text) in text.split('\n').enumerate() {
         if line_index == line {
+            let line_text = raw_line_text.strip_suffix('\r').unwrap_or(raw_line_text);
             let mut units = 0;
             let mut byte_column = 0;
             for (index, ch) in line_text.char_indices() {
@@ -36,7 +37,7 @@ fn byte_offset_at_position(text: &str, line: usize, character: usize) -> Option<
             }
             return Some(line_start + byte_column);
         }
-        line_start += line_text.len() + 1;
+        line_start += raw_line_text.len() + 1;
     }
     None
 }
@@ -495,6 +496,14 @@ mod tests {
         let call = call_context(source, 0, source.encode_utf16().count()).unwrap();
         assert_eq!(call.name, "helper");
         assert_eq!(call.active_parameter, 3);
+    }
+
+    #[test]
+    fn handles_crlf_documents_and_utf16_positions() {
+        let source = "helper(\r\n  'text',\r\n  ";
+        let call = call_context(source, 2, 2).unwrap();
+        assert_eq!(call.name, "helper");
+        assert_eq!(call.active_parameter, 1);
     }
 
     #[test]
