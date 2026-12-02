@@ -84,6 +84,9 @@ jobs:
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: prebuilt-tool-bundle-${{ matrix.platform }}
       - name: Download validated reference package
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -97,9 +100,7 @@ jobs:
           path: smoke-helpers
       - name: Build all user-facing executables
         run: |
-          cargo build --locked --release --manifest-path crates/knowledge-builder/Cargo.toml
-          cargo build --locked --release --manifest-path crates/jenkins-runtime/Cargo.toml --bin jenkins-runtime --bin jenkins-mcp --bin groovy-stubs
-          cargo build --locked --release --manifest-path crates/jenkins-lsp/Cargo.toml --bin jenkins-lsp
+          cargo build --locked --release --package knowledge-builder --package jenkins-runtime --package jenkins-lsp --bins
       - name: Package platform binaries and verify checksum
         shell: bash
         env:
