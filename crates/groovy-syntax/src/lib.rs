@@ -216,10 +216,15 @@ pub fn byte_to_position(source: &str, byte: usize, encoding: PositionEncoding) -
 
 /// Convert an LSP position into a UTF-8 byte offset. Out-of-range positions clamp to line end.
 pub fn position_to_byte(source: &str, position: TextPosition, encoding: PositionEncoding) -> usize {
-    let line_start = source.match_indices('\n')
-        .nth(position.line.saturating_sub(1) as usize)
-        .map(|(index, _)| index + 1)
-        .unwrap_or_else(|| if position.line == 0 { 0 } else { source.len() });
+    let line_start = if position.line == 0 {
+        0
+    } else {
+        source
+            .match_indices('\n')
+            .nth((position.line - 1) as usize)
+            .map(|(index, _)| index + 1)
+            .unwrap_or(source.len())
+    };
     let line_end = source[line_start..].find('\n')
         .map(|offset| line_start + offset)
         .unwrap_or(source.len());
@@ -279,6 +284,11 @@ mod tests {
         assert_eq!(position_to_byte(source, utf16, PositionEncoding::Utf16), byte);
         assert_eq!(position_to_byte(source, utf8, PositionEncoding::Utf8), byte);
         assert_eq!(position_to_byte(source, utf32, PositionEncoding::Utf32), byte);
+        let second_line = TextPosition { line: 1, character: 3 };
+        assert_eq!(
+            position_to_byte(source, second_line, PositionEncoding::Utf16),
+            source.find("ond").unwrap()
+        );
     }
 
     #[test]
