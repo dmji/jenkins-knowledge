@@ -371,13 +371,10 @@ pub fn display_signature(symbol: &Value) -> Option<String> {
         || symbol["parameters"]
             .as_array()
             .is_some_and(|items| !items.is_empty());
-    let inferred = if has_primary {
-        ["parameters", "signature", "returnType"]
-            .iter()
-            .any(|field| evidence(symbol, field) == Some("inferred"))
-    } else {
-        evidence(symbol, "overloads") == Some("inferred")
-    };
+    let inferred = ["parameters", "signature", "returnType"]
+        .iter()
+        .any(|field| evidence(symbol, field) == Some("inferred"))
+        || (!has_primary && evidence(symbol, "overloads") == Some("inferred"));
     if inferred {
         label.push_str(" (inferred)");
     }
