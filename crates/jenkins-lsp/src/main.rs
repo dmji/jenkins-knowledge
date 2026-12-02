@@ -1,3 +1,5 @@
+mod signature;
+
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde_json::{json, Value};
@@ -534,6 +536,7 @@ fn symbol_markdown(runtime: &Runtime, symbol: &Value) -> String {
 
 fn completion_for_document(
     runtime: Option<&Runtime>,
+    root: Option<&Path>,
     uri: &str,
     text: &str,
     line: usize,
@@ -541,9 +544,58 @@ fn completion_for_document(
 ) -> Value {
     if is_jenkinsfile_uri(uri) {
         completion(runtime, text, line, character)
+    } else if let Some(runtime) = runtime.filter(|runtime| is_shared_library_source_uri(runtime, root, uri)) {
+        shared_library_completion(runtime, text, line, character)
     } else {
         json!({"isIncomplete": false, "items": []})
     }
+}
+
+fn shared_library_completion(runtime: &Runtime, text: &str, line: usize, character: usize) -> Value {
+    let options = SearchOptions {
+        prefix: Some(prefix_at(text, line, character)),
+        kinds: Some(vec![
+            "global-variable".into(), "method".into(), "class".into(),
+            "property".into(), "constructor".into(),
+        ]),
+        source_kind: Some("shared-library".into()),
+        limit: MAX_SEARCH_RESULTS,
+        ..SearchOptions::default()
+    };
+    let page = runtime.search_page(&options, 0).expect("zero offset is valid");
+    let mut symbols = page.results;
+    symbols.retain(supported_symbol);
+    symbols.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str())
+        .then_with(|| left["id"].as_str().cmp(&right["id"].as_str())));
+    symbols.dedup_by(|left, right| left["id"] == right["id"]);
+    let is_incomplete = page.has_more || symbols.len() > MAX_SEARCH_RESULTS;
+    symbols.truncate(MAX_SEARCH_RESULTS);
+
+    let items: Vec<Value> = symbols.iter().map(|symbol| {
+        let name = symbol["name"].as_str().unwrap_or_default();
+        let kind = symbol["kind"].as_str().unwrap_or_default();
+        let lsp_kind = match kind {
+            "global-variable" => 6,
+            "class" => 7,
+            "property" => 10,
+            "constructor" => 4,
+            _ => 2,
+        };
+        let signature = symbol["signature"].as_str().unwrap_or_default();
+        let source = symbol["source"]["name"].as_str()
+            .or_else(|| symbol["sourceId"].as_str()).unwrap_or("unknown source");
+        json!({
+            "label": name,
+            "kind": lsp_kind,
+            "detail": if signature.is_empty() { format!("{kind} · {source}") } else { format!("{signature} · {source}") },
+            "documentation": {"kind": "markdown", "value": symbol_markdown(runtime, symbol)},
+            "insertText": name,
+            "filterText": name,
+            "sortText": format!("{kind}-{name}"),
+            "data": {"id": symbol["id"], "profile": runtime.profile()}
+        })
+    }).collect();
+    json!({"isIncomplete": is_incomplete, "items": items})
 }
 
 fn completion(runtime: Option<&Runtime>, text: &str, line: usize, character: usize) -> Value {
@@ -713,6 +765,52 @@ fn is_jenkinsfile_uri(uri: &str) -> bool {
     let path = uri.split(['?', '#']).next().unwrap_or(uri);
     let name = path.rsplit('/').next().unwrap_or(path);
     name == "Jenkinsfile" || name.starts_with("Jenkinsfile.") || name.ends_with(".jenkinsfile")
+}
+
+fn relative_workspace_path(uri: &str, root: Option<&Path>) -> Option<String> {
+    let root = root?;
+    let encoded_path = uri.strip_prefix("file://")?;
+    let file_path = PathBuf::from(percent_decode_path(encoded_path));
+    let relative = file_path.strip_prefix(root).ok()?;
+    let components = relative.components().map(|component| match component {
+        std::path::Component::Normal(value) => Some(value.to_string_lossy().into_owned()),
+        _ => None,
+    }).collect::<Option<Vec<_>>>()?;
+    (!components.is_empty()).then(|| components.join("/"))
+}
+
+fn is_shared_library_source_uri(runtime: &Runtime, root: Option<&Path>, uri: &str) -> bool {
+    if !uri.split(['?', '#']).next().unwrap_or(uri).to_ascii_lowercase().ends_with(".groovy") { return false; }
+    let Some(relative_path) = relative_workspace_path(uri, root) else { return false; };
+    runtime.manifest()["sourceFiles"].as_array().is_some_and(|files| files.iter().any(|file| {
+        file["relativePath"].as_str() == Some(relative_path.as_str())
+            && runtime.sources().iter().any(|source| {
+                source["id"] == file["sourceId"] && source["kind"] == "shared-library"
+            })
+    }))
+}
+
+fn catalog_document(runtime: Option<&Runtime>, root: Option<&Path>, uri: &str) -> bool {
+    is_jenkinsfile_uri(uri)
+        || runtime.is_some_and(|runtime| is_shared_library_source_uri(runtime, root, uri))
+}
+
+fn signature_help_for_document(
+    runtime: Option<&Runtime>,
+    root: Option<&Path>,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+) -> Value {
+    let Some(runtime) = runtime else { return Value::Null; };
+    if is_jenkinsfile_uri(uri) {
+        signature::signature_help(runtime, text, line, character, None)
+    } else if is_shared_library_source_uri(runtime, root, uri) {
+        signature::signature_help(runtime, text, line, character, Some("shared-library"))
+    } else {
+        Value::Null
+    }
 }
 
 fn has_verified_symbol_evidence(symbol: &Value) -> bool {
@@ -923,7 +1021,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     }
                 }
             }
-            Message::Request(request) => handle_request(&connection, request, runtime.as_ref(), &documents)?,
+            Message::Request(request) => handle_request(&connection, request, runtime.as_ref(), root.as_deref(), &documents)?,
             Message::Notification(notification) => match notification.method.as_str() {
                 "exit" => break,
                 "textDocument/didOpen" => {
@@ -1033,7 +1131,7 @@ fn dispatch_knowledge_request(runtime: &Runtime, method: &str, params: &Value) -
 }
 
 fn handle_request(connection: &Connection, request: Request, runtime: Option<&Runtime>,
-    documents: &HashMap<String, String>) -> Result<(), Box<dyn Error>> {
+    root: Option<&Path>, documents: &HashMap<String, String>) -> Result<(), Box<dyn Error>> {
     let result = match request.method.as_str() {
         "shutdown" => Value::Null,
         "textDocument/completion" => {
@@ -1041,7 +1139,7 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
-            completion_for_document(runtime, uri, text, line, character)
+            completion_for_document(runtime, root, uri, text, line, character)
         },
         "jenkinsKnowledge/coverage" => json!({
             "profile": runtime.map(Runtime::profile),
@@ -1085,11 +1183,18 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
                 }
             }
         },
+        "textDocument/signatureHelp" => {
+            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+            let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            signature_help_for_document(runtime, root, uri, text, line, character)
+        }
         "textDocument/hover" => {
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
-            let word = if is_jenkinsfile_uri(uri) {
+            let word = if catalog_document(runtime, root, uri) {
                 documents.get(uri).and_then(|text| word_at(text, line, character))
             } else { None };
             hover(runtime, word)
@@ -1098,7 +1203,7 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
-            let word = if is_jenkinsfile_uri(uri) {
+            let word = if catalog_document(runtime, root, uri) {
                 documents.get(uri).and_then(|text| word_at(text, line, character))
             } else { None };
             definition(runtime, word)
@@ -1128,6 +1233,7 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
         "capabilities": {
             "textDocumentSync": {"openClose": true, "change": 1},
             "completionProvider": {"resolveProvider": false, "triggerCharacters": ["."]},
+            "signatureHelpProvider": {"triggerCharacters": ["(", ","], "retriggerCharacters": [","]},
             "hoverProvider": true,
             "definitionProvider": true
         },
