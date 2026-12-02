@@ -2070,6 +2070,15 @@ mod tests {
         assert!(!is_shared_library_source_uri(&runtime, root, "file:///other/vars/deployApp.groovy"));
         assert!(!is_shared_library_source_uri(&runtime, root, "file:///workspace/ordinary.groovy"));
         assert!(!is_shared_library_source_uri(&runtime, None, "file:///workspace/vars/deployApp.groovy"));
+        assert_eq!(
+            relative_workspace_path("file:///C:/workspace/vars/deployApp.groovy", Some(Path::new("C:\\workspace"))).as_deref(),
+            Some("vars/deployApp.groovy")
+        );
+        assert_eq!(
+            relative_workspace_path("file:///workspace/Shared%20Library/vars/deployApp.groovy", root).as_deref(),
+            Some("Shared Library/vars/deployApp.groovy")
+        );
+        assert!(relative_workspace_path("file:///workspace-other/vars/deployApp.groovy", root).is_none());
     }
 
     #[test]
