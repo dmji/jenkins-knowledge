@@ -449,104 +449,215 @@ fn supported_symbol(symbol: &Value) -> bool {
 }
 
 fn symbol_markdown(runtime: &Runtime, symbol: &Value) -> String {
-    let detail = symbol["id"].as_str().and_then(|id| runtime.get(id).ok())
+    let detail = symbol["id"]
+        .as_str()
+        .and_then(|id| runtime.get(id).ok())
         .unwrap_or_else(|| symbol.clone());
     let name = detail["name"].as_str().unwrap_or("Unknown symbol");
     let kind = detail["kind"].as_str().unwrap_or("symbol");
-    let description = detail["description"].as_str().unwrap_or("No description available.");
+    let description = detail["description"]
+        .as_str()
+        .unwrap_or("No description available.");
     let confidence = detail["confidence"].as_str().unwrap_or("unknown");
     let source = &detail["source"];
-    let source_name = source["name"].as_str().or_else(|| detail["sourceId"].as_str()).unwrap_or("unknown source");
+    let source_name = source["name"]
+        .as_str()
+        .or_else(|| detail["sourceId"].as_str())
+        .unwrap_or("unknown source");
     let source_kind = source["kind"].as_str().unwrap_or("unknown kind");
     let revision = source["revision"].as_str().unwrap_or("unknown revision");
-    let availability = detail["availability"]["status"].as_str().unwrap_or("unknown");
+    let availability = detail["availability"]["status"]
+        .as_str()
+        .unwrap_or("unknown");
     let mut sections = vec![format!("**{name}** · {kind}"), description.to_owned()];
 
     let signatures = signature::display_signatures(&detail);
     if !signatures.is_empty() {
-        let rendered = signatures.iter().map(|value| format!("- `{value}`")).collect::<Vec<_>>().join("\n");
+        let rendered = signatures
+            .iter()
+            .map(|value| format!("- `{value}`"))
+            .collect::<Vec<_>>()
+            .join("\n");
         sections.push(format!("**Signatures**\n{rendered}"));
     }
-    if let Some(parameters) = detail["parameters"].as_array().filter(|items| !items.is_empty()) {
+    if let Some(parameters) = detail["parameters"]
+        .as_array()
+        .filter(|items| !items.is_empty())
+    {
         let parameter_evidence = detail["fieldEvidence"]["parameters"].as_str();
         let include_types = matches!(parameter_evidence, Some("verified" | "inferred"));
         let inferred = parameter_evidence == Some("inferred");
-        let rendered = parameters.iter().map(|parameter| {
-            let name = parameter["name"].as_str().unwrap_or("arg");
-            let ty = parameter["type"].as_str()
-                .or_else(|| (parameter["genericTypeStatus"] == "available").then(|| parameter["genericType"].as_str()).flatten());
-            let type_label = match (include_types, ty) {
-                (true, Some(ty)) if !ty.is_empty() => format!(": {ty}{}", if inferred { " (inferred)" } else { "" }),
-                _ => String::new(),
-            };
-            let default = parameter["defaultValue"].as_str().map(|value| format!(" = `{value}`")).unwrap_or_default();
-            let description = parameter["description"].as_str().map(|value| format!(" — {value}")).unwrap_or_default();
-            format!("- `{name}{type_label}{default}`{description}")
-        }).collect::<Vec<_>>().join("\n");
+        let rendered = parameters
+            .iter()
+            .map(|parameter| {
+                let name = parameter["name"].as_str().unwrap_or("arg");
+                let ty = parameter["type"].as_str().or_else(|| {
+                    (parameter["genericTypeStatus"] == "available")
+                        .then(|| parameter["genericType"].as_str())
+                        .flatten()
+                });
+                let type_label = match (include_types, ty) {
+                    (true, Some(ty)) if !ty.is_empty() => {
+                        format!(": {ty}{}", if inferred { " (inferred)" } else { "" })
+                    }
+                    _ => String::new(),
+                };
+                let default = parameter["defaultValue"]
+                    .as_str()
+                    .map(|value| format!(" = `{value}`"))
+                    .unwrap_or_default();
+                let description = parameter["description"]
+                    .as_str()
+                    .map(|value| format!(" — {value}"))
+                    .unwrap_or_default();
+                format!("- `{name}{type_label}{default}`{description}")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
         sections.push(format!("**Parameters**\n{rendered}"));
     }
+
     let return_evidence = detail["fieldEvidence"]["returnType"].as_str();
     if matches!(return_evidence, Some("verified" | "inferred")) {
         if let Some(return_type) = detail["returnType"].as_str() {
-            let inferred = if return_evidence == Some("inferred") { " (inferred)" } else { "" };
+            let inferred = if return_evidence == Some("inferred") {
+                " (inferred)"
+            } else {
+                ""
+            };
             sections.push(format!("**Returns:** `{return_type}{inferred}`"));
         }
     }
-    sections.push(format!("**Source:** {source_name} ({source_kind}) · revision `{revision}`"));
+    sections.push(format!(
+        "**Source:** {source_name} ({source_kind}) · revision `{revision}`"
+    ));
     if let Some(provenance) = source["manifestProvenance"]["name"].as_str() {
         sections.push(format!("**Source provenance:** {provenance}"));
     }
     sections.push(format!("**Availability:** {availability}"));
-    let plugin_records = detail["executionConstraintsSummary"]["pluginAvailability"]["plugins"].as_array().cloned().unwrap_or_default();
+
+    let plugin_records = detail["executionConstraintsSummary"]["pluginAvailability"]["plugins"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     if !plugin_records.is_empty() {
-        let rendered = plugin_records.iter().map(|plugin| {
-            let inventory = &plugin["inventory"];
-            let name = inventory["shortName"].as_str().or_else(|| inventory["name"].as_str()).unwrap_or_else(|| plugin["id"].as_str().unwrap_or("unknown plugin"));
-            let version = inventory["version"].as_str().unwrap_or("unknown version");
-            let active = inventory["active"].as_bool().map(|value| if value { "active" } else { "inactive" }).unwrap_or("state unknown");
-            format!("- `{name}` · {version} · {active}")
-        }).collect::<Vec<_>>().join("\n");
-        let heading = if source_kind == "plugin" { "Plugin" } else { "Plugin dependencies" };
+        let rendered = plugin_records
+            .iter()
+            .map(|plugin| {
+                let inventory = &plugin["inventory"];
+                let name = inventory["shortName"]
+                    .as_str()
+                    .or_else(|| inventory["name"].as_str())
+                    .unwrap_or_else(|| plugin["id"].as_str().unwrap_or("unknown plugin"));
+                let version = inventory["version"].as_str().unwrap_or("unknown version");
+                let active = inventory["active"]
+                    .as_bool()
+                    .map(|value| if value { "active" } else { "inactive" })
+                    .unwrap_or("state unknown");
+                format!("- `{name}` · {version} · {active}")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let heading = if source_kind == "plugin" {
+            "Plugin"
+        } else {
+            "Plugin dependencies"
+        };
         sections.push(format!("**{heading}**\n{rendered}"));
     }
     if let Some(reason) = detail["availability"]["reason"].as_str() {
         sections.push(format!("**Availability evidence:** {reason}"));
     }
+
     let constraints = &detail["executionConstraintsSummary"];
-    sections.push(format!("**CPS:** {} · **Sandbox:** {}",
+    sections.push(format!(
+        "**CPS:** {} · **Sandbox:** {}",
         constraints["cps"].as_str().unwrap_or("unknown"),
-        constraints["sandbox"].as_str().unwrap_or("unknown")));
+        constraints["sandbox"].as_str().unwrap_or("unknown")
+    ));
     if let Some(contexts) = constraints["contexts"]["values"].as_array() {
-        let contexts = contexts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
-        if !contexts.is_empty() { sections.push(format!("**Contexts:** {contexts}")); }
+        let contexts = contexts
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(", ");
+        if !contexts.is_empty() {
+            sections.push(format!("**Contexts:** {contexts}"));
+        }
     }
-    if let Some(references) = detail["typeReferences"].as_array().filter(|items| !items.is_empty()) {
-        let rendered = references.iter().map(|reference| format!("- `{}`: {} ({})",
-            reference["role"].as_str().unwrap_or("type"),
-            reference["name"].as_str().unwrap_or("unknown"),
-            reference["status"].as_str().unwrap_or("unknown"))).collect::<Vec<_>>().join("\n");
+    if let Some(references) = detail["typeReferences"]
+        .as_array()
+        .filter(|items| !items.is_empty())
+    {
+        let rendered = references
+            .iter()
+            .map(|reference| {
+                format!(
+                    "- `{}`: {} ({})",
+                    reference["role"].as_str().unwrap_or("type"),
+                    reference["name"].as_str().unwrap_or("unknown"),
+                    reference["status"].as_str().unwrap_or("unknown")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
         sections.push(format!("**Type references**\n{rendered}"));
     }
     if kind == "class" {
-        let members = detail["members"].as_array().into_iter().flatten().take(30).map(|member| {
-            let signature = signature::display_signature(member)
-                .or_else(|| member["name"].as_str().map(str::to_owned))
-                .unwrap_or_else(|| "unknown member".into());
-            format!("- `{signature}` ({})", member["kind"].as_str().unwrap_or("member"))
-        }).collect::<Vec<_>>().join("\n");
-        sections.push(format!("**Members ({})**\n{}",
+        let members = detail["members"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(30)
+            .map(|member| {
+                let signature = signature::display_signature(member)
+                    .or_else(|| member["name"].as_str().map(str::to_owned))
+                    .unwrap_or_else(|| "unknown member".into());
+                format!(
+                    "- `{signature}` ({})",
+                    member["kind"].as_str().unwrap_or("member")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        sections.push(format!(
+            "**Members ({})**\n{}",
             detail["membersStatus"].as_str().unwrap_or("unknown"),
-            if members.is_empty() { "No member declarations are available." } else { &members }));
+            if members.is_empty() {
+                "No member declarations are available."
+            } else {
+                &members
+            }
+        ));
     }
-    if let Some(provenance) = detail["provenance"].as_array().filter(|items| !items.is_empty()) {
-        let provenance = provenance.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+    if let Some(provenance) = detail["provenance"]
+        .as_array()
+        .filter(|items| !items.is_empty())
+    {
+        let provenance = provenance
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(", ");
         sections.push(format!("**Provenance:** {provenance}"));
     }
-    if let Some(fields) = detail["fieldEvidence"].as_object().filter(|fields| !fields.is_empty()) {
-        let rendered = fields.iter().map(|(field, value)| format!("{field}: {}", value.as_str().unwrap_or("unknown"))).collect::<Vec<_>>().join(", ");
+    if let Some(fields) = detail["fieldEvidence"]
+        .as_object()
+        .filter(|fields| !fields.is_empty())
+    {
+        let rendered = fields
+            .iter()
+            .map(|(field, value)| {
+                format!("{field}: {}", value.as_str().unwrap_or("unknown"))
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
         sections.push(format!("**Field evidence:** {rendered}"));
     }
-    sections.push(format!("**Confidence:** {confidence} · **Profile:** {}", runtime.profile()));
+    sections.push(format!(
+        "**Confidence:** {confidence} · **Profile:** {}",
+        runtime.profile()
+    ));
     sections.join("\n\n")
 }
 fn completion_for_document(
@@ -566,12 +677,20 @@ fn completion_for_document(
     }
 }
 
-fn shared_library_completion(runtime: &Runtime, text: &str, line: usize, character: usize) -> Value {
+fn shared_library_completion(
+    runtime: &Runtime,
+    text: &str,
+    line: usize,
+    character: usize,
+) -> Value {
     let options = SearchOptions {
         prefix: Some(prefix_at(text, line, character)),
         kinds: Some(vec![
-            "global-variable".into(), "method".into(), "class".into(),
-            "property".into(), "constructor".into(),
+            "global-variable".into(),
+            "method".into(),
+            "class".into(),
+            "property".into(),
+            "constructor".into(),
         ]),
         source_kind: Some("shared-library".into()),
         limit: MAX_SEARCH_RESULTS,
@@ -580,40 +699,58 @@ fn shared_library_completion(runtime: &Runtime, text: &str, line: usize, charact
     let page = runtime.search_page(&options, 0).expect("zero offset is valid");
     let mut symbols = page.results;
     symbols.retain(supported_symbol);
-    symbols.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str())
-        .then_with(|| left["id"].as_str().cmp(&right["id"].as_str())));
+    symbols.sort_by(|left, right| {
+        left["name"]
+            .as_str()
+            .cmp(&right["name"].as_str())
+            .then_with(|| left["id"].as_str().cmp(&right["id"].as_str()))
+    });
     symbols.dedup_by(|left, right| left["id"] == right["id"]);
     let is_incomplete = page.has_more || symbols.len() > MAX_SEARCH_RESULTS;
     symbols.truncate(MAX_SEARCH_RESULTS);
 
-    let items: Vec<Value> = symbols.iter().map(|symbol| {
-        let name = symbol["name"].as_str().unwrap_or_default();
-        let kind = symbol["kind"].as_str().unwrap_or_default();
-        let lsp_kind = match kind {
-            "global-variable" => 6,
-            "class" => 7,
-            "property" => 10,
-            "constructor" => 4,
-            _ => 2,
-        };
-        let detail_symbol = symbol["id"].as_str().and_then(|id| runtime.get(id).ok()).unwrap_or_else(|| symbol.clone());
-        let signature = signature::display_signature(&detail_symbol).unwrap_or_default();
-        let source = symbol["source"]["name"].as_str()
-            .or_else(|| symbol["sourceId"].as_str()).unwrap_or("unknown source");
-        json!({
-            "label": name,
-            "kind": lsp_kind,
-            "detail": if signature.is_empty() { format!("{kind} · {source}") } else { format!("{signature} · {source}") },
-            "documentation": {"kind": "markdown", "value": symbol_markdown(runtime, symbol)},
-            "insertText": name,
-            "filterText": name,
-            "sortText": format!("{kind}-{name}"),
-            "data": {"id": symbol["id"], "profile": runtime.profile()}
+    let items: Vec<Value> = symbols
+        .iter()
+        .map(|symbol| {
+            let name = symbol["name"].as_str().unwrap_or_default();
+            let kind = symbol["kind"].as_str().unwrap_or_default();
+            let lsp_kind = match kind {
+                "global-variable" => 6,
+                "class" => 7,
+                "property" => 10,
+                "constructor" => 4,
+                _ => 2,
+            };
+            let detail_symbol = symbol["id"]
+                .as_str()
+                .and_then(|id| runtime.get(id).ok())
+                .unwrap_or_else(|| symbol.clone());
+            let signature = signature::display_signature(&detail_symbol).unwrap_or_default();
+            let source = symbol["source"]["name"]
+                .as_str()
+                .or_else(|| symbol["sourceId"].as_str())
+                .unwrap_or("unknown source");
+            json!({
+                "label": name,
+                "kind": lsp_kind,
+                "detail": if signature.is_empty() {
+                    format!("{kind} · {source}")
+                } else {
+                    format!("{signature} · {source}")
+                },
+                "documentation": {
+                    "kind": "markdown",
+                    "value": symbol_markdown(runtime, symbol)
+                },
+                "insertText": name,
+                "filterText": name,
+                "sortText": format!("{kind}-{name}"),
+                "data": {"id": symbol["id"], "profile": runtime.profile()}
+            })
         })
-    }).collect();
+        .collect();
     json!({"isIncomplete": is_incomplete, "items": items})
 }
-
 fn completion(runtime: Option<&Runtime>, text: &str, line: usize, character: usize) -> Value {
     let Some(runtime) = runtime else { return json!({"isIncomplete": false, "items": []}); };
     let (prefix, contexts, kinds) = completion_context(text, line, character);
