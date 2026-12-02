@@ -115,6 +115,10 @@ jobs:
       - name: Install extension dependencies
         run: npm --prefix editors/vscode ci --ignore-scripts --no-audit --no-fund
 
+      - name: Compile VS Code extension and extension-host tests
+        working-directory: editors/vscode
+        run: npm run compile
+
       - name: Run VS Code extension-host acceptance tests
         env:
           JENKINS_LSP_PATH: ${{ github.workspace }}/target/debug/jenkins-lsp
