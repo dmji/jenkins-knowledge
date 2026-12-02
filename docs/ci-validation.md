@@ -34,7 +34,7 @@ The cross-component contract test now runs inside the main Linux validation job 
 
 Editor-only changes no longer start the deep reference-package build or the live Jenkins integration. The platform-independent VSIX is packaged once in Rust CI for PR validation and once in the tagged release workflow; it is never built per operating system.
 
-The live Jenkins workflow no longer starts the Compose demo on pull requests. The standalone [Jenkins Compose demo workflow](../.github/workflows/jenkins-demo.yml) runs for changes to the demo harness, on a weekly schedule, or by manual dispatch. The release workflow also runs the demo as a gate: version-tag publication waits for both the deep live package validation and the Compose demo to succeed.
+The live Jenkins workflow no longer starts the Compose demo on pull requests. The standalone [Jenkins Compose demo workflow](https://github.com/dmji/jenkins-knowledge/blob/master/.github/workflows/jenkins-demo.yml) runs for changes to the demo harness, on a weekly schedule, or by manual dispatch. The release workflow also runs the demo as a gate: version-tag publication waits for both the deep live package validation and the Compose demo to succeed.
 
 ## Supported release platforms
 
