@@ -138,8 +138,13 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
     );
     let initialized = lsp_response(&mut reader, 1);
     assert!(initialized["result"]["capabilities"]["hoverProvider"] == true);
-    assert!(initialized["result"]["capabilities"]["signatureHelpProvider"]["triggerCharacters"]
-        .as_array().unwrap().iter().any(|character| character == "("));
+    assert!(
+        initialized["result"]["capabilities"]["signatureHelpProvider"]["triggerCharacters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|character| character == "(")
+    );
     lsp_write(
         &mut writer,
         &json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
@@ -228,7 +233,10 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
         }),
     );
     let signature_help = lsp_response(&mut reader, 13);
-    assert!(!signature_help["result"]["signatures"].as_array().unwrap().is_empty());
+    assert!(!signature_help["result"]["signatures"]
+        .as_array()
+        .unwrap()
+        .is_empty());
 
     lsp_write(
         &mut writer,
