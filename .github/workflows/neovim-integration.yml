@@ -4,19 +4,23 @@ on:
   pull_request:
     paths:
       - ".github/workflows/neovim-integration.yml"
-      - "lua/jenkins_knowledge.lua"
+      - "lua/**"
       - "tests/neovim/**"
       - "docs/neovim.md"
   push:
     branches: [master]
     paths:
       - ".github/workflows/neovim-integration.yml"
-      - "lua/jenkins_knowledge.lua"
+      - "lua/**"
       - "tests/neovim/**"
       - "docs/neovim.md"
 
 permissions:
   contents: read
+
+concurrency:
+  group: neovim-integration-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   neovim-0126:

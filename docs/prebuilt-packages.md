@@ -11,12 +11,12 @@ A prebuilt package is a convenience snapshot for one declared reference environm
 
 ### Available releases
 
-Published assets are listed on the [Jenkins Knowledge GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases). Each versioned release contains the portable Knowledge Package plus ready-to-run platform tool bundles for Linux x86_64, macOS Apple Silicon, macOS Intel, and Windows x86_64. Each bundle contains knowledge-builder, jenkins-runtime, jenkins-mcp, jenkins-lsp, and groovy-stubs; the executables are separate from the package data.
+Published assets are listed on the [Jenkins Knowledge GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases). Each versioned release contains the portable Knowledge Package plus ready-to-run platform tool bundles for Linux x86_64 and Windows x86_64. Each bundle contains knowledge-builder, jenkins-runtime, jenkins-mcp, jenkins-lsp, and groovy-stubs; the executables are separate from the package data.
 
 The current reference profile is Jenkins 2.356 / Java 17 with the exact plugin versions recorded in the release catalog. The asset name includes both the product release version and the reference environment identifier:
 
 - `jenkins-knowledge-vX.Y.Z-jenkins-2.356-java17-deep.tar.gz` (reference package)
-- `jenkins-knowledge-tools-vX.Y.Z-linux-x86_64.tar.gz` (or the matching platform suffix)
+- `jenkins-knowledge-tools-vX.Y.Z-linux-x86_64.tar.gz` (or `windows-x86_64`)
 - The same names with `.sha256` appended.
 
 The release description is generated from the package and records the exact Jenkins Core and Java versions, complete plugin inventory, collection profile/status, accepted partial outcome, package/catalog schema versions, Builder tool versions, source revisions, build time, and source commit.
@@ -41,13 +41,21 @@ sha256sum -c "${ASSET}.sha256"
 tar -xzf "${ASSET}"
 ```
 
-On macOS, use `shasum -a 256 -c "${ASSET}.sha256"` instead of `sha256sum`. Keep the checksum file and archive in the same directory: the checksum records the archive filename, not an absolute path.
+On Windows PowerShell, verify the checksum with the adjacent file before extracting:
+
+```powershell
+$expected = (Get-Content "$ASSET.sha256").Split(" ")[0]
+$actual = (Get-FileHash -Algorithm SHA256 $ASSET).Hash.ToLowerInvariant()
+if ($actual -ne $expected) { throw "SHA-256 mismatch" }
+```
+
+Keep the checksum file and archive in the same directory: the checksum records the archive filename, not an absolute path.
 
 The extracted directory is `prebuilt-package/`, containing `manifest.json` and `catalog.json`. Runtime validates the manifest, catalog schema, and internal catalog checksum when it opens the package. The external checksum verifies the complete compressed archive; the internal manifest checksum verifies the catalog.
 
 ### Download the matching platform tool bundle
 
-Choose the archive for your operating system and CPU architecture from the same GitHub Release. The examples below use Linux x86_64; use the corresponding `linux-x86_64`, `macos-aarch64`, `macos-x86_64`, or `windows-x86_64` asset on other hosts.
+Choose the archive for your operating system and CPU architecture from the same GitHub Release. The examples below use Linux x86_64; use `windows-x86_64` on Windows.
 
 ```sh
 TAG=vX.Y.Z
@@ -71,7 +79,7 @@ STUBS="$PWD/tools/bin/groovy-stubs"
 "$RUNTIME" --package ./prebuilt-package coverage
 ```
 
-On macOS, use `shasum -a 256 -c` instead of `sha256sum`. On Windows, extract the `.tar.gz` archive with a compatible archiver and invoke the `.exe` files under `tools\bin\` from PowerShell. No Rust toolchain, Cargo, compiler, or source checkout is required to run the bundled executables.
+On Windows, extract the `.tar.gz` archive with a compatible archiver and invoke the `.exe` files under `tools\\bin\\` from PowerShell. No macOS or ARM binaries are published. No Rust toolchain, Cargo, compiler, or source checkout is required to run the bundled executables.
 
 The `compatibility` command without a target reports the environment recorded by the package and returns `not-compared` / `unknown`. Runtime is offline and does not infer a Jenkins installation from the machine on which it runs.
 
@@ -107,7 +115,7 @@ MCP exposes the same read-only search/details APIs and catalog resources. The `j
 
 ### Use with LSP / VS Code
 
-Install the platform-independent VS Code extension once from the same release. Download `jenkins-knowledge-0.1.0.vsix`, open the Extensions view in VS Code, select the `...` menu, choose **Extensions: Install from VSIX...**, and select the file. The same VSIX works on all supported operating systems; no per-platform extension builds are needed.
+Install the platform-independent VS Code extension once from the same release. Download `jenkins-knowledge-0.1.0.vsix`, open the Extensions view in VS Code, select the `...` menu, choose **Extensions: Install from VSIX...**, and select the file. The same VSIX works on both supported operating systems; no per-platform extension builds are needed.
 
 The extension is a client for the separate `jenkins-lsp` executable. It does not bundle that executable or package data. Download and extract the matching platform tool bundle, then configure `jenkinsKnowledge.serverPath` to the extracted `jenkins-lsp` path and `jenkinsKnowledge.packagePath` to the selected Knowledge Package directory. The package can be the reference package described above or a custom package collected from your own Jenkins instance. Both the LSP executable and a valid package are required for Jenkins catalog features.
 

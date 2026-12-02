@@ -15,6 +15,7 @@ trap cleanup EXIT
 
 expected_sha="${GITHUB_SHA:-$(git rev-parse HEAD)}"
 actual_sha="$(git rev-parse HEAD)"
+sh tests/ci/workflow-policy.sh
 if [ ! -f Cargo.lock ] || [ ! -f editors/vscode/package-lock.json ]; then
   echo "dependency lockfiles are missing; run sh scripts/refresh-lockfiles.sh" >&2
   exit 1
@@ -65,6 +66,7 @@ rm -f "$format_fixture"
 format_fixture=""
 cargo --locked test --workspace --all-targets --exclude jenkins-contract-tests
 cargo --locked clippy --workspace --all-targets -- -D warnings
+cargo --locked test -p jenkins-contract-tests --test cross_component
 cargo --locked run -p catalog-validator -- examples/catalog/catalog.json schemas/catalog.schema.json
 
 rm -rf target/fixture-package target/fixture-package-repeat
@@ -77,6 +79,7 @@ cargo --locked build -p jenkins-runtime --bin jenkins-mcp
 cargo --locked build -p jenkins-lsp
 npm --prefix editors/vscode ci --ignore-scripts --no-audit --no-fund
 npm --prefix editors/vscode test
+
 
 cargo --locked build --release -p knowledge-builder -p catalog-validator -p jenkins-runtime -p jenkins-lsp --bins
 docker build --file Dockerfile.builder --tag jenkins-knowledge-builder:local .

@@ -2,26 +2,10 @@ name: Prebuilt Knowledge Package
 
 on:
   pull_request:
-    paths:
-      - ".github/workflows/prebuilt-package.yml"
-      - "profiles/prebuilt-jenkins-2.356.yml"
-      - "tests/jenkins-2.356/**"
-      - "crates/knowledge-builder/**"
-      - "crates/jenkins-gdsl-collector/**"
-      - "crates/shared-library-scanner/**"
-      - "crates/catalog-validator/**"
-      - "crates/jenkins-runtime/**"
-      - "crates/jenkins-lsp/**"
-      - "schemas/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - "editors/vscode/**"
-  push:
     branches: [master]
-    tags: ["v*"]
     paths:
       - ".github/workflows/prebuilt-package.yml"
+      - ".github/workflows/jenkins-2-356-integration.yml"
       - "profiles/prebuilt-jenkins-2.356.yml"
       - "tests/jenkins-2.356/**"
       - "crates/knowledge-builder/**"
@@ -34,7 +18,8 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
-      - "editors/vscode/**"
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       release_tag:
@@ -44,6 +29,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: prebuilt-package-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-prebuilt-package:
@@ -83,10 +72,6 @@ jobs:
         include:
           - platform: linux-x86_64
             runner: ubuntu-latest
-          - platform: macos-aarch64
-            runner: macos-15
-          - platform: macos-x86_64
-            runner: macos-15-intel
           - platform: windows-x86_64
             runner: windows-latest
     runs-on: ${{ matrix.runner }}
@@ -99,6 +84,9 @@ jobs:
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: prebuilt-tool-bundle-${{ matrix.platform }}
       - name: Download validated reference package
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -112,9 +100,7 @@ jobs:
           path: smoke-helpers
       - name: Build all user-facing executables
         run: |
-          cargo build --locked --release --manifest-path crates/knowledge-builder/Cargo.toml
-          cargo build --locked --release --manifest-path crates/jenkins-runtime/Cargo.toml --bin jenkins-runtime --bin jenkins-mcp --bin groovy-stubs
-          cargo build --locked --release --manifest-path crates/jenkins-lsp/Cargo.toml --bin jenkins-lsp
+          cargo build --locked --release --package knowledge-builder --package jenkins-runtime --package jenkins-lsp --bins
       - name: Package platform binaries and verify checksum
         shell: bash
         env:
@@ -237,7 +223,7 @@ jobs:
 
   build-vscode-extension:
     name: Platform-independent VS Code extension
-    if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && startsWith(inputs.release_tag, 'v'))
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && startsWith(inputs.release_tag, 'v'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -265,7 +251,7 @@ jobs:
   publish-github-release:
     name: Publish versioned GitHub Release assets
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && startsWith(inputs.release_tag, 'v'))
-    needs: [build-prebuilt-package, build-runtime-binaries, build-vscode-extension]
+    needs: [build-prebuilt-package, build-runtime-binaries, build-vscode-extension, jenkins-integration, demo-environment]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -318,7 +304,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           set -euo pipefail
-          for platform in linux-x86_64 macos-aarch64 macos-x86_64 windows-x86_64; do
+          for platform in linux-x86_64 windows-x86_64; do
             archive="target/runtime-assets/jenkins-knowledge-tools-${RELEASE_TAG}-${platform}.tar.gz"
             test -s "$archive"
             test -s "$archive.sha256"
@@ -341,8 +327,7 @@ jobs:
           Download the tool bundle matching your host platform and the separate
           Knowledge Package archive. Verify each checksum before extraction.
           Each bundle contains knowledge-builder, jenkins-runtime, jenkins-mcp,
-          jenkins-lsp, and groovy-stubs. Supported hosts: Linux x86_64, macOS Apple
-          Silicon (aarch64), macOS Intel (x86_64), and Windows x86_64. No Rust
+          jenkins-lsp, and groovy-stubs. Supported hosts: Linux x86_64 and Windows x86_64. No Rust
           toolchain or source checkout is required to run the bundled executables.
 
           Builder collection requires network access and Jenkins/Git credentials.
@@ -393,3 +378,18 @@ jobs:
               --title "Jenkins Knowledge $RELEASE_TAG — Jenkins 2.356 / Java 17" \
               --notes-file target/release/RELEASE-NOTES.md
           fi
+
+
+  jenkins-integration:
+    name: Release gate / Jenkins integration
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && startsWith(inputs.release_tag, 'v'))
+    uses: ./.github/workflows/jenkins-2-356-integration.yml
+    with:
+      release_tag: ${{ inputs.release_tag || github.ref_name }}
+
+  demo-environment:
+    name: Release gate / Compose demo
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && startsWith(inputs.release_tag, 'v'))
+    uses: ./.github/workflows/jenkins-demo.yml
+    with:
+      release_tag: ${{ inputs.release_tag || github.ref_name }}
