@@ -20,7 +20,7 @@ Use LSP for inline authoring assistance. For AI agents, start with the portable 
 | Task | LSP in an editor | MCP in an agent |
 |---|---|---|
 | Complete a Pipeline step while typing | Yes, in supported Jenkinsfile documents | Search and retrieve step metadata; no inline completion |
-| Inspect overloads, parameters, and return types | Hover | get_api_details / get_pipeline_step |
+| Inspect overloads, parameters, and return types | Signature help and hover | get_api_details / get_pipeline_step |
 | Navigate to a source definition | Yes, when safe revision-pinned source evidence exists | Returns source provenance; the agent can explain it, but MCP does not open editor navigation |
 | Show evidence-based diagnostics | Yes, for verified context/plugin/CPS/Sandbox evidence | Returns the same evidence in tool results; no live editor diagnostics |
 | Search and paginate the catalog | Custom LSP requests | search_api and list_api |
@@ -36,17 +36,22 @@ The LSP executable is jenkins-lsp. It communicates using LSP framing over stdin/
 
 ### Supported editor features
 
-The server advertises completion, hover, definition, and document synchronization. Jenkins catalog intelligence is restricted to files named Jenkinsfile, Jenkinsfile.* or *.jenkinsfile. The VS Code extension selects Groovy documents at the client boundary, but the server intentionally returns no Jenkins catalog features for ordinary .groovy files.
+The server advertises completion, signature help, hover, definition, and document synchronization. Jenkinsfile features are available in files named Jenkinsfile, Jenkinsfile.* or *.jenkinsfile. For other Groovy files, the server enables catalog features only when the workspace-relative path exactly matches a Shared Library source file recorded in the selected package manifest. The VS Code extension and Neovim adapter can therefore select Groovy documents broadly without injecting Jenkins symbols into unrelated Groovy projects.
 
 **Completion**
 
-- Scripted Pipeline contexts include registered Pipeline steps, catalogued globals, Shared Library symbols, and context-supported Jenkins Core/plugin types.
-- Declarative Pipeline directives are offered outside steps; inside a script block, the completion scope switches to Scripted/Groovy symbols.
+- Scripted Pipeline contexts include registered Pipeline steps, catalogued globals, Shared Library globals/methods, and context-supported Jenkins Core/plugin types.
+- Declarative Pipeline contexts do not receive Shared Library globals/methods as scripted completions; inside a `script` block, the completion scope switches to Scripted/Groovy symbols.
+- Matching Shared Library Groovy source files receive catalogued library globals, methods, classes, and properties, but not Jenkins Pipeline steps or Declarative directives.
 - A dot is a completion trigger. Context is derived from a bounded lexical scan; this is not a full Groovy parser.
+
+**Signature help**
+
+Signature help is triggered by `(` and retriggered by `,`. It resolves catalogued Pipeline steps, callable globals, Shared Library methods, and overloads in the applicable document context. Declared/verified parameter and return types are shown. Inferred types are shown only when field evidence supports them and are labelled as inferred; when type evidence is missing, parameter names are retained without types. If signature recovery fails, completion and available symbol documentation remain available.
 
 **Hover**
 
-Hover resolves exact-name overloads and shows available parameter and return-type details, plugin availability, source revision/provenance, execution constraints, confidence, and the selected package profile. Missing or uninspected facts remain unknown.
+Hover resolves exact-name overloads and shows evidence-safe signatures, available parameter and return-type details, plugin availability, source revision/provenance, execution constraints, confidence, and the selected package profile. Missing or uninspected facts remain unknown.
 
 **Go to Definition**
 
