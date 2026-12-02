@@ -563,9 +563,6 @@ impl Builder<'_> {
                 if parent.field_name.as_deref() == Some("function") {
                     return Some(ReferenceKind::MethodCall);
                 }
-                if self.nodes[parent_id].field_name.as_deref() == Some("function") {
-                    return Some(ReferenceKind::MethodCall);
-                }
                 return Some(ReferenceKind::Variable);
             }
             return None;
