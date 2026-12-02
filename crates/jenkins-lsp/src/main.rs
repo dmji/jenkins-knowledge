@@ -2577,6 +2577,15 @@ mod tests {
         assert!(!names.contains(&"profileAOnly"));
         let completion_result = completion(runtime.as_ref(), "node {\n  profileB", 1, 11);
         assert!(completion_result["items"].as_array().unwrap().iter().any(|item| item["label"] == "profileBOnly"));
+        let signature_result = signature_help_for_document(
+            runtime.as_ref(),
+            None,
+            "file:///workspace/Jenkinsfile",
+            "node {\n  profileBOnly(",
+            1,
+            15,
+        );
+        assert_eq!(signature_result["signatures"][0]["label"], "profileBOnly()");
         let hover_result = hover(runtime.as_ref(), Some("profileBOnly".into()), None);
         assert!(hover_result["contents"]["value"].as_str().unwrap().contains("profile-b"));
         let diagnostics = diagnostics_for_document(runtime.as_ref(), "file:///workspace/Jenkinsfile", "node {\n  profileBOnly()\n}");
