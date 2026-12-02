@@ -5,6 +5,7 @@ on:
     branches: [master]
     paths:
       - ".github/workflows/prebuilt-package.yml"
+      - ".github/workflows/jenkins-2-356-integration.yml"
       - "profiles/prebuilt-jenkins-2.356.yml"
       - "tests/jenkins-2.356/**"
       - "crates/knowledge-builder/**"
