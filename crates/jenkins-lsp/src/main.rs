@@ -778,10 +778,15 @@ fn signature_help(runtime: Option<&Runtime>, text: &str, line: usize, character:
     result
 }
 
+fn is_groovy_path(path: &Path) -> bool {
+    let file_name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    matches!(path.extension().and_then(|extension| extension.to_str()), Some("groovy" | "jenkinsfile"))
+        || file_name == "Jenkinsfile"
+        || file_name.starts_with("Jenkinsfile.")
+}
+
 fn is_groovy_document_uri(uri: &str) -> bool {
-    let Some(path) = file_uri_path(uri) else { return false; };
-    path.extension().and_then(|extension| extension.to_str()) == Some("groovy")
-        || path.file_name().and_then(|name| name.to_str()) == Some("Jenkinsfile")
+    file_uri_path(uri).is_some_and(|path| is_groovy_path(&path))
 }
 
 fn lsp_range(range: &SyntaxRange) -> Value {
@@ -1438,9 +1443,8 @@ fn index_workspace(root: &Path) -> WorkspaceIndex {
             if !file_type.is_file() || documents.len() >= MAX_FILES {
                 continue;
             }
-            let is_groovy = path.extension().and_then(|extension| extension.to_str()) == Some("groovy")
-                || path.file_name().and_then(|name| name.to_str()) == Some("Jenkinsfile");
-            if !is_groovy || fs::metadata(&path).map_or(true, |metadata| metadata.len() > MAX_FILE_BYTES) {
+            if !is_groovy_path(&path)
+                || fs::metadata(&path).map_or(true, |metadata| metadata.len() > MAX_FILE_BYTES) {
                 continue;
             }
             let Ok(source) = fs::read_to_string(&path) else { continue; };
