@@ -1931,15 +1931,28 @@ mod tests {
         assert!(scripted_method_labels.contains(&"publish"));
 
         let scripted_signature = signature_help_for_document(
-            Some(&runtime), Some(Path::new("/workspace")), "file:///workspace/Jenkinsfile",
-            "node {\n  deployApp(", 1, 12
+            Some(&runtime),
+            Some(Path::new("/workspace")),
+            "file:///workspace/Jenkinsfile",
+            "node {\n  deployApp(",
+            1,
+            12,
         );
-        assert!(scripted_signature["signatures"].as_array().unwrap().iter()
-            .any(|signature| signature["label"] == "deployApp(config)"));
+        assert!(
+            scripted_signature["signatures"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|signature| signature["label"] == "deployApp(config)")
+        );
 
         let declarative_signature = signature_help_for_document(
-            Some(&runtime), Some(Path::new("/workspace")), "file:///workspace/Jenkinsfile",
-            "pipeline {\n  stages {\n    stage('Build') {\n      steps {\n        deployApp(", 4, 18
+            Some(&runtime),
+            Some(Path::new("/workspace")),
+            "file:///workspace/Jenkinsfile",
+            "pipeline {\n  stages {\n    stage('Build') {\n      steps {\n        deployApp(",
+            4,
+            18,
         );
         assert!(declarative_signature.is_null());
     }
@@ -2272,17 +2285,29 @@ mod tests {
 
         let source = "helper('text', ";
         let help = signature_help_for_document(
-            Some(&runtime), Some(Path::new("/workspace")), "file:///workspace/Jenkinsfile",
-            source, 0, source.encode_utf16().count()
+            Some(&runtime),
+            Some(Path::new("/workspace")),
+            "file:///workspace/Jenkinsfile",
+            source,
+            0,
+            source.encode_utf16().count(),
         );
         assert_eq!(help["activeParameter"], 1);
         assert_eq!(help["activeSignature"], 0);
         let signatures = help["signatures"].as_array().unwrap();
         assert_eq!(signatures.len(), 2);
-        let labels = signatures.iter().filter_map(|item| item["label"].as_str()).collect::<Vec<_>>();
+        let labels = signatures
+            .iter()
+            .filter_map(|item| item["label"].as_str())
+            .collect::<Vec<_>>();
         assert!(labels.contains(&"helper(java.lang.String text, count): java.lang.String"));
         assert!(labels.contains(&"helper(Map args): java.lang.String"));
-        assert!(signatures.iter().any(|item| item["documentation"]["value"].as_str().unwrap().contains("inferred")));
+        assert!(signatures.iter().any(|item| {
+            item["documentation"]["value"]
+                .as_str()
+                .unwrap()
+                .contains("inferred")
+        }));
 
         let untyped = signature::signature_help(&runtime, "untyped(", 0, 8, None, false);
         assert_eq!(untyped["signatures"][0]["label"], "untyped(value)");
@@ -2290,11 +2315,17 @@ mod tests {
 
         let inferred = signature::signature_help(&runtime, "inferred(", 0, 9, None, false);
         assert_eq!(inferred["signatures"][0]["label"], "inferred(java.lang.String value)");
-        assert!(inferred["signatures"][0]["documentation"]["value"].as_str().unwrap().contains("Inferred"));
+        assert!(inferred["signatures"][0]["documentation"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("Inferred"));
 
         let unknown = signature::signature_help(&runtime, "mystery(", 0, 8, None, false);
         assert_eq!(unknown["signatures"][0]["label"], "mystery(...)");
-        assert!(unknown["signatures"][0]["documentation"]["value"].as_str().unwrap().contains("unavailable"));
+        assert!(unknown["signatures"][0]["documentation"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("unavailable"));
 
         let malformed = signature::signature_help(&runtime, "malformed(", 0, 10, None, false);
         assert_eq!(malformed["signatures"][0]["label"], "malformed(...)");
@@ -2317,14 +2348,23 @@ mod tests {
 
         let shared_source = "publish(";
         let shared_help = signature_help_for_document(
-            Some(&runtime), Some(Path::new("/workspace")), "file:///workspace/src/DeployUtils.groovy",
-            shared_source, 0, shared_source.encode_utf16().count()
+            Some(&runtime),
+            Some(Path::new("/workspace")),
+            "file:///workspace/src/DeployUtils.groovy",
+            shared_source,
+            0,
+            shared_source.encode_utf16().count(),
         );
         assert_eq!(shared_help["signatures"][0]["label"], "publish(java.lang.String target)");
         assert!(signature_help_for_document(
-            Some(&runtime), Some(Path::new("/workspace")), "file:///workspace/ordinary.groovy",
-            "publish(", 0, 8
-        ).is_null());
+            Some(&runtime),
+            Some(Path::new("/workspace")),
+            "file:///workspace/ordinary.groovy",
+            "publish(",
+            0,
+            8,
+        )
+        .is_null());
     }
 
     #[test]
@@ -2337,21 +2377,57 @@ mod tests {
 
         let runtime = fixture_runtime("fixture");
         let root = Some(Path::new("/workspace"));
-        assert!(is_shared_library_source_uri(&runtime, root, "file:///workspace/vars/deployApp.groovy"));
-        assert!(is_shared_library_source_uri(&runtime, root, "file:///workspace/src/DeployUtils.groovy"));
-        assert!(!is_shared_library_source_uri(&runtime, root, "file:///workspace/vars/other.groovy"));
-        assert!(!is_shared_library_source_uri(&runtime, root, "file:///other/vars/deployApp.groovy"));
-        assert!(!is_shared_library_source_uri(&runtime, root, "file:///workspace/ordinary.groovy"));
-        assert!(!is_shared_library_source_uri(&runtime, None, "file:///workspace/vars/deployApp.groovy"));
+        assert!(is_shared_library_source_uri(
+            &runtime,
+            root,
+            "file:///workspace/vars/deployApp.groovy"
+        ));
+        assert!(is_shared_library_source_uri(
+            &runtime,
+            root,
+            "file:///workspace/src/DeployUtils.groovy"
+        ));
+        assert!(!is_shared_library_source_uri(
+            &runtime,
+            root,
+            "file:///workspace/vars/other.groovy"
+        ));
+        assert!(!is_shared_library_source_uri(
+            &runtime,
+            root,
+            "file:///other/vars/deployApp.groovy"
+        ));
+        assert!(!is_shared_library_source_uri(
+            &runtime,
+            root,
+            "file:///workspace/ordinary.groovy"
+        ));
+        assert!(!is_shared_library_source_uri(
+            &runtime,
+            None,
+            "file:///workspace/vars/deployApp.groovy"
+        ));
         assert_eq!(
-            relative_workspace_path("file:///C:/workspace/vars/deployApp.groovy", Some(Path::new("C:\\workspace"))).as_deref(),
+            relative_workspace_path(
+                "file:///C:/workspace/vars/deployApp.groovy",
+                Some(Path::new("C:\\workspace"))
+            )
+            .as_deref(),
             Some("vars/deployApp.groovy")
         );
         assert_eq!(
-            relative_workspace_path("file:///workspace/Shared%20Library/vars/deployApp.groovy", root).as_deref(),
+            relative_workspace_path(
+                "file:///workspace/Shared%20Library/vars/deployApp.groovy",
+                root
+            )
+            .as_deref(),
             Some("Shared Library/vars/deployApp.groovy")
         );
-        assert!(relative_workspace_path("file:///workspace-other/vars/deployApp.groovy", root).is_none());
+        assert!(relative_workspace_path(
+            "file:///workspace-other/vars/deployApp.groovy",
+            root
+        )
+        .is_none());
     }
 
     #[test]
