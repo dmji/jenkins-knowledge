@@ -1,0 +1,46 @@
+@Library('platform-lib') _
+
+pipeline {
+    agent any
+
+    environment {
+        DEPLOY_TARGET = "staging"
+    }
+
+    stages {
+        stage('Build') {
+            steps {
+                script {
+                    def version = libraryVersion()
+                    sh "make build VERSION=${version}"
+                }
+            }
+        }
+
+        stage('Test') {
+            steps {
+                sh 'make test'
+            }
+            post {
+                always {
+                    junit 'build/test-results/**/*.xml'
+                }
+            }
+        }
+
+        stage('Deploy') {
+            when {
+                branch 'main'
+            }
+            steps {
+                deployApplication target: DEPLOY_TARGET, dryRun: false
+            }
+        }
+    }
+
+    post {
+        always {
+            cleanWs()
+        }
+    }
+}
