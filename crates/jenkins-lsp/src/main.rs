@@ -524,10 +524,29 @@ fn symbol_markdown(runtime: &Runtime, symbol: &Value) -> String {
         let rendered = references.iter().map(|reference| format!("- `{}`: {} ({})",
             reference["role"].as_str().unwrap_or("type"),
             reference["name"].as_str().unwrap_or("unknown"),
-            reference["source"].as_str().unwrap_or("unknown evidence"))).collect::<Vec<_>>().join("\n");
+            reference["status"].as_str().unwrap_or("unknown"))).collect::<Vec<_>>().join("\n");
         sections.push(format!("**Type references**\n{rendered}"));
     }
-    sections.push(format!("**Confidence:** {confidence}"));
+    if kind == "class" {
+        let members = detail["members"].as_array().into_iter().flatten().take(30).map(|member| {
+            let signature = signature::display_signature(member)
+                .or_else(|| member["name"].as_str().map(str::to_owned))
+                .unwrap_or_else(|| "unknown member".into());
+            format!("- `{signature}` ({})", member["kind"].as_str().unwrap_or("member"))
+        }).collect::<Vec<_>>().join("\n");
+        sections.push(format!("**Members ({})**\n{}",
+            detail["membersStatus"].as_str().unwrap_or("unknown"),
+            if members.is_empty() { "No member declarations are available." } else { &members }));
+    }
+    if let Some(provenance) = detail["provenance"].as_array().filter(|items| !items.is_empty()) {
+        let provenance = provenance.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+        sections.push(format!("**Provenance:** {provenance}"));
+    }
+    if let Some(fields) = detail["fieldEvidence"].as_object().filter(|fields| !fields.is_empty()) {
+        let rendered = fields.iter().map(|(field, value)| format!("{field}: {}", value.as_str().unwrap_or("unknown"))).collect::<Vec<_>>().join(", ");
+        sections.push(format!("**Field evidence:** {rendered}"));
+    }
+    sections.push(format!("**Confidence:** {confidence} · **Profile:** {}", runtime.profile()));
     sections.join("\n\n")
 }
 fn completion_for_document(
