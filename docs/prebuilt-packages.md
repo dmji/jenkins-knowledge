@@ -112,7 +112,7 @@ The Skill directs the agent to search the selected package, inspect exact symbol
 
 Use the exact package-relative path returned by `symbol-source` or `source-files`. For setup, task walkthroughs, and the interface comparison, see the [AI agent workflow]({{ '/ai-agent-workflow.html' | relative_url }}).
 
-### Use with MCP
+### Use with MCP (optional)
 
 Launch the downloaded MCP stdio server with the same package. It reads JSON-RPC over standard input/output and does not expose a network listener:
 
