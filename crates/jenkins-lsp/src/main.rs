@@ -1910,6 +1910,22 @@ mod tests {
         assert!(value.contains("fixture"));
     }
     #[test]
+    fn completion_uses_prefix_and_declarative_or_scripted_context() {
+        let runtime = fixture_runtime("fixture");
+        let declarative = completion(Some(&runtime), "pipeline {\n  agent ", 1, 8);
+        let declarative_labels: Vec<_> = declarative["items"].as_array().unwrap().iter()
+            .filter_map(|item| item["label"].as_str()).collect();
+        assert!(declarative_labels.contains(&"agent"));
+
+        let scripted = completion(Some(&runtime), "node {\n  sh", 1, 4);
+        let scripted_labels: Vec<_> = scripted["items"].as_array().unwrap().iter()
+            .filter_map(|item| item["label"].as_str()).collect();
+        assert!(scripted_labels.contains(&"sh"));
+        assert!(!scripted_labels.contains(&"agent"));
+        assert!(scripted_labels.iter().all(|label| label.starts_with("sh")));
+    }
+
+    #[test]
     fn shared_library_globals_and_methods_are_limited_to_scripted_pipeline_contexts() {
         let runtime = fixture_runtime_with_symbols("context-profile", vec![json!({
             "id":"platform-lib:publish:method",
