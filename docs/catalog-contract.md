@@ -1,6 +1,6 @@
 # Catalog contract
 
-The catalog is the canonical API representation shared by Builder, Runtime, IDE tooling, and MCP. The JSON Schema in `schemas/catalog.schema.json` is normative; generated stubs and downstream indexes must not add API facts absent from the catalog.
+The catalog is the canonical API representation shared by Builder, Runtime CLI, IDE tooling, and the optional MCP adapter. The JSON Schema in `schemas/catalog.schema.json` is normative; generated stubs and downstream indexes must not add API facts absent from the catalog. Pinned Shared Library source files are package payloads described by the manifest, not additional catalog symbols.
 
 ## Top-level fields
 
@@ -16,6 +16,26 @@ The catalog is the canonical API representation shared by Builder, Runtime, IDE 
 ## Sources
 
 Each source has a unique `id`, a `kind`, a human-readable `name`, and a `revision`. Shared Library revisions must identify the resolved Git commit SHA; the configured branch or tag belongs in `version` or source metadata. Controller revisions identify the Jenkins version/snapshot used for extraction. Optional URLs and metadata provide traceability but must not contain credentials.
+
+## Pinned Shared Library source payloads
+
+A Knowledge Package may include the source files used to build Shared Library symbols. Builder preserves bounded files from `vars/`, `src/`, and `resources/` at the exact resolved Git commit recorded by the corresponding catalog source. Files are stored under `sources/<source-id>/<relative-path>` and are not fetched or refreshed by Runtime.
+
+The optional `manifest.sourceFiles` array is the authoritative package index. Each entry records:
+
+- `path`: safe package-relative path to the payload.
+- `sourceId`: catalog source that owns the file.
+- `repository`: credential-free repository identity.
+- `revision`: resolved commit SHA, matching the catalog source revision.
+- `relativePath`: path relative to the Shared Library repository root.
+- `size`: exact payload size in bytes.
+- `sha256`: digest of the file contents.
+
+Every source-file path must be unique and safe, must resolve to a regular file inside the package, and must not traverse symlinks. Runtime validates source metadata against the corresponding catalog source and verifies the payload digest. Older packages without `sourceFiles` remain valid; they simply do not provide source-file retrieval or source-aware Groovy editor features.
+
+The Runtime CLI exposes bounded `source-files`, `symbol-source`, and `source` operations. The Skill uses them to retrieve actual implementations while preserving repository, revision, path, and digest provenance. MCP currently exposes catalog metadata/resources, not the CLI's exact source-file read operation.
+
+For Shared Library Groovy editor support, the LSP compares the canonical open file path with `relativePath` and the local `.git/config` remote with `repository`. It enables Shared Library features only for an exact match in the selected package. It does not invoke Git or contact the remote repository.
 
 ## Controller runtime snapshot
 
@@ -103,7 +123,7 @@ The optional symbol `fieldEvidence` object records evidence quality independentl
 
 `manifest.createdAt` records package creation time; `manifest.collection.startedAt/completedAt` bound the collection run. `catalogId` identifies the logical catalog namespace and `snapshotId` identifies its logical content. Together these provide build time and content identity without adding a second, redundant build identifier. `manifest.toolVersions` records the producing tool versions.
 
-`manifest.checksums` contains SHA-256 digests of the exact serialized bytes of package payload files (currently `catalog.json`). The manifest is not self-checksummed. `snapshotId` is different: it hashes canonical logical catalog content and excludes only documented volatile timestamps. Therefore a new retrieval time can change the file checksum while preserving the same logical snapshot ID. JSON object keys and identity-bearing arrays are canonicalized before snapshot hashing; Builder serialization and package checksums use deterministic JSON serialization. `sourceRevisions` is retained as a v1 compatibility index; `provenance` carries the corresponding source identity record. Both must match the authoritative catalog source and are validated rather than treated as independent facts.
+`manifest.checksums` contains SHA-256 digests of the exact bytes of every declared package payload: `catalog.json` and each file listed in `manifest.sourceFiles`. The manifest is not self-checksummed. `snapshotId` is different: it hashes canonical logical catalog content and excludes only documented volatile timestamps; it does not replace the per-file checksums for source payloads. Therefore a new retrieval time can change the catalog file checksum while preserving the same logical snapshot ID, while any changed source payload changes its package checksum. JSON object keys and identity-bearing arrays are canonicalized before snapshot hashing; Builder serialization and package checksums use deterministic JSON serialization. `sourceRevisions` is retained as a v1 compatibility index; `provenance` carries the corresponding source identity record. Both must match the authoritative catalog source and are validated rather than treated as independent facts.
 
 ## Validation and compatibility
 
