@@ -450,10 +450,19 @@ pub fn signature_help(
                 .is_some_and(|parameters| call.active_parameter < parameters.len())
         })
         .unwrap_or(0);
+    let max_parameters = signatures
+        .iter()
+        .filter_map(|signature| signature["parameters"].as_array())
+        .map(Vec::len)
+        .max()
+        .unwrap_or(0);
+    let active_parameter = call
+        .active_parameter
+        .min(max_parameters.saturating_sub(1));
     json!({
         "signatures": signatures,
         "activeSignature": active_signature,
-        "activeParameter": call.active_parameter
+        "activeParameter": active_parameter
     })
 }
 
