@@ -505,7 +505,7 @@ mod tests {
 
     #[test]
     fn ignores_calls_in_comments_and_strings() {
-        assert!(call_context("// helper(", 0, 9).is_none());
+        assert!(call_context("// helper(", 0, 10).is_none());
         assert!(call_context("def text = \"helper(\"", 0, 20).is_none());
     }
 
