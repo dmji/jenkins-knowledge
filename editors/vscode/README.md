@@ -81,14 +81,14 @@ The host test exercises actual VS Code completion and hover against the live pac
 6. Use Go to Definition on a Shared Library symbol with a recorded file path; verify the link opens the matching revision. Symbols without safe source locations should have no definition target.
 7. Add a verified unavailable-plugin symbol or known CPS/Sandbox restriction to a fixture Jenkinsfile; verify a diagnostic includes source evidence. Remove the evidence or set it to `unknown`; verify the diagnostic disappears. Comments and strings must not trigger diagnostics.
 8. Change the package path/profile or run **Jenkins Knowledge: Reload Knowledge Package**; verify completions, hover, and diagnostics switch together. Select a mismatched profile and verify old results and diagnostics are cleared.
-9. Open an ordinary Groovy source file; verify Jenkins catalog completions do not appear and the installed Groovy tooling remains active.
+9. Open the matching Shared Library checkout at `vars/deployApp.groovy`; verify completion, hover, go-to-definition, and Signature Help use the selected package snapshot. Change the Git remote or open an unrelated Groovy file; verify Jenkins-specific suggestions disappear while installed Groovy tooling remains active.
 
 The extension host is intentionally limited to process startup and configuration forwarding. Catalog access and language intelligence remain in Rust.
 
 
 ## Automated extension-host acceptance
 
-CI launches a real VS Code extension host against a sanitized Jenkins Knowledge Package produced by Builder and the compiled local LSP. The suite verifies extension activation, Jenkinsfile completion, hover, revision-pinned go-to-definition, verified unavailable-plugin diagnostics, exclusion of ordinary Groovy files, and clearing/restoring catalog results after a profile mismatch/reload. It uses only local fixture data and does not connect to Jenkins or Git. Run it from the repository root after building the fixture package and LSP:
+CI launches a real VS Code extension host against a sanitized Jenkins Knowledge Package produced by Builder and the compiled local LSP. The suite verifies extension activation, Jenkinsfile completion, hover, revision-pinned go-to-definition, Signature Help, verified unavailable-plugin diagnostics, exclusion of unrelated Groovy files, and clearing/restoring catalog results after a profile mismatch/reload. It uses only local fixture data and does not connect to Jenkins or Git. Run it from the repository root after building the fixture package and LSP:
 
 ```sh
 mkdir -p target/vscode-acceptance-fixture
