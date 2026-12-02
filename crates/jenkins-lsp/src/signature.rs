@@ -354,9 +354,11 @@ pub fn display_signatures(symbol: &Value) -> Vec<String> {
     if !has_signature && !has_parameters && !has_overloads {
         return Vec::new();
     }
+    let mut seen = std::collections::HashSet::new();
     symbol_signatures(symbol)
         .iter()
         .filter_map(|signature| signature["label"].as_str().map(str::to_owned))
+        .filter(|label| seen.insert(label.clone()))
         .collect()
 }
 
