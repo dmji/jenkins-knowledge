@@ -2181,6 +2181,7 @@ mod tests {
                 "sourceId":"workflow-basic-steps",
                 "description":"A callable symbol without recovered signature metadata.",
                 "confidence":"unknown",
+                "contexts":["pipeline","scripted"],
                 "provenance":["plugin:workflow-basic-steps"]
             }),
             json!({
@@ -2192,6 +2193,7 @@ mod tests {
                 "signature":"malformed",
                 "description":"A callable symbol with incomplete signature text.",
                 "confidence":"unknown",
+                "contexts":["pipeline","scripted"],
                 "provenance":["plugin:workflow-basic-steps"]
             }),
             json!({
