@@ -539,10 +539,9 @@ fn normalized_repository(value: &str) -> Option<String> {
         remote.split_once(':')?
     } else if let Some(remote) = value.strip_prefix("ssh://") {
         remote.strip_prefix("git@").unwrap_or(remote).split_once('/')?
-    } else if let Some(remote) = value.strip_prefix("https://").filter(|remote| !remote.contains('@')) {
-        remote.split_once('/')?
     } else {
-        return None;
+        let remote = value.strip_prefix("https://").filter(|remote| !remote.contains('@'))?;
+        remote.split_once('/')?
     };
     let path = path.trim_end_matches(".git").trim_end_matches('/');
     let segments = path.split('/').collect::<Vec<_>>();
