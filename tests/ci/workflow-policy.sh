@@ -16,6 +16,7 @@ grep -q 'platform: linux-x86_64' "$prebuilt"
 grep -q 'platform: windows-x86_64' "$prebuilt"
 grep -q 'runs-on: windows-latest' "$rust_ci"
 grep -q 'runs-on: ubuntu-latest' "$rust_ci"
+grep -q 'npm run compile' "$rust_ci"
 
 grep -q 'cancel-in-progress: true' "$rust_ci"
 grep -q 'cancel-in-progress: true' "$integration"
