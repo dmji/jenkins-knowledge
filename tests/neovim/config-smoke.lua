@@ -30,7 +30,7 @@ local started = false
 config.root_dir(buffer, function()
   started = true
 end)
-assert(not started, "ordinary Groovy files must not start Jenkins Knowledge")
+assert(started, "Groovy files should attach so the LSP can verify pinned Shared Library provenance")
 
 vim.api.nvim_buf_set_name(buffer, workspace .. "/Jenkinsfile")
 config.root_dir(buffer, function(root)
