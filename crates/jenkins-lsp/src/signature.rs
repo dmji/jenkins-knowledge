@@ -213,7 +213,10 @@ fn catalog_parameters(
     let type_evidence = evidence(symbol, evidence_field);
     let include_types = evidence_has_types(type_evidence);
     if evidence_field == "parameters" {
-        if let Some(parameters) = symbol["parameters"].as_array().filter(|items| !items.is_empty()) {
+        if let Some(parameters) = symbol["parameters"]
+            .as_array()
+            .filter(|items| !items.is_empty())
+        {
             return parameters
                 .iter()
                 .enumerate()
