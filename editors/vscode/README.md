@@ -58,7 +58,7 @@ From the repository root, after `tests/jenkins-2.356/run.sh` has completed:
 bash tests/jenkins-2.356/run-vscode-acceptance.sh
 ```
 
-The host test exercises actual VS Code completion, hover, and Signature Help against the live package; Shared Library completion, hover, and revision-pinned definition against the primary package; the verified unavailable-plugin diagnostic; comment/string/unknown-name negative cases; package reload and stale-symbol isolation against the alternate package; and the absence of Jenkins-specific completion, hover, or Signature Help in unrelated Groovy files. The same script also runs the fast extension-adapter test without launching VS Code. The integration workflow runs the host suite after the live Jenkins matrix; it never depends on a public Jenkins service.
+The host test exercises actual VS Code completion, hover, and Signature Help against the live package; Shared Library completion, hover, and revision-pinned definition against the primary package; the verified unavailable-plugin diagnostic; comment/string/unknown-name negative cases; package reload and stale-symbol isolation against the alternate package; and the absence of Jenkins-specific completion and hover in unrelated Groovy files. The same script also runs the fast extension-adapter test without launching VS Code. The integration workflow runs the host suite after the live Jenkins matrix; it never depends on a public Jenkins service.
 
 ## Features and limitations
 
