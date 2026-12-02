@@ -31,11 +31,12 @@ The package path can be absolute or relative to the workspace root. The optional
 
 ## What users see
 
-- **Completion:** Scripted Pipeline steps, globals, Shared Library symbols, and context-supported Core/plugin types. Declarative directives appear outside steps; script blocks use Scripted/Groovy scope.
+- **Completion:** Scripted Pipeline steps, globals, Shared Library symbols, and context-supported Core/plugin types. Declarative directives appear outside steps; script blocks use Scripted/Groovy scope. Matched Shared Library `.groovy` sources receive library-scoped symbols.
+- **Signature Help:** known method/constructor overloads, active parameter, explicit parameter names/types, and evidence-backed inferred types. Unknown types remain absent.
 - **Hover:** exact-name overloads, parameter/return details, plugin availability, source revision/provenance, execution constraints, confidence, and selected profile.
 - **Go to Definition:** a revision-pinned GitHub source link only when safe source-path evidence exists. No source link is invented when provenance is incomplete.
 - **Diagnostics:** verified invalid Declarative contexts, unavailable plugin symbols, CPS incompatibility, and Script Security Sandbox rejection. Unknown or uninspected evidence is not reported as an error.
 
-Jenkins catalog features are limited to Jenkinsfile, Jenkinsfile.* and *.jenkinsfile documents. Ordinary .groovy files continue to use installed Groovy tooling. This is a bounded catalog-backed assistant, not a complete Groovy parser or Pipeline execution validator.
+Jenkinsfile documents receive Pipeline catalog features. A `.groovy` document receives Shared Library features only when the local Git remote and repository-relative path match a source snapshot in the selected Knowledge Package. Other Groovy files continue to use installed Groovy tooling without Jenkins-specific catalog suggestions. This is a bounded catalog-backed assistant, not a complete Groovy parser or Pipeline execution validator.
 
 For the full feature reference, direct LSP initialization/configuration contract, custom requests, and LSP-versus-MCP comparison, see the [LSP and MCP interface guide]({{ '/interfaces.html' | relative_url }}). For the extension-host acceptance procedure, see the [VS Code extension README](https://github.com/dmji/jenkins-knowledge/blob/master/editors/vscode/README.md).
