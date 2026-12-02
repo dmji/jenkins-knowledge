@@ -36,10 +36,22 @@ Editor-only changes no longer start the deep reference-package build or the live
 
 The live Jenkins workflow no longer starts the Compose demo on pull requests. The standalone [Jenkins Compose demo workflow](https://github.com/dmji/jenkins-knowledge/blob/master/.github/workflows/jenkins-demo.yml) runs for changes to the demo harness, on a weekly schedule, or by manual dispatch. The release workflow also runs the full Jenkins 2.356 integration matrix and Compose demo as gates. Version-tag publication waits for the deep prebuilt package, Linux/Windows x64 tool bundles, platform-independent VSIX, full live Jenkins collection plus VS Code acceptance, and the Compose demo to succeed.
 
+### Measurement from the optimization PR
+
+PR [#168](https://github.com/dmji/jenkins-knowledge/pull/168) changed the workflows themselves, so path filters intentionally selected the broad validation scope. The three core workflows completed successfully:
+
+| Workflow | Run | Jobs returned (success / skipped) | Wall-clock | Result |
+| --- | --- | ---: | ---: | --- |
+| Rust CI | [#46855000478](https://github.com/dmji/jenkins-knowledge/actions/runs/46855000478) | 3 (3 / 0) | 3m 11s | success |
+| Jenkins 2.356 integration | [#46855000456](https://github.com/dmji/jenkins-knowledge/actions/runs/46855000456) | 1 (1 / 0) | 3m 04s | success |
+| Prebuilt Knowledge Package | [#46855000290](https://github.com/dmji/jenkins-knowledge/actions/runs/46855000290) | 7 (3 / 4) | 7m 22s | success |
+
+The core workflows returned 11 jobs, of which 7 ran and 4 release-only jobs were skipped for a pull request. Their combined wall-clock was **7m 22s**, versus 13 executed jobs and 7m 41s before the change. This is a broad-scope workflow-change run, not a like-for-like editor-only PR; the intended path-filter savings for ordinary editor-only changes are therefore not quantified by this run. The PR also passed the separate Compose demo (2m 48s), Documentation Pages (25s), and Neovim integration (8s).
+
 ## Supported release platforms
 
 Only Linux x86_64 and Windows x86_64 are built and published. Linux validation runs natively in the main Rust CI job; Windows scanner tests and packaged tool bundles run on native Windows runners. macOS, ARM, and other targets are intentionally absent from both CI and release matrices, matching [Issue #143](https://github.com/dmji/jenkins-knowledge/issues/143).
 
 ## Measuring subsequent changes
 
-For each CI optimization, compare the workflow run's `created_at` and `updated_at` timestamps for wall-clock time, count the jobs returned for that run, and record the head SHA. Compare equivalent PR scopes: editor-only changes should not be compared with release-contract changes, which intentionally run the deep package and native bundle checks. Do not claim a time improvement from job-count reduction alone; record the post-change run measurements below after CI completes.
+For each CI optimization, compare the workflow run's `created_at` and `updated_at` timestamps for wall-clock time, count the jobs returned for that run, and record the head SHA. Compare equivalent PR scopes: editor-only changes should not be compared with release-contract changes, which intentionally run the deep package and native bundle checks. Do not claim a time improvement from job-count reduction alone.
