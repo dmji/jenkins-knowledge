@@ -48,6 +48,17 @@ async function hoverText(document: vscode.TextDocument, position: vscode.Positio
     }).join('\n');
 }
 
+async function signatureHelp(
+    document: vscode.TextDocument,
+    position: vscode.Position
+): Promise<vscode.SignatureHelp | undefined> {
+    return vscode.commands.executeCommand<vscode.SignatureHelp | undefined>(
+        'vscode.executeSignatureHelpProvider',
+        document.uri,
+        position
+    );
+}
+
 async function definitionUris(document: vscode.TextDocument, position: vscode.Position): Promise<string[]> {
     const definitions = await vscode.commands.executeCommand<
         Array<vscode.Location | vscode.LocationLink> | undefined
@@ -148,7 +159,7 @@ suite('Jenkins Knowledge VS Code extension host acceptance', function () {
         );
         const document = await writeJenkinsfile(
             'Jenkinsfile.primary',
-            "node {\n  unavailableStep()\n  unknownStep()\n  deployApp()\n  // unavailableStep()\n  def text = 'unavailableStep()'\n}\n"
+            "node {\n  unavailableStep()\n  unknownStep()\n  deployApp()\n  Jenkins.getInstance()\n  // unavailableStep()\n  def text = 'unavailableStep()'\n}\n"
         );
 
         const diagnostics = await waitFor(
@@ -167,6 +178,12 @@ suite('Jenkins Knowledge VS Code extension host acceptance', function () {
         );
         assert.ok(hover.includes('Fixture Shared Library'));
         assert.ok(hover.includes('verified'));
+        const signatures = await waitFor(
+            () => signatureHelp(document, new vscode.Position(4, 20)),
+            value => Boolean(value?.signatures.length),
+            'Jenkins Core Signature Help'
+        );
+        assert.ok(signatures?.signatures.some(signature => signature.label.includes('getInstance')));
         const definitions = await definitionUris(document, new vscode.Position(3, 5));
         assert.strictEqual(definitions.length, 0, 'non-GitHub fixture URLs must not become navigation targets');
     });
