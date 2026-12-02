@@ -597,9 +597,10 @@ fn is_shared_library_document(runtime: Option<&Runtime>, uri: &str, workspace_ro
     #[cfg(windows)]
     let decoded = decoded.strip_prefix('/').filter(|path| path.as_bytes().get(1) == Some(&b':'))
         .unwrap_or(&decoded).to_owned();
-    let file_path = PathBuf::from(decoded);
+    let Ok(file_path) = PathBuf::from(decoded).canonicalize() else { return false; };
+    let Ok(workspace_root) = workspace_root.canonicalize() else { return false; };
     if file_path.extension().and_then(|extension| extension.to_str()) != Some("groovy")
-        || !file_path.starts_with(workspace_root)
+        || !file_path.starts_with(&workspace_root)
     {
         return false;
     }
@@ -613,7 +614,6 @@ fn is_shared_library_document(runtime: Option<&Runtime>, uri: &str, workspace_ro
             .or_else(|| file["repository"].as_str().and_then(normalized_repository)) else { continue; };
 
         for repository_root in file_path.ancestors().skip(1) {
-            if !repository_root.starts_with(workspace_root) { break; }
             let Some(config_path) = git_config_path(repository_root) else { continue; };
             if !git_remote_repositories(&config_path).iter().any(|remote| remote == &repository) { continue; }
             let Ok(local_relative) = file_path.strip_prefix(repository_root) else { continue; };
