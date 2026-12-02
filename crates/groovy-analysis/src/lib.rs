@@ -41,7 +41,15 @@ impl SymbolKind {
     }
 
     pub fn is_document_symbol(self) -> bool {
-        matches!(self, Self::Package | Self::Class | Self::Method | Self::Constructor | Self::Field | Self::Property)
+        matches!(
+            self,
+            Self::Package
+                | Self::Class
+                | Self::Method
+                | Self::Constructor
+                | Self::Field
+                | Self::Property
+        )
     }
 }
 
@@ -125,11 +133,20 @@ pub struct SemanticModel {
 impl SemanticModel {
     pub fn analyze(document: &GroovyDocument) -> Self {
         let nodes = document.nodes();
-        let root_range = nodes.first().map(|node| node.range.clone()).unwrap_or(SyntaxRange {
-            bytes: 0..0,
-            start: groovy_syntax::TextPosition { line: 0, character: 0 },
-            end: groovy_syntax::TextPosition { line: 0, character: 0 },
-        });
+        let root_range = nodes
+            .first()
+            .map(|node| node.range.clone())
+            .unwrap_or(SyntaxRange {
+                bytes: 0..0,
+                start: groovy_syntax::TextPosition {
+                    line: 0,
+                    character: 0,
+                },
+                end: groovy_syntax::TextPosition {
+                    line: 0,
+                    character: 0,
+                },
+            });
         let root = Scope {
             id: 0,
             kind: ScopeKind::CompilationUnit,
@@ -181,11 +198,14 @@ impl SemanticModel {
                     visible.push(symbol);
                 }
             }
-            let Some(parent) = scope.parent else { break; };
+            let Some(parent) = scope.parent else {
+                break;
+            };
             scope_id = parent;
         }
         visible.sort_by(|left, right| {
-            left.name.cmp(&right.name)
+            left.name
+                .cmp(&right.name)
                 .then_with(|| left.kind.as_str().cmp(right.kind.as_str()))
                 .then_with(|| left.signature.cmp(&right.signature))
         });
@@ -209,11 +229,15 @@ impl SemanticModel {
             return Some(symbol);
         }
         let reference = self.reference_at(byte_offset)?;
-        reference.resolved_symbol.and_then(|id| self.symbols.get(id))
+        reference
+            .resolved_symbol
+            .and_then(|id| self.symbols.get(id))
     }
 
     pub fn document_symbols(&self) -> Vec<&Symbol> {
-        let mut symbols = self.symbols.iter()
+        let mut symbols = self
+            .symbols
+            .iter()
             .filter(|symbol| symbol.kind.is_document_symbol())
             .collect::<Vec<_>>();
         symbols.sort_by_key(|symbol| symbol.range.bytes.start);
@@ -225,9 +249,18 @@ impl SemanticModel {
     }
 
     fn scope_at(&self, byte_offset: usize) -> Option<usize> {
-        self.scopes.iter()
-            .filter(|scope| scope.range.bytes.start <= byte_offset && byte_offset <= scope.range.bytes.end)
-            .min_by_key(|scope| scope.range.bytes.end.saturating_sub(scope.range.bytes.start))
+        self.scopes
+            .iter()
+            .filter(|scope| {
+                scope.range.bytes.start <= byte_offset && byte_offset <= scope.range.bytes.end
+            })
+            .min_by_key(|scope| {
+                scope
+                    .range
+                    .bytes
+                    .end
+                    .saturating_sub(scope.range.bytes.start)
+            })
             .map(|scope| scope.id)
     }
 }
@@ -248,8 +281,15 @@ impl Builder<'_> {
                 let name = self.node_text(name_node);
                 self.model.package_name = Some(name.clone());
                 self.add_symbol(
-                    node_id, name_node, SymbolKind::Package, scope_id,
-                    None, None, Some(name), None, Vec::new(),
+                    node_id,
+                    name_node,
+                    SymbolKind::Package,
+                    scope_id,
+                    None,
+                    None,
+                    Some(name),
+                    None,
+                    Vec::new(),
                 );
             }
         }
@@ -269,9 +309,15 @@ impl Builder<'_> {
                     (None, None) => Some(name.clone()),
                 };
                 let symbol_id = self.add_symbol(
-                    node_id, name_node.unwrap(), SymbolKind::Class, scope_id,
-                    Some(qualified_name.clone().unwrap_or(name.clone())), None,
-                    qualified_name.clone(), class_name.clone(), Vec::new(),
+                    node_id,
+                    name_node.unwrap(),
+                    SymbolKind::Class,
+                    scope_id,
+                    Some(qualified_name.clone().unwrap_or(name.clone())),
+                    None,
+                    qualified_name.clone(),
+                    class_name.clone(),
+                    Vec::new(),
                 );
                 scope_id = self.add_scope(node_id, ScopeKind::Class, scope_id, Some(symbol_id));
                 for child in self.nodes[node_id].children.clone() {
@@ -281,22 +327,43 @@ impl Builder<'_> {
             }
         }
 
-        if matches!(kind.as_str(), "method_declaration" | "constructor_declaration") {
+        if matches!(
+            kind.as_str(),
+            "method_declaration" | "constructor_declaration"
+        ) {
             if let Some(name_node) = self.field_child(node_id, "name") {
                 let name = self.node_text(name_node);
                 let parameters = self.method_parameters(node_id);
                 let return_type = if kind == "constructor_declaration" {
                     class_name.clone()
                 } else {
-                    self.field_text(node_id, "return_type").filter(|name| !is_dynamic_type(name))
+                    self.field_text(node_id, "return_type")
+                        .filter(|name| !is_dynamic_type(name))
                 };
-                let signature = Some(format_signature(&name, return_type.as_deref(), &parameters, kind == "constructor_declaration"));
-                let symbol_kind = if kind == "constructor_declaration" { SymbolKind::Constructor } else { SymbolKind::Method };
+                let signature = Some(format_signature(
+                    &name,
+                    return_type.as_deref(),
+                    &parameters,
+                    kind == "constructor_declaration",
+                ));
+                let symbol_kind = if kind == "constructor_declaration" {
+                    SymbolKind::Constructor
+                } else {
+                    SymbolKind::Method
+                };
                 let symbol_id = self.add_symbol(
-                    node_id, name_node, symbol_kind, scope_id, return_type, signature,
-                    None, class_name.clone(), parameters,
+                    node_id,
+                    name_node,
+                    symbol_kind,
+                    scope_id,
+                    return_type,
+                    signature,
+                    None,
+                    class_name.clone(),
+                    parameters,
                 );
-                let method_scope = self.add_scope(node_id, ScopeKind::Method, scope_id, Some(symbol_id));
+                let method_scope =
+                    self.add_scope(node_id, ScopeKind::Method, scope_id, Some(symbol_id));
                 for child in self.nodes[node_id].children.clone() {
                     self.visit(child, method_scope, class_name.clone());
                 }
@@ -318,13 +385,20 @@ impl Builder<'_> {
             let names = self.field_children(node_id, "name");
             let values = self.field_children(node_id, "value");
             for (index, name_node) in names.iter().enumerate() {
-                let explicit_type = self.field_text(node_id, "type")
+                let explicit_type = self
+                    .field_text(node_id, "type")
                     .filter(|name| !is_dynamic_type(name));
                 let inferred_type = values.get(index).and_then(|value| self.infer_type(*value));
                 self.add_symbol(
-                    node_id, *name_node, SymbolKind::Local, scope_id,
-                    explicit_type.or(inferred_type), None, None,
-                    class_name.clone(), Vec::new(),
+                    node_id,
+                    *name_node,
+                    SymbolKind::Local,
+                    scope_id,
+                    explicit_type.or(inferred_type),
+                    None,
+                    None,
+                    class_name.clone(),
+                    Vec::new(),
                 );
             }
         }
@@ -332,11 +406,19 @@ impl Builder<'_> {
         if kind == "for_in_statement" {
             scope_id = self.add_scope(node_id, ScopeKind::Block, scope_id, None);
             if let Some(name_node) = self.field_child(node_id, "variable") {
-                let type_name = self.field_text(node_id, "type")
+                let type_name = self
+                    .field_text(node_id, "type")
                     .filter(|name| !is_dynamic_type(name));
                 self.add_symbol(
-                    node_id, name_node, SymbolKind::Local, scope_id, type_name,
-                    None, None, class_name.clone(), Vec::new(),
+                    node_id,
+                    name_node,
+                    SymbolKind::Local,
+                    scope_id,
+                    type_name,
+                    None,
+                    None,
+                    class_name.clone(),
+                    Vec::new(),
                 );
             }
         }
@@ -350,7 +432,13 @@ impl Builder<'_> {
         }
     }
 
-    fn add_scope(&mut self, node_id: usize, kind: ScopeKind, parent: usize, owner_symbol: Option<usize>) -> usize {
+    fn add_scope(
+        &mut self,
+        node_id: usize,
+        kind: ScopeKind,
+        parent: usize,
+        owner_symbol: Option<usize>,
+    ) -> usize {
         let id = self.model.scopes.len();
         self.model.scopes.push(Scope {
             id,
@@ -395,13 +483,26 @@ impl Builder<'_> {
     }
 
     fn add_parameter(&mut self, node_id: usize, scope_id: usize) {
-        let Some(name_node) = self.field_child(node_id, "name") else { return; };
-        let type_name = self.field_text(node_id, "type").filter(|name| !is_dynamic_type(name));
+        let Some(name_node) = self.field_child(node_id, "name") else {
+            return;
+        };
+        let type_name = self
+            .field_text(node_id, "type")
+            .filter(|name| !is_dynamic_type(name));
         let default = self.field_child(node_id, "default").is_some();
-        let varargs = type_name.as_deref().is_some_and(|name| name.ends_with("..."));
+        let varargs = type_name
+            .as_deref()
+            .is_some_and(|name| name.ends_with("..."));
         self.add_symbol(
-            node_id, name_node, SymbolKind::Parameter, scope_id, type_name, None,
-            None, None, Vec::new(),
+            node_id,
+            name_node,
+            SymbolKind::Parameter,
+            scope_id,
+            type_name,
+            None,
+            None,
+            None,
+            Vec::new(),
         );
         if let Some(parameter) = self.model.symbols.last_mut() {
             if default {
@@ -414,84 +515,135 @@ impl Builder<'_> {
     }
 
     fn add_variable(&mut self, node_id: usize, scope_id: usize, class_name: Option<&str>) {
-        let Some(name_node) = self.field_child(node_id, "name") else { return; };
+        let Some(name_node) = self.field_child(node_id, "name") else {
+            return;
+        };
         let parent = self.nodes[node_id].parent;
-        let parent_kind = parent.map(|id| self.nodes[id].kind.clone()).unwrap_or_default();
+        let parent_kind = parent
+            .map(|id| self.nodes[id].kind.clone())
+            .unwrap_or_default();
         let kind = match parent_kind.as_str() {
             "field_declaration" => {
                 let declaration_id = parent.unwrap_or(node_id);
-                let declaration = self.source.get(self.nodes[declaration_id].range.bytes.clone()).unwrap_or_default();
-                let name_offset = self.nodes[name_node].range.bytes.start
+                let declaration = self
+                    .source
+                    .get(self.nodes[declaration_id].range.bytes.clone())
+                    .unwrap_or_default();
+                let name_offset = self.nodes[name_node]
+                    .range
+                    .bytes
+                    .start
                     .saturating_sub(self.nodes[declaration_id].range.bytes.start);
                 let prefix = declaration.get(..name_offset).unwrap_or_default();
-                if prefix.split_whitespace().any(|token| matches!(token, "public" | "protected" | "private")) {
+                if prefix
+                    .split_whitespace()
+                    .any(|token| matches!(token, "public" | "protected" | "private"))
+                {
                     SymbolKind::Field
                 } else {
                     SymbolKind::Property
                 }
-            },
+            }
             "local_variable_declaration" | "multi_assignment_declaration" => {
                 if parent.is_some_and(|id| self.field_child(id, "name").is_some()) {
                     return;
                 }
                 SymbolKind::Local
-            },
+            }
             _ => return,
         };
-        let explicit_type = self.field_text(node_id, "type")
+        let explicit_type = self
+            .field_text(node_id, "type")
             .or_else(|| parent.and_then(|id| self.field_text(id, "type")))
             .filter(|name| !is_dynamic_type(name));
         let initializer = self.field_child(node_id, "value");
         let inferred_type = initializer.and_then(|id| self.infer_type(id));
         let type_name = explicit_type.or(inferred_type);
         self.add_symbol(
-            node_id, name_node, kind, scope_id, type_name, None,
-            None, class_name.map(str::to_owned), Vec::new(),
+            node_id,
+            name_node,
+            kind,
+            scope_id,
+            type_name,
+            None,
+            None,
+            class_name.map(str::to_owned),
+            Vec::new(),
         );
     }
 
     fn add_import(&mut self, node_id: usize, scope_id: usize) {
-        let Some(qualified_name) = self.field_text(node_id, "name") else { return; };
-        let alias = self.field_text(node_id, "alias")
+        let Some(qualified_name) = self.field_text(node_id, "name") else {
+            return;
+        };
+        let alias = self
+            .field_text(node_id, "alias")
             .or_else(|| qualified_name.rsplit('.').next().map(str::to_owned))
             .unwrap_or_default();
         let name_node = self.field_child(node_id, "alias").or_else(|| {
             let qualified_name_node = self.field_child(node_id, "name")?;
-            self.nodes[qualified_name_node].children.iter().rev().copied()
+            self.nodes[qualified_name_node]
+                .children
+                .iter()
+                .rev()
+                .copied()
                 .find(|child| self.nodes[*child].kind == "identifier")
         });
-        let Some(name_node) = name_node else { return; };
+        let Some(name_node) = name_node else {
+            return;
+        };
         self.model.imports.push(ImportBinding {
             name: alias.clone(),
             qualified_name: qualified_name.clone(),
             range: self.nodes[name_node].range.clone(),
         });
         self.add_symbol(
-            node_id, name_node, SymbolKind::Import, scope_id,
-            Some(qualified_name), None, None, None, Vec::new(),
+            node_id,
+            name_node,
+            SymbolKind::Import,
+            scope_id,
+            Some(qualified_name),
+            None,
+            None,
+            None,
+            Vec::new(),
         );
     }
 
     fn method_parameters(&self, node_id: usize) -> Vec<Parameter> {
-        let Some(parameters_id) = self.field_child(node_id, "parameters") else { return Vec::new(); };
-        self.nodes[parameters_id].children.iter().filter_map(|child| {
-            let node = &self.nodes[*child];
-            if node.kind != "formal_parameter" {
-                return None;
-            }
-            let name = self.field_text(*child, "name")?;
-            let type_name = self.field_text(*child, "type").filter(|name| !is_dynamic_type(name));
-            Some(Parameter {
-                name,
-                type_name,
-                required: self.field_child(*child, "default").is_none(),
-                varargs: node.children.iter().any(|id| self.nodes[*id].kind == "varargs_type"),
+        let Some(parameters_id) = self.field_child(node_id, "parameters") else {
+            return Vec::new();
+        };
+        self.nodes[parameters_id]
+            .children
+            .iter()
+            .filter_map(|child| {
+                let node = &self.nodes[*child];
+                if node.kind != "formal_parameter" {
+                    return None;
+                }
+                let name = self.field_text(*child, "name")?;
+                let type_name = self
+                    .field_text(*child, "type")
+                    .filter(|name| !is_dynamic_type(name));
+                Some(Parameter {
+                    name,
+                    type_name,
+                    required: self.field_child(*child, "default").is_none(),
+                    varargs: node
+                        .children
+                        .iter()
+                        .any(|id| self.nodes[*id].kind == "varargs_type"),
+                })
             })
-        }).collect()
+            .collect()
     }
 
     fn resolve_assignments(&mut self) {
-        let assignments = self.nodes.iter().enumerate()
+        let assignments = self
+            .nodes
+            .iter()
+            .enumerate()
             .filter(|(_, node)| node.kind == "assignment_expression")
             .filter_map(|(id, _node)| {
                 let left = self.child_field(id, "left")?;
@@ -501,10 +653,21 @@ impl Builder<'_> {
             .collect::<Vec<_>>();
         for (left, right) in assignments {
             let name = self.node_text(left);
-            let Some(scope_id) = self.model.node_scopes.get(left).copied() else { continue; };
+            let Some(scope_id) = self.model.node_scopes.get(left).copied() else {
+                continue;
+            };
             let position = self.nodes[left].range.bytes.start;
-            let Some(type_name) = self.infer_type(right) else { continue; };
-            if let Some(symbol_id) = self.lookup_symbol(&name, scope_id, position, ReferenceKind::Variable, None, &[]) {
+            let Some(type_name) = self.infer_type(right) else {
+                continue;
+            };
+            if let Some(symbol_id) = self.lookup_symbol(
+                &name,
+                scope_id,
+                position,
+                ReferenceKind::Variable,
+                None,
+                &[],
+            ) {
                 if self.model.symbols[symbol_id].type_name.is_none() {
                     self.model.symbols[symbol_id].type_name = Some(type_name);
                 }
@@ -515,7 +678,9 @@ impl Builder<'_> {
     fn collect_references(&mut self) {
         for node_id in 0..self.nodes.len() {
             let node = &self.nodes[node_id];
-            let Some(kind) = self.reference_kind(node_id) else { continue; };
+            let Some(kind) = self.reference_kind(node_id) else {
+                continue;
+            };
             let name = self.node_text(node_id);
             if name.is_empty() || is_keyword(&name) {
                 continue;
@@ -532,7 +697,12 @@ impl Builder<'_> {
                 Vec::new()
             };
             let candidates = self.lookup_candidates(
-                &name, scope_id, node.range.bytes.start, kind, argument_count, &argument_types,
+                &name,
+                scope_id,
+                node.range.bytes.start,
+                kind,
+                argument_count,
+                &argument_types,
             );
             let resolved_symbol = (candidates.len() == 1).then(|| candidates[0]);
             self.model.references.push(Reference {
@@ -555,7 +725,9 @@ impl Builder<'_> {
         if node.kind != "identifier" {
             return None;
         }
-        let Some(parent_id) = node.parent else { return None; };
+        let Some(parent_id) = node.parent else {
+            return None;
+        };
         let parent = &self.nodes[parent_id];
         if node.field_name.as_deref() == Some("name")
             || node.field_name.as_deref() == Some("alias")
@@ -563,20 +735,31 @@ impl Builder<'_> {
         {
             return None;
         }
-        if matches!(parent.kind.as_str(),
-            "class_declaration" | "interface_declaration" | "enum_declaration"
-            | "record_declaration" | "trait_declaration" | "method_declaration"
-            | "constructor_declaration" | "variable_declarator" | "formal_parameter"
-            | "closure_parameter" | "for_in_statement" | "package_declaration" | "import_declaration"
-            | "annotation_type_declaration")
-        {
+        if matches!(
+            parent.kind.as_str(),
+            "class_declaration"
+                | "interface_declaration"
+                | "enum_declaration"
+                | "record_declaration"
+                | "trait_declaration"
+                | "method_declaration"
+                | "constructor_declaration"
+                | "variable_declarator"
+                | "formal_parameter"
+                | "closure_parameter"
+                | "for_in_statement"
+                | "package_declaration"
+                | "import_declaration"
+                | "annotation_type_declaration"
+        ) {
             return None;
         }
         if self.has_ancestor_kind(node_id, &["import_declaration", "package_declaration"]) {
             return None;
         }
         if parent.kind == "field_access" && node.field_name.as_deref() == Some("field") {
-            let receiver = self.field_child(parent_id, "object")
+            let receiver = self
+                .field_child(parent_id, "object")
                 .map(|object| self.node_text(object));
             if receiver.as_deref() == Some("this") {
                 if parent.field_name.as_deref() == Some("function") {
@@ -601,7 +784,14 @@ impl Builder<'_> {
         argument_count: Option<usize>,
         argument_types: &[Option<String>],
     ) -> Option<usize> {
-        let candidates = self.lookup_candidates(name, scope_id, position, kind, argument_count, argument_types);
+        let candidates = self.lookup_candidates(
+            name,
+            scope_id,
+            position,
+            kind,
+            argument_count,
+            argument_types,
+        );
         (candidates.len() == 1).then_some(candidates[0])
     }
 
@@ -616,33 +806,54 @@ impl Builder<'_> {
     ) -> Vec<usize> {
         loop {
             let scope = &self.model.scopes[scope_id];
-            let mut candidates = scope.symbols.iter().copied().filter(|id| {
-                let symbol = &self.model.symbols[*id];
-                symbol.name == name && match kind {
-                    ReferenceKind::Type => matches!(symbol.kind, SymbolKind::Class | SymbolKind::Import),
-                    ReferenceKind::MethodCall => symbol.kind.is_callable(),
-                    ReferenceKind::Variable => matches!(symbol.kind,
-                        SymbolKind::Local | SymbolKind::Parameter | SymbolKind::Field
-                        | SymbolKind::Property),
-                } && (!matches!(symbol.kind, SymbolKind::Local | SymbolKind::Parameter)
-                    || symbol.range.bytes.start <= position)
-            }).collect::<Vec<_>>();
+            let mut candidates = scope
+                .symbols
+                .iter()
+                .copied()
+                .filter(|id| {
+                    let symbol = &self.model.symbols[*id];
+                    symbol.name == name
+                        && match kind {
+                            ReferenceKind::Type => {
+                                matches!(symbol.kind, SymbolKind::Class | SymbolKind::Import)
+                            }
+                            ReferenceKind::MethodCall => symbol.kind.is_callable(),
+                            ReferenceKind::Variable => matches!(
+                                symbol.kind,
+                                SymbolKind::Local
+                                    | SymbolKind::Parameter
+                                    | SymbolKind::Field
+                                    | SymbolKind::Property
+                            ),
+                        }
+                        && (!matches!(symbol.kind, SymbolKind::Local | SymbolKind::Parameter)
+                            || symbol.range.bytes.start <= position)
+                })
+                .collect::<Vec<_>>();
             if !candidates.is_empty() {
                 if kind == ReferenceKind::MethodCall {
                     if let Some(count) = argument_count {
-                        let matching = candidates.iter().copied().filter(|id| {
-                            accepts_arguments(&self.model.symbols[*id], count, argument_types)
-                        }).collect::<Vec<_>>();
+                        let matching = candidates
+                            .iter()
+                            .copied()
+                            .filter(|id| {
+                                accepts_arguments(&self.model.symbols[*id], count, argument_types)
+                            })
+                            .collect::<Vec<_>>();
                         candidates = matching;
                     }
                 }
                 if kind == ReferenceKind::Variable {
-                    candidates.sort_by_key(|id| std::cmp::Reverse(self.model.symbols[*id].range.bytes.start));
+                    candidates.sort_by_key(|id| {
+                        std::cmp::Reverse(self.model.symbols[*id].range.bytes.start)
+                    });
                     return candidates.into_iter().take(1).collect();
                 }
                 return candidates;
             }
-            let Some(parent) = scope.parent else { break; };
+            let Some(parent) = scope.parent else {
+                break;
+            };
             scope_id = parent;
         }
         Vec::new()
@@ -669,13 +880,25 @@ impl Builder<'_> {
     fn call_argument_count(&self, function_node: usize) -> Option<usize> {
         let invocation_id = self.call_node(function_node)?;
         let arguments = self.child_field(invocation_id, "arguments")?;
-        Some(self.nodes[arguments].children.iter().filter(|id| self.nodes[**id].named).count())
+        Some(
+            self.nodes[arguments]
+                .children
+                .iter()
+                .filter(|id| self.nodes[**id].named)
+                .count(),
+        )
     }
 
     fn call_argument_types(&self, function_node: usize) -> Vec<Option<String>> {
-        let Some(invocation_id) = self.call_node(function_node) else { return Vec::new(); };
-        let Some(arguments) = self.child_field(invocation_id, "arguments") else { return Vec::new(); };
-        self.nodes[arguments].children.iter()
+        let Some(invocation_id) = self.call_node(function_node) else {
+            return Vec::new();
+        };
+        let Some(arguments) = self.child_field(invocation_id, "arguments") else {
+            return Vec::new();
+        };
+        self.nodes[arguments]
+            .children
+            .iter()
             .filter(|id| self.nodes[**id].named)
             .map(|id| self.infer_type(*id))
             .collect()
@@ -702,15 +925,16 @@ impl Builder<'_> {
             "list_literal" => Some("List".into()),
             "map_literal" => Some("Map".into()),
             "closure" => Some("Closure".into()),
-            "object_creation_expression" | "array_creation_expression" | "cast_expression" => {
-                self.field_text(node_id, "type").filter(|name| !is_dynamic_type(name))
-            }
+            "object_creation_expression" | "array_creation_expression" | "cast_expression" => self
+                .field_text(node_id, "type")
+                .filter(|name| !is_dynamic_type(name)),
             "method_invocation" => {
                 let function = self.field_child(node_id, "function")?;
                 let function_name_node = if self.nodes[function].kind == "identifier" {
                     function
                 } else if self.nodes[function].kind == "field_access" {
-                    let receiver = self.field_child(function, "object")
+                    let receiver = self
+                        .field_child(function, "object")
                         .map(|object| self.node_text(object));
                     if receiver.as_deref() != Some("this") {
                         return None;
@@ -724,8 +948,12 @@ impl Builder<'_> {
                 let argument_count = self.call_argument_count(function_name_node);
                 let argument_types = self.call_argument_types(function_name_node);
                 let candidates = self.lookup_candidates(
-                    &name, scope_id, node.range.bytes.start, ReferenceKind::MethodCall,
-                    argument_count, &argument_types,
+                    &name,
+                    scope_id,
+                    node.range.bytes.start,
+                    ReferenceKind::MethodCall,
+                    argument_count,
+                    &argument_types,
                 );
                 if candidates.len() == 1 {
                     self.model.symbols[candidates[0]].type_name.clone()
@@ -733,21 +961,33 @@ impl Builder<'_> {
                     None
                 }
             }
-            "parenthesized_expression" => node.children.iter()
+            "parenthesized_expression" => node
+                .children
+                .iter()
                 .find_map(|child| self.infer_type(*child)),
             "identifier" => {
                 let name = self.node_text(node_id);
                 let scope_id = self.model.node_scopes.get(node_id).copied()?;
                 let position = node.range.bytes.start;
-                self.lookup_symbol(&name, scope_id, position, ReferenceKind::Variable, None, &[])
-                    .and_then(|id| self.model.symbols[id].type_name.clone())
+                self.lookup_symbol(
+                    &name,
+                    scope_id,
+                    position,
+                    ReferenceKind::Variable,
+                    None,
+                    &[],
+                )
+                .and_then(|id| self.model.symbols[id].type_name.clone())
             }
             _ => None,
         }
     }
 
     fn field_child(&self, node_id: usize, field: &str) -> Option<usize> {
-        self.nodes[node_id].children.iter().copied()
+        self.nodes[node_id]
+            .children
+            .iter()
+            .copied()
             .find(|child| self.nodes[*child].field_name.as_deref() == Some(field))
     }
 
@@ -756,17 +996,25 @@ impl Builder<'_> {
     }
 
     fn field_text(&self, node_id: usize, field: &str) -> Option<String> {
-        self.field_child(node_id, field).map(|child| self.node_text(child))
+        self.field_child(node_id, field)
+            .map(|child| self.node_text(child))
     }
 
     fn field_children(&self, node_id: usize, field: &str) -> Vec<usize> {
-        self.nodes[node_id].children.iter().copied()
+        self.nodes[node_id]
+            .children
+            .iter()
+            .copied()
             .filter(|child| self.nodes[*child].field_name.as_deref() == Some(field))
             .collect()
     }
 
     fn node_text(&self, node_id: usize) -> String {
-        self.source.get(self.nodes[node_id].range.bytes.clone()).unwrap_or_default().trim().to_owned()
+        self.source
+            .get(self.nodes[node_id].range.bytes.clone())
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
     }
 
     fn has_ancestor_kind(&self, node_id: usize, kinds: &[&str]) -> bool {
@@ -782,8 +1030,15 @@ impl Builder<'_> {
 }
 
 fn is_class_declaration(kind: &str) -> bool {
-    matches!(kind, "class_declaration" | "interface_declaration" | "enum_declaration"
-        | "record_declaration" | "trait_declaration" | "annotation_type_declaration")
+    matches!(
+        kind,
+        "class_declaration"
+            | "interface_declaration"
+            | "enum_declaration"
+            | "record_declaration"
+            | "trait_declaration"
+            | "annotation_type_declaration"
+    )
 }
 
 fn is_dynamic_type(name: &str) -> bool {
@@ -791,22 +1046,56 @@ fn is_dynamic_type(name: &str) -> bool {
 }
 
 fn is_keyword(name: &str) -> bool {
-    matches!(name, "this" | "super" | "new" | "return" | "throw" | "true" | "false"
-        | "null" | "instanceof" | "in" | "as" | "def" | "class" | "interface"
-        | "trait" | "enum" | "package" | "import" | "void" | "static" | "final")
+    matches!(
+        name,
+        "this"
+            | "super"
+            | "new"
+            | "return"
+            | "throw"
+            | "true"
+            | "false"
+            | "null"
+            | "instanceof"
+            | "in"
+            | "as"
+            | "def"
+            | "class"
+            | "interface"
+            | "trait"
+            | "enum"
+            | "package"
+            | "import"
+            | "void"
+            | "static"
+            | "final"
+    )
 }
 
 fn accepts_arguments(symbol: &Symbol, count: usize, argument_types: &[Option<String>]) -> bool {
-    let required = symbol.parameters.iter().filter(|parameter| parameter.required && !parameter.varargs).count();
+    let required = symbol
+        .parameters
+        .iter()
+        .filter(|parameter| parameter.required && !parameter.varargs)
+        .count();
     let has_varargs = symbol.parameters.iter().any(|parameter| parameter.varargs);
     if count < required || (!has_varargs && count > symbol.parameters.len()) {
         return false;
     }
-    symbol.parameters.iter().take(count).enumerate().all(|(index, parameter)| {
-        let Some(argument_type) = argument_types.get(index).and_then(Option::as_deref) else { return true; };
-        let Some(parameter_type) = parameter.type_name.as_deref() else { return true; };
-        types_compatible(argument_type, parameter_type)
-    })
+    symbol
+        .parameters
+        .iter()
+        .take(count)
+        .enumerate()
+        .all(|(index, parameter)| {
+            let Some(argument_type) = argument_types.get(index).and_then(Option::as_deref) else {
+                return true;
+            };
+            let Some(parameter_type) = parameter.type_name.as_deref() else {
+                return true;
+            };
+            types_compatible(argument_type, parameter_type)
+        })
 }
 
 fn types_compatible(actual: &str, expected: &str) -> bool {
@@ -830,12 +1119,27 @@ fn normalize_type_name(name: &str) -> &str {
     }
 }
 
-fn format_signature(name: &str, return_type: Option<&str>, parameters: &[Parameter], constructor: bool) -> String {
-    let parameters = parameters.iter().map(|parameter| {
-        let type_name = parameter.type_name.as_deref().unwrap_or("def");
-        let suffix = if parameter.varargs { "..." } else if !parameter.required { " = …" } else { "" };
-        format!("{type_name} {}{suffix}", parameter.name)
-    }).collect::<Vec<_>>().join(", ");
+fn format_signature(
+    name: &str,
+    return_type: Option<&str>,
+    parameters: &[Parameter],
+    constructor: bool,
+) -> String {
+    let parameters = parameters
+        .iter()
+        .map(|parameter| {
+            let type_name = parameter.type_name.as_deref().unwrap_or("def");
+            let suffix = if parameter.varargs {
+                "..."
+            } else if !parameter.required {
+                " = …"
+            } else {
+                ""
+            };
+            format!("{type_name} {}{suffix}", parameter.name)
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
     if constructor {
         format!("{name}({parameters})")
     } else if let Some(return_type) = return_type {
@@ -910,13 +1214,25 @@ impl WorkspaceIndex {
     }
 
     pub fn find_qualified_class(&self, name: &str) -> Vec<IndexedSymbol> {
-        self.classes_by_qualified_name.get(name).cloned().unwrap_or_default()
+        self.classes_by_qualified_name
+            .get(name)
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub fn all_classes(&self) -> Vec<IndexedSymbol> {
-        let mut classes = self.classes_by_name.values().flatten().cloned().collect::<Vec<_>>();
-        classes.sort_by(|left, right| left.symbol.name.cmp(&right.symbol.name)
-            .then_with(|| left.uri.cmp(&right.uri)));
+        let mut classes = self
+            .classes_by_name
+            .values()
+            .flatten()
+            .cloned()
+            .collect::<Vec<_>>();
+        classes.sort_by(|left, right| {
+            left.symbol
+                .name
+                .cmp(&right.symbol.name)
+                .then_with(|| left.uri.cmp(&right.uri))
+        });
         classes
     }
 
@@ -926,18 +1242,30 @@ impl WorkspaceIndex {
             if symbol.kind != SymbolKind::Class {
                 continue;
             }
-            let indexed = IndexedSymbol { uri: uri.to_owned(), symbol: symbol.clone() };
-            self.classes_by_name.entry(symbol.name.clone()).or_default().push(indexed.clone());
+            let indexed = IndexedSymbol {
+                uri: uri.to_owned(),
+                symbol: symbol.clone(),
+            };
+            self.classes_by_name
+                .entry(symbol.name.clone())
+                .or_default()
+                .push(indexed.clone());
             if let Some(name) = &symbol.qualified_name {
-                self.classes_by_qualified_name.entry(name.clone()).or_default().push(indexed.clone());
+                self.classes_by_qualified_name
+                    .entry(name.clone())
+                    .or_default()
+                    .push(indexed.clone());
             }
             document_entries.push(indexed);
         }
-        self.class_entries_by_uri.insert(uri.to_owned(), document_entries);
+        self.class_entries_by_uri
+            .insert(uri.to_owned(), document_entries);
     }
 
     fn remove_class_entries(&mut self, uri: &str) {
-        let Some(entries) = self.class_entries_by_uri.remove(uri) else { return; };
+        let Some(entries) = self.class_entries_by_uri.remove(uri) else {
+            return;
+        };
         for entry in entries {
             let name = entry.symbol.name;
             let name_is_empty = self.classes_by_name.get_mut(&name).is_some_and(|bucket| {
@@ -948,10 +1276,13 @@ impl WorkspaceIndex {
                 self.classes_by_name.remove(&name);
             }
             if let Some(qualified_name) = entry.symbol.qualified_name {
-                let qualified_name_is_empty = self.classes_by_qualified_name.get_mut(&qualified_name).is_some_and(|bucket| {
-                    bucket.retain(|candidate| candidate.uri != uri);
-                    bucket.is_empty()
-                });
+                let qualified_name_is_empty = self
+                    .classes_by_qualified_name
+                    .get_mut(&qualified_name)
+                    .is_some_and(|bucket| {
+                        bucket.retain(|candidate| candidate.uri != uri);
+                        bucket.is_empty()
+                    });
                 if qualified_name_is_empty {
                     self.classes_by_qualified_name.remove(&qualified_name);
                 }
@@ -963,7 +1294,11 @@ impl WorkspaceIndex {
         self.classes_by_name.clear();
         self.classes_by_qualified_name.clear();
         self.class_entries_by_uri.clear();
-        let documents = self.documents.iter().map(|(uri, model)| (uri.clone(), model.clone())).collect::<Vec<_>>();
+        let documents = self
+            .documents
+            .iter()
+            .map(|(uri, model)| (uri.clone(), model.clone()))
+            .collect::<Vec<_>>();
         for (uri, model) in documents {
             self.add_class_entries(&uri, &model);
         }
@@ -980,7 +1315,11 @@ mod tests {
     }
 
     fn symbols<'a>(model: &'a SemanticModel, name: &str) -> Vec<&'a Symbol> {
-        model.symbols.iter().filter(|symbol| symbol.name == name).collect()
+        model
+            .symbols
+            .iter()
+            .filter(|symbol| symbol.name == name)
+            .collect()
     }
 
     #[test]
@@ -995,13 +1334,21 @@ mod tests {
         assert_eq!(field.type_name.as_deref(), Some("String"));
         assert_eq!(parameter.kind, SymbolKind::Parameter);
         assert_eq!(&source[parameter.range.bytes.clone()], "value");
-        let reference = model.references.iter().find(|reference| {
-            reference.name == "value" && reference.range.bytes.start > parameter.range.bytes.start
-        }).unwrap();
+        let reference = model
+            .references
+            .iter()
+            .find(|reference| {
+                reference.name == "value"
+                    && reference.range.bytes.start > parameter.range.bytes.start
+            })
+            .unwrap();
         assert_eq!(reference.resolved_symbol, Some(parameter.id));
         assert_eq!(&source[reference.range.bytes.clone()], "value");
-        let field_reference = model.references.iter()
-            .find(|reference| reference.name == "endpoint").unwrap();
+        let field_reference = model
+            .references
+            .iter()
+            .find(|reference| reference.name == "endpoint")
+            .unwrap();
         assert_eq!(field_reference.resolved_symbol, Some(field.id));
     }
 
@@ -1011,10 +1358,15 @@ mod tests {
         let model = model(source);
         let declarations = symbols(&model, "value");
         assert_eq!(declarations.len(), 2);
-        let references = model.references.iter().filter(|reference| reference.name == "value").collect::<Vec<_>>();
+        let references = model
+            .references
+            .iter()
+            .filter(|reference| reference.name == "value")
+            .collect::<Vec<_>>();
         assert_eq!(references.len(), 2);
         assert_ne!(references[0].resolved_symbol, references[1].resolved_symbol);
-        let resolved = references.iter()
+        let resolved = references
+            .iter()
             .filter_map(|reference| reference.resolved_symbol)
             .filter_map(|id| model.symbol(id))
             .filter_map(|symbol| symbol.type_name.as_deref())
@@ -1025,18 +1377,30 @@ mod tests {
 
     #[test]
     fn closure_and_method_parameters_have_distinct_lexical_scopes() {
-        let source = "def outer(String value) { [1].each { item -> println item; println value } }\n";
+        let source =
+            "def outer(String value) { [1].each { item -> println item; println value } }\n";
         let model = model(source);
-        assert!(symbols(&model, "value").iter().any(|symbol| symbol.kind == SymbolKind::Parameter));
-        assert!(symbols(&model, "item").iter().any(|symbol| symbol.kind == SymbolKind::Parameter));
-        let references = model.references.iter().filter(|reference| reference.name == "item" || reference.name == "value").collect::<Vec<_>>();
+        assert!(symbols(&model, "value")
+            .iter()
+            .any(|symbol| symbol.kind == SymbolKind::Parameter));
+        assert!(symbols(&model, "item")
+            .iter()
+            .any(|symbol| symbol.kind == SymbolKind::Parameter));
+        let references = model
+            .references
+            .iter()
+            .filter(|reference| reference.name == "item" || reference.name == "value")
+            .collect::<Vec<_>>();
         assert_eq!(references.len(), 2);
-        assert!(references.iter().all(|reference| reference.resolved_symbol.is_some()));
+        assert!(references
+            .iter()
+            .all(|reference| reference.resolved_symbol.is_some()));
     }
 
     #[test]
     fn imports_and_nested_classes_have_qualified_names() {
-        let source = "package demo\nimport java.util.Date as Clock\nclass Outer { class Inner {} }\n";
+        let source =
+            "package demo\nimport java.util.Date as Clock\nclass Outer { class Inner {} }\n";
         let model = model(source);
         assert_eq!(model.package_name.as_deref(), Some("demo"));
         let import = symbols(&model, "Clock").into_iter().next().unwrap();
@@ -1050,9 +1414,18 @@ mod tests {
     fn explicit_and_literal_types_are_propagated_but_dynamic_values_stay_unknown() {
         let source = "def name = 'jenkins'\ndef count = 42\ndef service = new Service()\ndef unknown = dynamicCall()\n";
         let model = model(source);
-        assert_eq!(symbols(&model, "name")[0].type_name.as_deref(), Some("String"));
-        assert_eq!(symbols(&model, "count")[0].type_name.as_deref(), Some("Integer"));
-        assert_eq!(symbols(&model, "service")[0].type_name.as_deref(), Some("Service"));
+        assert_eq!(
+            symbols(&model, "name")[0].type_name.as_deref(),
+            Some("String")
+        );
+        assert_eq!(
+            symbols(&model, "count")[0].type_name.as_deref(),
+            Some("Integer")
+        );
+        assert_eq!(
+            symbols(&model, "service")[0].type_name.as_deref(),
+            Some("Service")
+        );
         assert_eq!(symbols(&model, "unknown")[0].type_name, None);
     }
 
@@ -1061,29 +1434,48 @@ mod tests {
         let model = model(
             "class Factory { Service create() { new Service() } void run() { def service = create() } }\nclass Service {}\n",
         );
-        assert_eq!(symbols(&model, "service")[0].type_name.as_deref(), Some("Service"));
+        assert_eq!(
+            symbols(&model, "service")[0].type_name.as_deref(),
+            Some("Service")
+        );
     }
 
     #[test]
     fn assignment_propagates_a_known_type_to_an_untyped_local() {
         let model = model("def value\nvalue = 'assigned'\n");
-        assert_eq!(symbols(&model, "value")[0].type_name.as_deref(), Some("String"));
+        assert_eq!(
+            symbols(&model, "value")[0].type_name.as_deref(),
+            Some("String")
+        );
     }
 
     #[test]
     fn overload_candidates_use_known_argument_types_without_guessing_dynamic_calls() {
         let source = "class Sender {\n void send(String value) {}\n void send(Integer value) {}\n void run() { send('x'); send(dynamicCall()) }\n}\n";
         let model = model(source);
-        let calls = model.references.iter().filter(|reference| {
-            reference.kind == ReferenceKind::MethodCall && reference.name == "send"
-        }).collect::<Vec<_>>();
+        let calls = model
+            .references
+            .iter()
+            .filter(|reference| {
+                reference.kind == ReferenceKind::MethodCall && reference.name == "send"
+            })
+            .collect::<Vec<_>>();
         assert_eq!(calls.len(), 2);
-        let string_call = calls.iter().find(|call| {
-            call.resolved_symbol.and_then(|id| model.symbol(id))
-                .is_some_and(|symbol| symbol.parameters[0].type_name.as_deref() == Some("String"))
-        }).unwrap();
+        let string_call = calls
+            .iter()
+            .find(|call| {
+                call.resolved_symbol
+                    .and_then(|id| model.symbol(id))
+                    .is_some_and(|symbol| {
+                        symbol.parameters[0].type_name.as_deref() == Some("String")
+                    })
+            })
+            .unwrap();
         assert!(string_call.resolved_symbol.is_some());
-        let dynamic_call = calls.iter().find(|call| call.candidates.len() == 2).unwrap();
+        let dynamic_call = calls
+            .iter()
+            .find(|call| call.candidates.len() == 2)
+            .unwrap();
         assert!(dynamic_call.resolved_symbol.is_none());
     }
 
@@ -1091,7 +1483,8 @@ mod tests {
     fn measures_analysis_on_a_representative_shared_library_workspace() {
         use std::time::Instant;
 
-        let source = include_str!("../../../tests/fixtures/groovy-parser-spike/SharedLibrary.groovy");
+        let source =
+            include_str!("../../../tests/fixtures/groovy-parser-spike/SharedLibrary.groovy");
         let started = Instant::now();
         let mut documents = Vec::new();
         for index in 0..32 {
@@ -1114,9 +1507,21 @@ mod tests {
     #[test]
     fn workspace_index_replaces_and_removes_changed_documents() {
         let mut index = WorkspaceIndex::default();
-        index.update_source("file:///workspace/A.groovy", "package demo\nclass A {}\n", PositionEncoding::Utf16).unwrap();
+        index
+            .update_source(
+                "file:///workspace/A.groovy",
+                "package demo\nclass A {}\n",
+                PositionEncoding::Utf16,
+            )
+            .unwrap();
         assert_eq!(index.find_qualified_class("demo.A").len(), 1);
-        index.update_source("file:///workspace/A.groovy", "package demo\nclass B {}\n", PositionEncoding::Utf16).unwrap();
+        index
+            .update_source(
+                "file:///workspace/A.groovy",
+                "package demo\nclass B {}\n",
+                PositionEncoding::Utf16,
+            )
+            .unwrap();
         assert!(index.find_qualified_class("demo.A").is_empty());
         assert_eq!(index.find_qualified_class("demo.B").len(), 1);
         index.remove("file:///workspace/A.groovy");
