@@ -11,7 +11,7 @@ The extension requires two separate runtime inputs:
 
 Configure `jenkinsKnowledge.serverPath` and `jenkinsKnowledge.packagePath` as described below. The VSIX does not bundle either dependency.
 
-This is a thin VS Code client for the Rust language server in `crates/jenkins-lsp`. It coexists with installed Groovy tooling; ordinary Groovy parsing and language features remain the responsibility of that tooling. Jenkins catalog completions, hover, navigation, and diagnostics are restricted to Jenkinsfile documents.
+This is a thin VS Code client for the Rust language server in `crates/jenkins-lsp`. It coexists with installed Groovy tooling; ordinary Groovy parsing and language features remain the responsibility of that tooling. Jenkinsfile documents receive Pipeline catalog intelligence. Shared Library `.groovy` sources receive catalog features only when their local Git remote and repository-relative path match a pinned source file in the selected Knowledge Package; unrelated Groovy files remain isolated.
 
 ## Build
 
