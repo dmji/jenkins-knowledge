@@ -4,6 +4,7 @@ set -eu
 rust_ci=".github/workflows/rust-ci.yml"
 integration=".github/workflows/jenkins-2-356-integration.yml"
 prebuilt=".github/workflows/prebuilt-package.yml"
+demo=".github/workflows/jenkins-demo.yml"
 
 if grep -Eiq 'macos|aarch64|arm64' "$rust_ci" "$prebuilt"; then
   echo "Unsupported macOS/ARM targets must not appear in CI or release workflows." >&2
@@ -22,6 +23,10 @@ grep -q 'cancel-in-progress: true' "$prebuilt"
 grep -q 'paths:' "$rust_ci"
 grep -q 'paths:' "$integration"
 grep -q 'paths:' "$prebuilt"
+grep -q 'paths:' "$demo"
+grep -q 'schedule:' "$demo"
+grep -q 'workflow_dispatch:' "$demo"
+grep -q 'cancel-in-progress: true' "$demo"
 
 if grep -q 'demo-environment:' "$integration"; then
   echo "The Compose demo must not run in the pull-request Jenkins integration workflow." >&2
