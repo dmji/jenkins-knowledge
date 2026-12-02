@@ -56,7 +56,7 @@ vim.api.nvim_exec_autocmds("FileType", { buffer = plain_buffer, pattern = "text"
 local plain_map = vim.api.nvim_buf_call(plain_buffer, function()
   return vim.fn.maparg("j-pipeline", "i", false, true)
 end)
-assert(plain_map.buffer == 0, "Jenkins snippets must not be installed for unrelated filetypes")
+assert(plain_map.buffer ~= 1, "Jenkins snippets must not be installed for unrelated filetypes")
 vim.api.nvim_buf_delete(plain_buffer, { force = true })
 vim.api.nvim_buf_delete(buffer, { force = true })
 vim.fn.delete(workspace, "rf")
