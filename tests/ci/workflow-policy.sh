@@ -1,0 +1,38 @@
+#!/usr/bin/env sh
+set -eu
+
+rust_ci=".github/workflows/rust-ci.yml"
+integration=".github/workflows/jenkins-2-356-integration.yml"
+prebuilt=".github/workflows/prebuilt-package.yml"
+
+if grep -Eiq 'macos|aarch64|arm64' "$rust_ci" "$prebuilt"; then
+  echo "Unsupported macOS/ARM targets must not appear in CI or release workflows." >&2
+  exit 1
+fi
+
+[ "$(grep -c '^          - platform:' "$prebuilt")" -eq 2 ]
+grep -q 'platform: linux-x86_64' "$prebuilt"
+grep -q 'platform: windows-x86_64' "$prebuilt"
+grep -q 'runs-on: windows-latest' "$rust_ci"
+grep -q 'runs-on: ubuntu-latest' "$rust_ci"
+
+grep -q 'cancel-in-progress: true' "$rust_ci"
+grep -q 'cancel-in-progress: true' "$integration"
+grep -q 'cancel-in-progress: true' "$prebuilt"
+grep -q 'paths:' "$rust_ci"
+grep -q 'paths:' "$integration"
+grep -q 'paths:' "$prebuilt"
+
+if grep -q 'demo-environment:' "$integration"; then
+  echo "The Compose demo must not run in the pull-request Jenkins integration workflow." >&2
+  exit 1
+fi
+grep -q 'demo-environment' "$prebuilt"
+grep -q 'needs: \[build-prebuilt-package, build-runtime-binaries, build-vscode-extension, demo-environment\]' "$prebuilt"
+
+[ "$(grep -c '@vscode/vsce' "$rust_ci")" -eq 1 ]
+[ "$(grep -c '@vscode/vsce' "$prebuilt")" -eq 1 ]
+grep -q 'jenkins-knowledge-0.1.0.vsix' "$rust_ci"
+grep -q 'jenkins-knowledge-0.1.0.vsix' "$prebuilt"
+
+echo "CI platform and workflow policy checks passed"
