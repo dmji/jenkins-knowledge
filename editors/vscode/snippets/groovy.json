@@ -1,0 +1,111 @@
+{
+  "Groovy if": {
+    "prefix": "g-if",
+    "body": [
+      "if (${1:condition}) {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Groovy if block"
+  },
+  "Groovy if else": {
+    "prefix": "g-ife",
+    "body": [
+      "if (${1:condition}) {",
+      "    ${2:// true branch}",
+      "} else {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Groovy if/else block"
+  },
+  "Groovy switch": {
+    "prefix": "g-switch",
+    "body": [
+      "switch (${1:value}) {",
+      "    case ${2:caseValue}:",
+      "        ${3:break}",
+      "    default:",
+      "        ${0}",
+      "}"
+    ],
+    "description": "Groovy switch statement"
+  },
+  "Groovy for loop": {
+    "prefix": "g-for",
+    "body": [
+      "for (${1:item} in ${2:items}) {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Groovy for-in loop"
+  },
+  "Groovy each closure": {
+    "prefix": "g-each",
+    "body": [
+      "${1:items}.each { ${2:item} ->",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Groovy each closure"
+  },
+  "Groovy closure": {
+    "prefix": "g-closure",
+    "body": [
+      "${1:name} = { ${2:args} ->",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Groovy closure"
+  },
+  "Groovy method": {
+    "prefix": "g-def",
+    "body": [
+      "${1:def} ${2:name}(${3:args}) {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Groovy method"
+  },
+  "Groovy try catch finally": {
+    "prefix": "g-try",
+    "body": [
+      "try {",
+      "    ${1:// operation}",
+      "} catch (${2:Exception} ${3:error}) {",
+      "    ${4:// handle error}",
+      "} finally {",
+      "    ${0:// cleanup}",
+      "}"
+    ],
+    "description": "Groovy try/catch/finally"
+  },
+  "Groovy list": {
+    "prefix": "g-list",
+    "body": [
+      "def ${1:items} = [${2}]$0"
+    ],
+    "description": "Groovy list literal"
+  },
+  "Groovy map": {
+    "prefix": "g-map",
+    "body": [
+      "def ${1:values} = [${2:key}: ${3:value}]$0"
+    ],
+    "description": "Groovy map literal"
+  },
+  "Groovy find": {
+    "prefix": "g-find",
+    "body": [
+      "${1:items}.find { ${2:item} -> ${0:predicate} }"
+    ],
+    "description": "Groovy find collection item"
+  },
+  "Groovy collect": {
+    "prefix": "g-collect",
+    "body": [
+      "${1:items}.collect { ${2:item} -> ${0:expression} }"
+    ],
+    "description": "Groovy collect transformation"
+  }
+}

@@ -60,7 +60,17 @@
           "description": "Expected package profile. A mismatch disables catalog results."
         }
       }
-    }
+    },
+    "snippets": [
+      {
+        "language": "groovy",
+        "path": "./snippets/groovy.json"
+      },
+      {
+        "language": "groovy",
+        "path": "./snippets/jenkinsfile.json"
+      }
+    ]
   },
   "repository": {
     "type": "git",

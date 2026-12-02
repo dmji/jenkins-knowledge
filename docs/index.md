@@ -38,3 +38,8 @@ Both paths produce the same package contract and use the same offline Runtime. T
 ## Publishing
 
 The site is built from `docs/` and deployed by the **Documentation Pages** GitHub Actions workflow. Pull requests validate the site without publishing it; merges to `master` trigger deployment.
+
+
+## Editor snippets
+
+See the [Groovy and Jenkins Pipeline snippet reference](editor-snippets.md) for the package-independent snippets available in VS Code and Neovim.
