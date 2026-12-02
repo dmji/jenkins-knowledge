@@ -28,7 +28,7 @@ local buffer = vim.api.nvim_create_buf(false, true)
 vim.api.nvim_buf_set_name(buffer, workspace .. "/vars/build.groovy")
 local started = false
 config.root_dir(buffer, function(root)
-  assert(type(root) == "string" and root ~= "", "Groovy source should resolve a workspace root")
+  assert(root == workspace, "Shared Library vars/ files should resolve the library root")
   started = true
 end)
 assert(started, "Groovy buffers must reach the LSP so it can match pinned Shared Library source files")
@@ -36,7 +36,7 @@ assert(started, "Groovy buffers must reach the LSP so it can match pinned Shared
 vim.api.nvim_buf_set_name(buffer, workspace .. "/Jenkinsfile")
 started = false
 config.root_dir(buffer, function(root)
-  assert(type(root) == "string" and root ~= "", "Jenkinsfile should resolve a workspace root")
+  assert(root == workspace, "Jenkinsfile should resolve the workspace root")
   started = true
 end)
 assert(started, "Jenkinsfile should start Jenkins Knowledge")
