@@ -1627,6 +1627,10 @@ mod tests {
         assert!(is_shared_library_document(Some(&runtime), &uri, Some(workspace.path())));
         let completion = completion_for_document(Some(&runtime), &uri, "dep", 0, 3, Some(workspace.path()));
         assert!(completion["items"].as_array().unwrap().iter().any(|item| item["label"] == "deployApp"));
+        let hover_result = hover(Some(&runtime), Some("deployApp".into()));
+        assert!(hover_result["contents"]["value"].as_str().unwrap().contains("Fixture Shared Library"));
+        let definitions = definition(Some(&runtime), Some("deployApp".into()));
+        assert!(definitions.as_array().unwrap().iter().any(|location| location["uri"].as_str().unwrap().contains("vars/deployApp.groovy")));
 
         let unrelated = workspace.path().join("src/Other.groovy");
         fs::create_dir_all(unrelated.parent().unwrap()).unwrap();
