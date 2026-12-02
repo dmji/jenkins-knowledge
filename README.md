@@ -7,9 +7,9 @@ Build and distribute verified Jenkins Pipeline API knowledge for IDEs and AI age
 The application has two deliberately separate stages:
 
 1. **Administrative collection (Builder):** an administrator maintains the controller and Shared Library profile and explicitly runs collection. Builder uses the configured Jenkins/Git credentials, gathers and validates source snapshots, and publishes a versioned Knowledge Package. Refresh is always an explicit administrative action.
-2. **User queries (Runtime, LSP, MCP):** users query a selected, already-built Knowledge Package. This stage is offline and read-only: it does not contact Jenkins or Git, access collection credentials, invoke Builder, refresh data, or mutate the package.
+2. **Developer and agent workflows:** developers use the Runtime CLI through the portable OpenCode Skill, or edit Jenkinsfiles and matching Shared Library Groovy sources through the LSP in VS Code/Neovim. MCP is an optional structured adapter for compatible agents. All consumers use one selected, already-built Knowledge Package; none contacts Jenkins or remote Git, accesses collection credentials, invokes Builder, refreshes data, or mutates the package. The LSP may read local Git configuration to verify that an open Groovy file belongs to a pinned Shared Library snapshot.
 
-The **Catalog** is the canonical, versioned contract between these stages. Profiles select the exact controller snapshot and library revisions included in a package. Generated Groovy stubs, MCP resources, and documentation are derived from the catalog; they are not the source of truth.
+The **Knowledge Package** is the versioned handoff between these stages: manifest, catalog, pinned Shared Library source payloads, provenance, outcomes, and checksums. The **Catalog** remains the canonical symbol/API contract. Profiles select the exact controller snapshot and library revisions included in a package. Groovy stubs, MCP resources, editor completions, and documentation are derived from package evidence; they are not the source of truth.
 
 See [the architecture and trust-boundary document](docs/architecture.md).
 
@@ -119,6 +119,8 @@ cargo --locked run -p jenkins-runtime -- --package target/fixture-package --prof
 cargo --locked run -p jenkins-runtime -- --package target/fixture-package get deployApp
 cargo --locked run -p jenkins-runtime -- --package target/fixture-package examples deployApp
 cargo --locked run -p jenkins-runtime -- --package target/fixture-package step sh
+cargo --locked run -p jenkins-runtime -- --package target/fixture-package source-files --source platform-lib
+cargo --locked run -p jenkins-runtime -- --package target/fixture-package symbol-source platform-lib:deployApp
 ```
 
 The optional `--profile` must match the package manifest; selecting another profile requires selecting its package explicitly. Results include the source snapshot, profile, and confidence.
@@ -174,20 +176,20 @@ An optional Docker Compose environment starts an isolated Jenkins 2.356/Java 17 
 
 ## VS Code integration
 
-The optional VS Code extension adds Jenkins catalog completion and hover information to Groovy documents while leaving ordinary Groovy language features to installed Groovy tooling. The Rust LSP reads one explicitly selected Knowledge Package and supports Pipeline steps and Shared Library APIs.
+The VS Code extension is distributed as one platform-independent VSIX. It uses the platform-specific `jenkins-lsp` executable and an explicitly selected Knowledge Package. The LSP provides Pipeline completion, Signature Help, hover, navigation, and evidence-based diagnostics in Jenkinsfiles. It enables Shared Library completion/hover/navigation/signatures in local `.groovy` files only when the Git remote and repository-relative path match a pinned source snapshot in the selected package; unrelated Groovy projects retain their normal Groovy tooling without Jenkins-specific suggestions. The same LSP features are available in Neovim 0.12.6 through its built-in client.
 
-See [VS Code setup, configuration, limitations, and smoke tests](editors/vscode/README.md). Build the server with `cargo --locked build --release -p jenkins-lsp`.
+Install the VSIX through **Extensions: Install from VSIX...**, then configure `jenkinsKnowledge.serverPath` and `jenkinsKnowledge.packagePath`. See [VS Code setup and smoke tests](editors/vscode/README.md), the [Neovim 0.12.6/LazyVim guide](docs/neovim.md), and the [editor snippet reference](docs/editor-snippets.md). Build the server with `cargo --locked build --release -p jenkins-lsp`.
 
 
 ## Choose a Knowledge Package
 
 There are two ways to get a package; both use the same format and the same offline Runtime:
 
-- **Start without Jenkins:** download a versioned Jenkins 2.356 / Java 17 reference package from the [GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases), verify its SHA-256 asset, and point Runtime/MCP/LSP at the extracted directory. The Releases page will list assets after the first version tag is published.
+- **Start without Jenkins:** download a versioned Jenkins 2.356 / Java 17 reference package and the matching Linux x86_64 or Windows x86_64 tool bundle from the [GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases), verify their SHA-256 assets, then use the Skill + Runtime CLI or configure an editor. Install the separate platform-independent VSIX for VS Code; MCP is optional.
 - **Use your own Jenkins:** an administrator runs Builder against the actual controller, Java runtime, plugin inventory, and configured Shared Libraries. Developers then consume that custom package locally; they do not need Builder credentials.
 
 The [package lifecycle guide](docs/prebuilt-packages.md) explains both paths, exact commands, manifest and compatibility-report interpretation, and how reference packages are updated. The [local Jenkins demo](demo/README.md) is a separate disposable Builder example, not a prerequisite for the prebuilt path.
 
 ## Published documentation
 
-The [Jenkins Knowledge reference deployment and operations guide](docs/index.md) covers integration with an existing Jenkins controller, collection profiles, package publication, Runtime/MCP/VS Code setup, and the optional isolated demo environment. Enable GitHub Pages in repository Settings → Pages and select **GitHub Actions** as the build and deployment source.
+The [Jenkins Knowledge reference deployment and operations guide](docs/index.md) covers integration with an existing Jenkins controller, collection profiles, package publication, the Skill + CLI AI workflow, VS Code/Neovim setup, optional MCP, and the isolated demo environment. Enable GitHub Pages in repository Settings → Pages and select **GitHub Actions** as the build and deployment source.
