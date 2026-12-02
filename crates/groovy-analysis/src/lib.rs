@@ -557,6 +557,17 @@ impl Builder<'_> {
             return None;
         }
         if parent.kind == "field_access" && parent.field_name.as_deref() == Some("field") {
+            let receiver = self.field_child(parent_id, "object")
+                .map(|object| self.node_text(object));
+            if receiver.as_deref() == Some("this") {
+                if parent.field_name.as_deref() == Some("function") {
+                    return Some(ReferenceKind::MethodCall);
+                }
+                if self.nodes[parent_id].field_name.as_deref() == Some("function") {
+                    return Some(ReferenceKind::MethodCall);
+                }
+                return Some(ReferenceKind::Variable);
+            }
             return None;
         }
         if parent.kind == "method_invocation" && parent.field_name.as_deref() == Some("function") {
@@ -623,18 +634,33 @@ impl Builder<'_> {
         Vec::new()
     }
 
-    fn call_argument_count(&self, function_node: usize) -> Option<usize> {
+    fn call_node(&self, function_node: usize) -> Option<usize> {
         let parent_id = self.nodes[function_node].parent?;
-        if self.nodes[parent_id].kind != "method_invocation" {
-            return None;
+        if self.nodes[parent_id].kind == "method_invocation"
+            && self.nodes[function_node].field_name.as_deref() == Some("function")
+        {
+            return Some(parent_id);
         }
-        let arguments = self.child_field(parent_id, "arguments")?;
+        if self.nodes[parent_id].kind == "field_access"
+            && self.nodes[parent_id].field_name.as_deref() == Some("function")
+        {
+            let invocation_id = self.nodes[parent_id].parent?;
+            if self.nodes[invocation_id].kind == "method_invocation" {
+                return Some(invocation_id);
+            }
+        }
+        None
+    }
+
+    fn call_argument_count(&self, function_node: usize) -> Option<usize> {
+        let invocation_id = self.call_node(function_node)?;
+        let arguments = self.child_field(invocation_id, "arguments")?;
         Some(self.nodes[arguments].children.iter().filter(|id| self.nodes[**id].named).count())
     }
 
     fn call_argument_types(&self, function_node: usize) -> Vec<Option<String>> {
-        let Some(parent_id) = self.nodes[function_node].parent else { return Vec::new(); };
-        let Some(arguments) = self.child_field(parent_id, "arguments") else { return Vec::new(); };
+        let Some(invocation_id) = self.call_node(function_node) else { return Vec::new(); };
+        let Some(arguments) = self.child_field(invocation_id, "arguments") else { return Vec::new(); };
         self.nodes[arguments].children.iter()
             .filter(|id| self.nodes[**id].named)
             .map(|id| self.infer_type(*id))
