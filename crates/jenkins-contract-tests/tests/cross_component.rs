@@ -216,8 +216,12 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
         }),
     );
     let library_signature = lsp_response(&mut reader, 14);
-    let library_labels: Vec<_> = library_signature["result"]["signatures"].as_array().unwrap().iter()
-        .filter_map(|signature| signature["label"].as_str()).collect();
+    let library_labels: Vec<_> = library_signature["result"]["signatures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|signature| signature["label"].as_str())
+        .collect();
     assert!(library_labels.contains(&"deployApp(config)"));
 
     let ordinary_uri = "file:///workspace/Ordinary.groovy";
