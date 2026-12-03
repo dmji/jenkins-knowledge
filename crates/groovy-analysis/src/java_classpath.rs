@@ -170,7 +170,7 @@ fn class_name(cp:&[Cp],i:u16)->Result<String,String>{match cp.get(i as usize){So
 fn parse_member(r:&mut Reader<'_>,cp:&[Cp],owner:&str,method:bool)->Result<(Option<ExternalMember>,Vec<String>),String>{
     let access=r.u2()?;let name=cp_utf8(cp,r.u2()?)?.to_owned();let desc=cp_utf8(cp,r.u2()?)?.to_owned();let mut sig=None;let annotations=parse_attributes(r,cp,&mut sig)?;
     let visibility=if access&1!=0{MemberVisibility::Public}else if access&4!=0{MemberVisibility::Protected}else if access&2!=0{MemberVisibility::Private}else{MemberVisibility::Package};
-    if visibility==MemberVisibility::Private{return Ok((None,annotations));}let is_static=access&8!=0;
+    let is_static=access&8!=0;
     if method {
         let (mut params, mut ret) = parse_method_descriptor(&desc)?;
         let constructor = name == "<init>";
@@ -331,62 +331,115 @@ fn descriptor_at(b:&[u8],i:&mut usize)->Result<String,String>{let mut arrays=0;w
 fn descriptor_type(s:&str)->String{parse_field_descriptor(s).unwrap_or_else(|_|s.to_owned())}
 
 #[cfg(test)]
-mod tests{
+mod tests {
     use super::*;
-    #[test]fn parses_method_and_array_descriptors(){let(a,r)=parse_method_descriptor("(Ljava/lang/String;[I)Ljava/util/List;").unwrap();assert_eq!(a[0].type_name.as_deref(),Some("java.lang.String"));assert_eq!(a[1].type_name.as_deref(),Some("int[]"));assert_eq!(r.as_deref(),Some("java.util.List"));}
-    #[test]fn selects_multi_release_entries(){assert_eq!(versioned_entry("META-INF/versions/17/java/lang/String.class"),Some(("java/lang/String.class",17)));assert_eq!(versioned_entry("META-INF/versions/8/A.class"),None);}
-    #[test]fn rejects_truncated_zip(){assert!(read_zip(&[0;32]).is_err());}
-}
-); *i += 1; }
-                    byte => { name.push(if byte == b'/' { '.' } else { byte as char }); *i += 1; }
-                }
-            }
-            Some(name)
-        }
-        b'B' => Some("byte".into()), b'C' => Some("char".into()), b'D' => Some("double".into()),
-        b'F' => Some("float".into()), b'I' => Some("int".into()), b'J' => Some("long".into()),
-        b'S' => Some("short".into()), b'Z' => Some("boolean".into()), b'V' => Some("void".into()),
-        _ => None,
-    }
-}
+    use std::io::Write;
 
-fn skip_signature_type(bytes: &[u8], i: &mut usize) {
-    match bytes.get(*i).copied() {
-        Some(b'[') => { *i += 1; skip_signature_type(bytes, i); }
-        Some(b'T') => { *i += 1; while bytes.get(*i).is_some_and(|b| *b != b';') { *i += 1; } *i = (*i + 1).min(bytes.len()); }
-        Some(b'L') => {
-            *i += 1;
-            while *i < bytes.len() {
-                match bytes[*i] {
-                    b'<' => {
-                        *i += 1;
-                        while *i < bytes.len() && bytes[*i] != b'>' {
-                            if bytes[*i] == b'*' { *i += 1; }
-                            else { if matches!(bytes[*i], b'+' | b'-') { *i += 1; } skip_signature_type(bytes, i); }
-                        }
-                        *i = (*i + 1).min(bytes.len());
-                    }
-                    b';' => { *i += 1; break; }
-                    _ => *i += 1,
-                }
-            }
-        }
-        Some(_) => *i += 1,
-        None => {}
+    fn u16be(bytes: &mut Vec<u8>, value: u16) { bytes.extend_from_slice(&value.to_be_bytes()); }
+    fn u32be(bytes: &mut Vec<u8>, value: u32) { bytes.extend_from_slice(&value.to_be_bytes()); }
+    fn cp_utf8(bytes: &mut Vec<u8>, value: &str) {
+        bytes.push(1);
+        u16be(bytes, value.len() as u16);
+        bytes.extend_from_slice(value.as_bytes());
     }
-}
-fn parse_method_descriptor(s:&str)->Result<(Vec<Parameter>,Option<String>),String>{let b=s.as_bytes();if b.first()!=Some(&b'('){return Err("invalid method descriptor".into());}let mut i=1;let mut args=Vec::new();while *b.get(i).ok_or("truncated method descriptor")?!=b')'{let ty=descriptor_at(b,&mut i)?;args.push(Parameter{name:format!("arg{}",args.len()),type_name:Some(ty),required:true,varargs:false});}i+=1;let ret=descriptor_at(b,&mut i)?;if i!=b.len(){return Err("trailing method descriptor bytes".into());}Ok((args,if ret=="void"{None}else{Some(ret)}))}
-fn parse_field_descriptor(s:&str)->Result<String,String>{let mut i=0;let ty=descriptor_at(s.as_bytes(),&mut i)?;if i!=s.len(){return Err("invalid field descriptor".into());}Ok(ty)}
-fn descriptor_at(b:&[u8],i:&mut usize)->Result<String,String>{let mut arrays=0;while b.get(*i)==Some(&b'['){arrays+=1;*i+=1;}let c=*b.get(*i).ok_or("truncated descriptor")?;*i+=1;let base=match c{
-    b'B'=>"byte".into(),b'C'=>"char".into(),b'D'=>"double".into(),b'F'=>"float".into(),b'I'=>"int".into(),b'J'=>"long".into(),b'S'=>"short".into(),b'Z'=>"boolean".into(),b'V'=>"void".into(),
-    b'L'=>{let start=*i;while b.get(*i).is_some_and(|c|*c!=b';'){*i+=1;}if b.get(*i)!=Some(&b';'){return Err("unterminated object descriptor".into());}let s=std::str::from_utf8(&b[start..*i]).map_err(|_|"invalid descriptor UTF8")?.replace('/','.');*i+=1;s},
-    _=>return Err("unknown descriptor type".into()),};Ok(format!("{}{}",base,"[]".repeat(arrays)))}
-fn descriptor_type(s:&str)->String{parse_field_descriptor(s).unwrap_or_else(|_|s.to_owned())}
+    fn fixture_class() -> Vec<u8> {
+        let mut bytes = Vec::new();
+        u32be(&mut bytes, 0xcafebabe);
+        u16be(&mut bytes, 0);
+        u16be(&mut bytes, 61);
+        u16be(&mut bytes, 19);
+        cp_utf8(&mut bytes, "demo/Widget"); // 1
+        bytes.push(7); u16be(&mut bytes, 1); // 2
+        cp_utf8(&mut bytes, "demo/Base"); // 3
+        bytes.push(7); u16be(&mut bytes, 3); // 4
+        cp_utf8(&mut bytes, "java/lang/Object"); // 5
+        bytes.push(7); u16be(&mut bytes, 5); // 6
+        cp_utf8(&mut bytes, "items"); // 7
+        cp_utf8(&mut bytes, "Ljava/util/List;"); // 8
+        cp_utf8(&mut bytes, "run"); // 9
+        cp_utf8(&mut bytes, "(I)V"); // 10
+        cp_utf8(&mut bytes, "(Ljava/lang/String;)V"); // 11
+        cp_utf8(&mut bytes, "Signature"); // 12
+        cp_utf8(&mut bytes, "<T:Ljava/lang/Object;>Ldemo/Base<TT;>;"); // 13
+        cp_utf8(&mut bytes, "RuntimeVisibleAnnotations"); // 14
+        cp_utf8(&mut bytes, "Ldemo/Marker;"); // 15
+        cp_utf8(&mut bytes, "secret"); // 16
+        cp_utf8(&mut bytes, "I"); // 17
+        cp_utf8(&mut bytes, "Ljava/util/List<Ljava/lang/String;>;"); // 18
+        u16be(&mut bytes, 0x0021);
+        u16be(&mut bytes, 2);
+        u16be(&mut bytes, 4);
+        u16be(&mut bytes, 0);
+        u16be(&mut bytes, 2);
+        u16be(&mut bytes, 0x0001); u16be(&mut bytes, 7); u16be(&mut bytes, 8);
+        u16be(&mut bytes, 1); u16be(&mut bytes, 12); u32be(&mut bytes, 2); u16be(&mut bytes, 18);
+        u16be(&mut bytes, 0x0002); u16be(&mut bytes, 16); u16be(&mut bytes, 17); u16be(&mut bytes, 0);
+        u16be(&mut bytes, 2);
+        for descriptor in [10, 11] {
+            u16be(&mut bytes, 0x0001); u16be(&mut bytes, 9); u16be(&mut bytes, descriptor); u16be(&mut bytes, 0);
+        }
+        u16be(&mut bytes, 2);
+        u16be(&mut bytes, 12); u32be(&mut bytes, 2); u16be(&mut bytes, 13);
+        u16be(&mut bytes, 14); u32be(&mut bytes, 4); u16be(&mut bytes, 1); u16be(&mut bytes, 15); u16be(&mut bytes, 0);
+        bytes
+    }
+    fn zip_fixture(name: &str, data: &[u8], method: u16) -> Vec<u8> {
+        let compressed = if method == 8 {
+            let mut encoder = DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+            encoder.write_all(data).unwrap();
+            encoder.finish().unwrap()
+        } else { data.to_vec() };
+        let crc = crc32(data);
+        let mut zip = Vec::new();
+        let local_offset = zip.len() as u32;
+        u32le_write(&mut zip, 0x04034b50); u16be(&mut zip, 20); u16be(&mut zip, 0);
+        u16be(&mut zip, method); u16be(&mut zip, 0); u16be(&mut zip, 0);
+        u32le_write(&mut zip, crc); u32le_write(&mut zip, compressed.len() as u32); u32le_write(&mut zip, data.len() as u32);
+        u16be(&mut zip, name.len() as u16); u16be(&mut zip, 0); zip.extend_from_slice(name.as_bytes()); zip.extend_from_slice(&compressed);
+        let directory_offset = zip.len() as u32;
+        u32le_write(&mut zip, 0x02014b50); u16be(&mut zip, 20); u16be(&mut zip, 20);
+        u16be(&mut zip, 0); u16be(&mut zip, method); u16be(&mut zip, 0); u16be(&mut zip, 0);
+        u32le_write(&mut zip, crc); u32le_write(&mut zip, compressed.len() as u32); u32le_write(&mut zip, data.len() as u32);
+        u16be(&mut zip, name.len() as u16); u16be(&mut zip, 0); u16be(&mut zip, 0); u16be(&mut zip, 0); u16be(&mut zip, 0);
+        u32le_write(&mut zip, 0); u32le_write(&mut zip, local_offset); zip.extend_from_slice(name.as_bytes());
+        let directory_size = zip.len() as u32 - directory_offset;
+        u32le_write(&mut zip, 0x06054b50); u16be(&mut zip, 0); u16be(&mut zip, 0);
+        u16be(&mut zip, 1); u16be(&mut zip, 1); u32le_write(&mut zip, directory_size);
+        u32le_write(&mut zip, directory_offset); u16be(&mut zip, 0);
+        zip
+    }
+    fn u32le_write(bytes: &mut Vec<u8>, value: u32) { bytes.extend_from_slice(&value.to_le_bytes()); }
 
-#[cfg(test)]
-mod tests{
-    use super::*;
-    #[test]fn parses_method_and_array_descriptors(){let(a,r)=parse_method_descriptor("(Ljava/lang/String;[I)Ljava/util/List;").unwrap();assert_eq!(a[0].type_name.as_deref(),Some("java.lang.String"));assert_eq!(a[1].type_name.as_deref(),Some("int[]"));assert_eq!(r.as_deref(),Some("java.util.List"));}
-    #[test]fn selects_multi_release_entries(){assert_eq!(versioned_entry("META-INF/versions/17/java/lang/String.class"),Some(("java/lang/String.class",17)));assert_eq!(versioned_entry("META-INF/versions/8/A.class"),None);}
-    #[test]fn rejects_truncated_zip(){assert!(read_zip(&[0;32]).is_err());}
+    #[test]
+    fn parses_class_members_inheritance_generics_and_annotations() {
+        let (ty, annotations) = parse_class(&fixture_class()).unwrap();
+        assert_eq!(ty.qualified_name, "demo.Widget");
+        assert_eq!(ty.super_class.as_deref(), Some("demo.Base<T>"));
+        assert_eq!(ty.type_parameters, vec!["T"]);
+        assert_eq!(ty.members.iter().filter(|member| member.name == "run").count(), 2);
+        assert_eq!(ty.members.iter().find(|member| member.name == "items").unwrap().type_name.as_deref(), Some("java.util.List<java.lang.String>"));
+        assert_eq!(ty.members.iter().find(|member| member.name == "secret").unwrap().visibility, MemberVisibility::Private);
+        assert_eq!(annotations.get("demo.Widget").unwrap(), &vec!["demo.Marker".to_owned()]);
+    }
+
+    #[test]
+    fn indexes_stored_and_deflated_jar_entries() {
+        let class = fixture_class();
+        for method in [0, 8] {
+            let jar = zip_fixture("demo/Widget.class", &class, method);
+            let entries = read_zip(&jar).unwrap();
+            assert_eq!(entries.len(), 1);
+            let (ty, _) = parse_class(&entries[0].1).unwrap();
+            assert_eq!(ty.qualified_name, "demo.Widget");
+        }
+    }
+
+    #[test]
+    fn selects_multi_release_entries() {
+        assert_eq!(versioned_entry("META-INF/versions/17/java/lang/String.class"), Some(("java/lang/String.class", 17)));
+        assert_eq!(versioned_entry("META-INF/versions/8/A.class"), None);
+    }
+
+    #[test]
+    fn rejects_truncated_zip() { assert!(read_zip(&[0; 32]).is_err()); }
 }
