@@ -2170,6 +2170,46 @@ mod tests {
     }
 
     #[test]
+    fn external_groovy_members_support_hover_definition_and_references() {
+        let client_uri = "file:///workspace/Client.groovy";
+        let client_text =
+            "package demo\nclass Client { String call(String value) { value } }\n";
+        let consumer_uri = "file:///workspace/Consumer.groovy";
+        let consumer_text = "package demo\nclass Consumer { Client client; def run() { client.call('x') } }\n";
+        let mut index = WorkspaceIndex::default();
+        index
+            .update_source(client_uri, client_text, PositionEncoding::Utf16)
+            .unwrap();
+        index
+            .update_source(consumer_uri, consumer_text, PositionEncoding::Utf16)
+            .unwrap();
+
+        let call_character = consumer_text.lines().nth(1).unwrap().find("call").unwrap() + 1;
+        let hover = groovy_hover(&index, consumer_uri, consumer_text, 1, call_character);
+        assert!(hover["contents"]["value"].as_str().unwrap().contains("Groovy method"));
+        let definition =
+            groovy_definition(&index, consumer_uri, consumer_text, 1, call_character);
+        assert_eq!(definition[0]["uri"], client_uri);
+        assert_eq!(definition[0]["range"]["start"]["line"], 1);
+
+        let declaration_character = client_text.lines().nth(1).unwrap().find("call").unwrap() + 1;
+        let references = groovy_references(
+            &index,
+            client_uri,
+            client_text,
+            1,
+            declaration_character,
+            true,
+        );
+        assert_eq!(references.as_array().unwrap().len(), 2);
+        assert!(references
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|location| location["uri"] == consumer_uri));
+    }
+
+    #[test]
     fn exposes_collection_completeness_without_changing_symbol_confidence() {
         let runtime = fixture_runtime("fixture");
         let collection = collection_outcome(Some(&runtime));
