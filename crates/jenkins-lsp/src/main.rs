@@ -1,4 +1,6 @@
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
+use groovy_semantics::{Resolution, SemanticDocument, Symbol, SymbolKind, WorkspaceIndex};
+use groovy_syntax::{position_to_byte, PositionEncoding, SyntaxRange, TextPosition};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde_json::{json, Value};
 use std::{collections::HashMap, error::Error, fs, path::{Path, PathBuf}, process};
@@ -902,6 +904,112 @@ fn completion(runtime: Option<&Runtime>, text: &str, line: usize, character: usi
     json!({"isIncomplete": is_incomplete, "items": items})
 }
 
+fn cursor_range(text: &str, line: usize, character: usize) -> SyntaxRange {
+    let position = TextPosition { line: line as u32, character: character as u32 };
+    let byte = position_to_byte(text, position, PositionEncoding::Utf16);
+    SyntaxRange {
+        bytes: byte..byte,
+        start: position,
+        end: position,
+    }
+}
+
+fn semantic_completion(document: &SemanticDocument, text: &str, line: usize, character: usize) -> Vec<Value> {
+    let cursor = cursor_range(text, line, character);
+    document.visible_symbols(&cursor).into_iter().map(|symbol| {
+        let kind = match symbol.kind {
+            SymbolKind::Method => 2,
+            SymbolKind::Class => 7,
+            SymbolKind::Property | SymbolKind::Field => 10,
+            SymbolKind::Import => 9,
+            SymbolKind::Package => 9,
+            SymbolKind::Parameter | SymbolKind::LocalVariable => 6,
+        };
+        let detail = symbol.signature.as_ref().map(|sig| format!("{} {}", symbol.type_name.as_deref().unwrap_or("def"), sig))
+            .or_else(|| symbol.type_name.clone())
+            .unwrap_or_else(|| format!("{:?}", symbol.kind));
+        json!({
+            "label": symbol.name,
+            "kind": kind,
+            "detail": detail,
+            "insertText": symbol.name,
+            "filterText": symbol.name,
+            "sortText": format!("0-{}", symbol.name),
+            "data": {"source":"groovy-semantic", "symbolId":symbol.id}
+        })
+    }).collect()
+}
+
+fn semantic_hover(document: &SemanticDocument, text: &str, line: usize, character: usize) -> Value {
+    let Some(name) = word_at(text, line, character) else { return Value::Null; };
+    let cursor = cursor_range(text, line, character);
+    match document.resolve(&name, &cursor) {
+        Resolution::Resolved(symbol) => {
+            let signature = symbol.signature.as_deref().unwrap_or("");
+            let ty = symbol.type_name.as_deref().unwrap_or("unknown");
+            let qualified = symbol.qualified_name.as_deref().unwrap_or("");
+            let mut body = format!("**{:?}** `{}`", symbol.kind, symbol.name);
+            if !signature.is_empty() { body.push_str(&format!("\n\n`{}`", signature)); }
+            body.push_str(&format!("\n\nType: `{}`", ty));
+            if !qualified.is_empty() { body.push_str(&format!("\n\nQualified name: `{}`", qualified)); }
+            json!({"contents":{"kind":"markdown","value":body}})
+        }
+        Resolution::Ambiguous(candidates) => json!({"contents":{"kind":"markdown","value":format!(
+            "**Ambiguous symbol** `{}`\n\n{} candidate declarations; dynamic resolution is not assumed.",
+            name, candidates.len()
+        )}}),
+        Resolution::Unknown => Value::Null,
+    }
+}
+
+fn semantic_definition(document: &SemanticDocument, text: &str, line: usize, character: usize, uri: &str) -> Value {
+    let Some(name) = word_at(text, line, character) else { return Value::Null; };
+    let cursor = cursor_range(text, line, character);
+    match document.resolve(&name, &cursor) {
+        Resolution::Resolved(symbol) if symbol.id != usize::MAX => {
+            let range = &symbol.declaration;
+            json!([{
+                "uri": uri,
+                "range": {
+                    "start":{"line":range.start.line,"character":range.start.character},
+                    "end":{"line":range.end.line,"character":range.end.character}
+                }
+            }])
+        }
+        _ => Value::Null,
+    }
+}
+
+fn semantic_document_symbols(document: &SemanticDocument, uri: &str) -> Value {
+    let symbols = document.symbols.iter().map(|symbol| {
+        let kind = match symbol.kind {
+            SymbolKind::Package => 4,
+            SymbolKind::Class => 5,
+            SymbolKind::Method => 6,
+            SymbolKind::Property => 7,
+            SymbolKind::Field => 8,
+            SymbolKind::Import => 2,
+            SymbolKind::Parameter | SymbolKind::LocalVariable => 13,
+        };
+        let range = &symbol.declaration;
+        json!({
+            "name": symbol.name,
+            "kind": kind,
+            "detail": symbol.signature.as_deref().or(symbol.type_name.as_deref()).unwrap_or(""),
+            "range": {
+                "start":{"line":range.start.line,"character":range.start.character},
+                "end":{"line":range.end.line,"character":range.end.character}
+            },
+            "selectionRange": {
+                "start":{"line":range.start.line,"character":range.start.character},
+                "end":{"line":range.end.line,"character":range.end.character}
+            }
+        })
+    }).collect::<Vec<_>>();
+    let _ = uri;
+    json!(symbols)
+}
+
 fn collection_outcome(runtime: Option<&Runtime>) -> Value {
     runtime.and_then(Runtime::collection).cloned().unwrap_or_else(|| json!({
         "status": "unknown",
@@ -1192,6 +1300,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
         Err(error) => { log(&connection, error.to_string(), 1); None }
     };
     let mut documents: HashMap<String, String> = HashMap::new();
+    let mut workspace = WorkspaceIndex::default();
 
     while let Ok(message) = connection.receiver.recv() {
         match message {
@@ -1213,7 +1322,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     }
                 }
             }
-            Message::Request(request) => handle_request(&connection, request, runtime.as_ref(), &documents, root.as_deref())?,
+            Message::Request(request) => handle_request(&connection, request, runtime.as_ref(), &documents, &workspace, root.as_deref())?,
             Message::Notification(notification) => match notification.method.as_str() {
                 "exit" => break,
                 "textDocument/didOpen" => {
@@ -1222,6 +1331,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         notification.params.pointer("/textDocument/text").and_then(Value::as_str),
                     ) {
                         documents.insert(uri.into(), text.into());
+                        let _ = workspace.update(uri, text);
                         publish_diagnostics(&connection, uri, runtime.as_ref(), text);
                     }
                 }
@@ -1237,6 +1347,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                 "textDocument/didClose" => {
                     if let Some(uri) = notification.params.pointer("/textDocument/uri").and_then(Value::as_str) {
                         documents.remove(uri);
+                        workspace.remove(uri);
                         publish_diagnostics(&connection, uri, None, "");
                     }
                 }
@@ -1331,7 +1442,16 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
-            completion_for_document(runtime, uri, text, line, character, workspace_root)
+            let mut result = completion_for_document(runtime, uri, text, line, character, workspace_root);
+            if let Some(document) = workspace.document(uri) {
+                let mut items = result["items"].as_array().cloned().unwrap_or_default();
+                let mut semantic = semantic_completion(document, text, line, character);
+                let existing = items.iter().filter_map(|item| item["label"].as_str()).map(str::to_owned).collect::<std::collections::HashSet<_>>();
+                semantic.retain(|item| item["label"].as_str().is_some_and(|label| !existing.contains(label)));
+                items.extend(semantic);
+                result["items"] = json!(items);
+            }
+            result
         },
         "jenkinsKnowledge/coverage" => json!({
             "profile": runtime.map(Runtime::profile),
@@ -1393,7 +1513,10 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
             let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
                 documents.get(uri).and_then(|text| word_at(text, line, character))
             } else { None };
-            hover(runtime, word)
+            if let Some(document) = workspace.document(uri) {
+                let local = semantic_hover(document, documents.get(uri).map(String::as_str).unwrap_or(""), line, character);
+                if !local.is_null() { local } else { hover(runtime, word) }
+            } else { hover(runtime, word) }
         }
         "textDocument/definition" => {
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
@@ -1402,7 +1525,14 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
             let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
                 documents.get(uri).and_then(|text| word_at(text, line, character))
             } else { None };
-            definition(runtime, word)
+            if let Some(document) = workspace.document(uri) {
+                let local = semantic_definition(document, documents.get(uri).map(String::as_str).unwrap_or(""), line, character, uri);
+                if !local.is_null() { local } else { definition(runtime, word) }
+            } else { definition(runtime, word) }
+        }
+        "textDocument/documentSymbol" => {
+            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+            workspace.document(uri).map(|document| semantic_document_symbols(document, uri)).unwrap_or_else(|| json!([]))
         }
         _ => {
             let response = Response::new_err(request.id, lsp_server::ErrorCode::MethodNotFound as i32,
@@ -1431,7 +1561,8 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
             "completionProvider": {"resolveProvider": false, "triggerCharacters": ["."]},
             "signatureHelpProvider": {"triggerCharacters": ["(", ","], "retriggerCharacters": [","]},
             "hoverProvider": true,
-            "definitionProvider": true
+            "definitionProvider": true,
+            "documentSymbolProvider": true
         },
         "serverInfo": {"name": "jenkins-knowledge", "version": env!("CARGO_PKG_VERSION")}
     }))?;
