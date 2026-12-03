@@ -6,6 +6,8 @@ publish = false
 
 [dependencies]
 knowledge-builder = { path = "../knowledge-builder" }
+groovy-analysis = { path = "../groovy-analysis" }
+groovy-syntax = { path = "../groovy-syntax" }
 jenkins-runtime = { path = "../jenkins-runtime" }
 lsp-server = "0.10"
 serde_json = "1"
