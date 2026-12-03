@@ -2105,6 +2105,58 @@ mod tests {
     }
 
     #[test]
+    fn typed_receiver_chains_resolve_properties_methods_and_definitions() {
+        let client = model(
+            "package demo\nclass Client { String call(String value) { value } }",
+        );
+        let service = model("package demo\nclass Service { Client client }");
+        let index = WorkspaceIndex::from_documents([
+            ("file:///Client.groovy".into(), client),
+            ("file:///Service.groovy".into(), service),
+        ]);
+        let document = GroovyDocument::new(
+            "package demo\nclass Consumer { Service service; def run() { def result = service.client.call('x'); return result } }",
+            PositionEncoding::Utf16,
+        )
+        .unwrap();
+        let consumer = SemanticModel::analyze_with_provider(&document, &index);
+
+        let client_reference = consumer
+            .references
+            .iter()
+            .find(|reference| reference.name == "client")
+            .unwrap();
+        assert_eq!(client_reference.receiver_type.as_deref(), Some("Service"));
+        assert!(matches!(
+            client_reference.external_resolution.as_ref(),
+            Some(MemberResolution::Resolved(members))
+                if members.len() == 1 && members[0].type_name.as_deref() == Some("Client")
+        ));
+
+        let call_reference = consumer
+            .references
+            .iter()
+            .find(|reference| reference.name == "call")
+            .unwrap();
+        assert_eq!(call_reference.receiver_type.as_deref(), Some("Client"));
+        assert!(matches!(
+            call_reference.external_resolution.as_ref(),
+            Some(MemberResolution::Resolved(members))
+                if members.len() == 1 && members[0].type_name.as_deref() == Some("String")
+        ));
+        assert_eq!(
+            consumer
+                .external_definition_at(call_reference.range.bytes.start)
+                .map(|member| member.name.as_str()),
+            Some("call")
+        );
+        assert_eq!(
+            symbols(&consumer, "result")[0].type_name.as_deref(),
+            Some("String")
+        );
+    }
+
+    #[test]
     fn external_type_provider_preserves_ambiguity_and_hides_private_members() {
         let ty = ExternalType {
             qualified_name: "demo.Service".into(),
