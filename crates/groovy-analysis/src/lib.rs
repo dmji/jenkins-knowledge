@@ -310,6 +310,8 @@ pub struct Symbol {
     pub scope_id: usize,
     pub container: Option<String>,
     pub parameters: Vec<Parameter>,
+    pub visibility: MemberVisibility,
+    pub is_static: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -340,6 +342,15 @@ pub struct ImportBinding {
     pub range: SyntaxRange,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ClassInfo {
+    pub symbol_id: usize,
+    pub kind: ExternalTypeKind,
+    pub super_class: Option<String>,
+    pub interfaces: Vec<String>,
+    pub type_parameters: Vec<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct SemanticModel {
     pub package_name: Option<String>,
@@ -347,6 +358,7 @@ pub struct SemanticModel {
     pub symbols: Vec<Symbol>,
     pub references: Vec<Reference>,
     pub imports: Vec<ImportBinding>,
+    pub type_declarations: Vec<ClassInfo>,
     node_scopes: Vec<usize>,
 }
 
@@ -384,6 +396,7 @@ impl SemanticModel {
                 symbols: Vec::new(),
                 references: Vec::new(),
                 imports: Vec::new(),
+                type_declarations: Vec::new(),
                 node_scopes: vec![0; nodes.len()],
             },
         };
@@ -541,6 +554,9 @@ impl Builder<'_> {
                     class_name.clone(),
                     Vec::new(),
                 );
+                self.model
+                    .type_declarations
+                    .push(self.class_info(node_id, symbol_id, &kind));
                 scope_id = self.add_scope(node_id, ScopeKind::Class, scope_id, Some(symbol_id));
                 for child in self.nodes[node_id].children.clone() {
                     self.visit(child, scope_id, qualified_name.clone());
@@ -674,6 +690,60 @@ impl Builder<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
+    fn class_info(&self, node_id: usize, symbol_id: usize, declaration_kind: &str) -> ClassInfo {
+        let kind = match declaration_kind {
+            "interface_declaration" => ExternalTypeKind::Interface,
+            "trait_declaration" => ExternalTypeKind::Trait,
+            "enum_declaration" => ExternalTypeKind::Enum,
+            "record_declaration" => ExternalTypeKind::Record,
+            "annotation_type_declaration" => ExternalTypeKind::Annotation,
+            _ => ExternalTypeKind::Class,
+        };
+        let mut super_class = None;
+        let mut interfaces = Vec::new();
+        let mut type_parameters = Vec::new();
+        for child in &self.nodes[node_id].children {
+            match self.nodes[*child].kind.as_str() {
+                "superclass" => {
+                    super_class = self.nodes[*child]
+                        .children
+                        .iter()
+                        .find(|id| is_type_node(&self.nodes[**id].kind))
+                        .map(|id| self.node_text(*id));
+                }
+                "super_interfaces" | "extends_interfaces" => {
+                    interfaces.extend(
+                        self.nodes[*child]
+                            .children
+                            .iter()
+                            .filter(|id| is_type_node(&self.nodes[**id].kind))
+                            .map(|id| self.node_text(*id)),
+                    );
+                }
+                "type_parameters" => {
+                    type_parameters.extend(
+                        self.nodes[*child]
+                            .children
+                            .iter()
+                            .filter(|id| self.nodes[**id].kind == "type_parameter")
+                            .filter_map(|id| {
+                                self.field_child(**id, "name")
+                                    .map(|name| self.node_text(name))
+                            }),
+                    );
+                }
+                _ => {}
+            }
+        }
+        ClassInfo {
+            symbol_id,
+            kind,
+            super_class,
+            interfaces,
+            type_parameters,
+        }
+    }
+
     fn add_symbol(
         &mut self,
         declaration_node: usize,
@@ -687,6 +757,20 @@ impl Builder<'_> {
         parameters: Vec<Parameter>,
     ) -> usize {
         let id = self.model.symbols.len();
+        let modifiers = self.source
+            .get(self.nodes[declaration_node].range.bytes.start..self.nodes[name_node].range.bytes.start)
+            .unwrap_or_default()
+            .split(|character: char| !character.is_ascii_alphanumeric())
+            .filter(|modifier| !modifier.is_empty())
+            .collect::<HashSet<_>>();
+        let visibility = if modifiers.contains("private") {
+            MemberVisibility::Private
+        } else if modifiers.contains("protected") {
+            MemberVisibility::Protected
+        } else {
+            MemberVisibility::Public
+        };
+        let is_static = modifiers.contains("static");
         self.model.symbols.push(Symbol {
             id,
             name: self.node_text(name_node),
@@ -699,6 +783,8 @@ impl Builder<'_> {
             scope_id,
             container,
             parameters,
+            visibility,
+            is_static,
         });
         self.model.scopes[scope_id].symbols.push(id);
         id
@@ -1310,6 +1396,18 @@ impl Builder<'_> {
     }
 }
 
+fn is_type_node(kind: &str) -> bool {
+    matches!(
+        kind,
+        "type_identifier"
+            | "generic_type"
+            | "scoped_type_identifier"
+            | "array_type"
+            | "primitive_type"
+            | "nullable_type"
+    )
+}
+
 fn is_class_declaration(kind: &str) -> bool {
     matches!(
         kind,
@@ -1586,6 +1684,63 @@ impl WorkspaceIndex {
     }
 }
 
+impl TypeProvider for WorkspaceIndex {
+    fn find_type(&self, name: &str) -> Vec<ExternalType> {
+        let entries = if name.contains('.') {
+            self.find_qualified_class(name)
+        } else {
+            self.find_classes(name)
+        };
+        entries
+            .into_iter()
+            .filter_map(|entry| {
+                let model = self.documents.get(&entry.uri)?;
+                let declaration = model
+                    .type_declarations
+                    .iter()
+                    .find(|declaration| declaration.symbol_id == entry.symbol.id)?;
+                let qualified_name = entry
+                    .symbol
+                    .qualified_name
+                    .clone()
+                    .unwrap_or_else(|| entry.symbol.name.clone());
+                let members = model
+                    .symbols
+                    .iter()
+                    .filter(|symbol| {
+                        symbol.container.as_deref() == Some(qualified_name.as_str())
+                            && matches!(
+                                symbol.kind,
+                                SymbolKind::Field
+                                    | SymbolKind::Property
+                                    | SymbolKind::Method
+                                    | SymbolKind::Constructor
+                            )
+                    })
+                    .map(|symbol| ExternalMember {
+                        name: symbol.name.clone(),
+                        kind: symbol.kind,
+                        declaring_type: qualified_name.clone(),
+                        type_name: symbol.type_name.clone(),
+                        signature: symbol.signature.clone(),
+                        parameters: symbol.parameters.clone(),
+                        visibility: symbol.visibility,
+                        is_static: symbol.is_static,
+                    })
+                    .collect();
+                Some(ExternalType {
+                    qualified_name,
+                    kind: declaration.kind,
+                    super_class: declaration.super_class.clone(),
+                    interfaces: declaration.interfaces.clone(),
+                    type_parameters: declaration.type_parameters.clone(),
+                    members,
+                })
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1672,6 +1827,34 @@ mod tests {
             MemberResolution::Unknown
         );
     }
+    #[test]
+    fn workspace_index_exposes_source_types_and_inherited_members() {
+        let base = model(
+            "package demo\nclass Base<T> { T value; T getValue() { value }; static String version }",
+        );
+        let child = model("package demo\nclass Child extends Base<String> {}");
+        let index = WorkspaceIndex::from_documents([
+            ("file:///Base.groovy".into(), base),
+            ("file:///Child.groovy".into(), child),
+        ]);
+
+        let child_type = index.find_type("demo.Child");
+        assert_eq!(child_type.len(), 1);
+        assert_eq!(child_type[0].super_class.as_deref(), Some("Base<String>"));
+        assert_eq!(child_type[0].type_parameters.len(), 0);
+
+        assert!(matches!(
+            resolve_members(&index, "demo.Child", "getValue", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.len() == 1 && members[0].type_name.as_deref() == Some("String")
+        ));
+        assert!(matches!(
+            resolve_members(&index, "demo.Child", "version", Some(true)),
+            MemberResolution::Resolved(members)
+                if members.len() == 1 && members[0].type_name.as_deref() == Some("String")
+        ));
+    }
+
     #[test]
     fn external_type_provider_preserves_ambiguity_and_hides_private_members() {
         let ty = ExternalType {
