@@ -155,64 +155,78 @@ pub fn resolve_members(
 
     let mut queue = VecDeque::from([(roots[0].clone(), 0usize)]);
     let mut visited = HashSet::new();
-    while let Some((ty, depth)) = queue.pop_front() {
-        if depth > 64 || !visited.insert(ty.qualified_name.clone()) {
-            continue;
+    while !queue.is_empty() {
+        let level = queue.front().map(|(_, depth)| *depth).unwrap_or(0);
+        if level > 64 {
+            break;
         }
+        let level_count = queue.len();
+        let mut matches = Vec::new();
+        let mut ambiguous_parent = false;
 
-        let mut members = ty
-            .members
-            .iter()
-            .filter(|member| {
-                member.name == member_name
-                    && static_access.is_none_or(|expected| member.is_static == expected)
-                    && member.visibility != MemberVisibility::Private
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        for member in &mut members {
-            if member.declaring_type.is_empty() {
-                member.declaring_type = ty.qualified_name.clone();
+        for _ in 0..level_count {
+            let Some((ty, _)) = queue.pop_front() else {
+                continue;
+            };
+            if !visited.insert(ty.qualified_name.clone()) {
+                continue;
+            }
+
+            let mut members = ty
+                .members
+                .iter()
+                .filter(|member| {
+                    member.name == member_name
+                        && static_access.map_or(true, |expected| member.is_static == expected)
+                        && member.visibility != MemberVisibility::Private
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            for member in &mut members {
+                if member.declaring_type.is_empty() {
+                    member.declaring_type = ty.qualified_name.clone();
+                }
+            }
+            matches.extend(members);
+
+            let parents = ty
+                .super_class
+                .into_iter()
+                .chain(ty.interfaces.into_iter())
+                .map(|parent| erase_generic_arguments(&parent))
+                .filter(|parent| !parent.is_empty())
+                .collect::<Vec<_>>();
+            for parent in parents {
+                let candidates = provider.find_type(&parent);
+                if candidates.len() > 1 {
+                    ambiguous_parent = true;
+                } else if let Some(parent) = candidates.into_iter().next() {
+                    queue.push_back((parent, level + 1));
+                }
             }
         }
-        if !members.is_empty() {
-            members.sort_by(|left, right| {
+
+        if !matches.is_empty() {
+            matches.sort_by(|left, right| {
                 left.signature
                     .cmp(&right.signature)
                     .then_with(|| left.declaring_type.cmp(&right.declaring_type))
             });
-            let duplicate_signatures = members
+            let callable_signatures = matches
                 .iter()
                 .filter(|member| member.kind.is_callable())
-                .map(|member| (&member.declaring_type, &member.signature))
-                .collect::<HashSet<_>>()
-                .len()
-                < members.iter().filter(|member| member.kind.is_callable()).count();
-            let conflicting_non_callables = members.iter().filter(|member| !member.kind.is_callable()).count() > 1;
-            return if duplicate_signatures || conflicting_non_callables {
-                MemberResolution::Ambiguous(members)
+                .map(|member| &member.signature)
+                .collect::<HashSet<_>>();
+            let callable_count = matches.iter().filter(|member| member.kind.is_callable()).count();
+            let conflicting_non_callables = matches.iter().filter(|member| !member.kind.is_callable()).count() > 1;
+            return if callable_signatures.len() < callable_count || conflicting_non_callables {
+                MemberResolution::Ambiguous(matches)
             } else {
-                MemberResolution::Resolved(members)
+                MemberResolution::Resolved(matches)
             };
         }
-
-        if depth == 64 {
-            continue;
-        }
-        let parents = ty
-            .super_class
-            .into_iter()
-            .chain(ty.interfaces.into_iter())
-            .map(|parent| erase_generic_arguments(&parent))
-            .filter(|parent| !parent.is_empty())
-            .collect::<Vec<_>>();
-        for parent in parents {
-            let candidates = provider.find_type(&parent);
-            if candidates.len() == 1 {
-                queue.push_back((candidates.into_iter().next().unwrap(), depth + 1));
-            } else if candidates.len() > 1 {
-                return MemberResolution::Ambiguous(Vec::new());
-            }
+        if ambiguous_parent {
+            return MemberResolution::Ambiguous(Vec::new());
         }
     }
     MemberResolution::Unknown
