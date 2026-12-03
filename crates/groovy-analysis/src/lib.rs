@@ -743,6 +743,7 @@ impl Builder<'_> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn add_symbol(
         &mut self,
         declaration_node: usize,
