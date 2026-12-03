@@ -170,7 +170,7 @@ pub fn resolve_members(
                 .iter()
                 .filter(|m| {
                     m.name == member_name
-                        && static_access.map_or(true, |expected| m.is_static == expected)
+                        && static_access.is_none_or(|expected| m.is_static == expected)
                         && m.visibility != MemberVisibility::Private
                 })
                 .cloned()
