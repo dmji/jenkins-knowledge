@@ -79,100 +79,226 @@ pub struct Parameter {
 
 /// Visibility exposed by an external type provider.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum MemberVisibility { Public, Protected, Package, Private }
+pub enum MemberVisibility {
+    Public,
+    Protected,
+    Package,
+    Private,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ExternalTypeKind { Class, Interface, Trait, Enum, Record, Annotation }
+pub enum ExternalTypeKind {
+    Class,
+    Interface,
+    Trait,
+    Enum,
+    Record,
+    Annotation,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExternalMember {
-    pub name: String, pub kind: SymbolKind, pub declaring_type: String,
-    pub type_name: Option<String>, pub signature: Option<String>, pub parameters: Vec<Parameter>,
-    pub visibility: MemberVisibility, pub is_static: bool,
+    pub name: String,
+    pub kind: SymbolKind,
+    pub declaring_type: String,
+    pub type_name: Option<String>,
+    pub signature: Option<String>,
+    pub parameters: Vec<Parameter>,
+    pub visibility: MemberVisibility,
+    pub is_static: bool,
 }
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExternalType {
-    pub qualified_name: String, pub kind: ExternalTypeKind, pub super_class: Option<String>,
-    pub interfaces: Vec<String>, pub type_parameters: Vec<String>, pub members: Vec<ExternalMember>,
+    pub qualified_name: String,
+    pub kind: ExternalTypeKind,
+    pub super_class: Option<String>,
+    pub interfaces: Vec<String>,
+    pub type_parameters: Vec<String>,
+    pub members: Vec<ExternalMember>,
 }
-pub trait TypeProvider { fn find_type(&self, name: &str) -> Vec<ExternalType>; }
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum MemberResolution { Resolved(Vec<ExternalMember>), Unknown, Ambiguous(Vec<ExternalMember>) }
 
-pub fn resolve_members(provider: &impl TypeProvider, receiver_type: &str, member_name: &str, static_access: Option<bool>) -> MemberResolution {
+pub trait TypeProvider {
+    fn find_type(&self, name: &str) -> Vec<ExternalType>;
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum MemberResolution {
+    Resolved(Vec<ExternalMember>),
+    Unknown,
+    Ambiguous(Vec<ExternalMember>),
+}
+
+pub fn resolve_members(
+    provider: &impl TypeProvider,
+    receiver_type: &str,
+    member_name: &str,
+    static_access: Option<bool>,
+) -> MemberResolution {
     use std::collections::VecDeque;
     let (root_name, root_args) = parse_type_reference(receiver_type);
-    if root_name.is_empty() || member_name.is_empty() { return MemberResolution::Unknown; }
+    if root_name.is_empty() || member_name.is_empty() {
+        return MemberResolution::Unknown;
+    }
     let roots = provider.find_type(&root_name);
-    if roots.is_empty() { return MemberResolution::Unknown; }
-    if roots.len() != 1 { return MemberResolution::Ambiguous(Vec::new()); }
+    if roots.is_empty() {
+        return MemberResolution::Unknown;
+    }
+    if roots.len() != 1 {
+        return MemberResolution::Ambiguous(Vec::new());
+    }
     let root = roots.into_iter().next().unwrap();
-    let mut queue = VecDeque::from([(root.clone(), type_substitutions(&root, &root_args), 0usize)]);
+    let mut queue = VecDeque::from([(
+        root.clone(),
+        type_substitutions(&root, &root_args),
+        0usize,
+    )]);
     let mut visited = HashSet::new();
     while !queue.is_empty() {
         let depth = queue.front().map(|(_, _, d)| *d).unwrap_or(0);
-        if depth > 64 { break; }
+        if depth > 64 {
+            break;
+        }
         let count = queue.len();
         let mut found = Vec::new();
         let mut ambiguous_parent = false;
         for _ in 0..count {
-            let Some((ty, substitutions, _)) = queue.pop_front() else { continue; };
-            if !visited.insert(format!("{}<{:?}>", ty.qualified_name, substitutions)) { continue; }
-            let mut members = ty.members.iter().filter(|m| m.name == member_name
-                && static_access.map_or(true, |expected| m.is_static == expected)
-                && m.visibility != MemberVisibility::Private).cloned().collect::<Vec<_>>();
+            let Some((ty, substitutions, _)) = queue.pop_front() else {
+                continue;
+            };
+            if !visited.insert(format!("{}<{:?}>", ty.qualified_name, substitutions)) {
+                continue;
+            }
+            let mut members = ty
+                .members
+                .iter()
+                .filter(|m| {
+                    m.name == member_name
+                        && static_access.map_or(true, |expected| m.is_static == expected)
+                        && m.visibility != MemberVisibility::Private
+                })
+                .cloned()
+                .collect::<Vec<_>>();
             for member in &mut members {
-                if member.declaring_type.is_empty() { member.declaring_type = ty.qualified_name.clone(); }
-                member.type_name = member.type_name.as_deref().map(|n| substitute_type(n, &substitutions));
+                if member.declaring_type.is_empty() {
+                    member.declaring_type = ty.qualified_name.clone();
+                }
+                member.type_name = member
+                    .type_name
+                    .as_deref()
+                    .map(|n| substitute_type(n, &substitutions));
                 for parameter in &mut member.parameters {
-                    parameter.type_name = parameter.type_name.as_deref().map(|n| substitute_type(n, &substitutions));
+                    parameter.type_name = parameter
+                        .type_name
+                        .as_deref()
+                        .map(|n| substitute_type(n, &substitutions));
                 }
             }
             found.extend(members);
-            for parent_ref in ty.super_class.into_iter().chain(ty.interfaces).map(|n| substitute_type(&n, &substitutions)) {
+            for parent_ref in ty
+                .super_class
+                .into_iter()
+                .chain(ty.interfaces)
+                .map(|n| substitute_type(&n, &substitutions))
+            {
                 let (name, args) = parse_type_reference(&parent_ref);
-                if name.is_empty() { continue; }
+                if name.is_empty() {
+                    continue;
+                }
                 let candidates = provider.find_type(&name);
-                if candidates.len() > 1 { ambiguous_parent = true; }
-                else if let Some(parent) = candidates.into_iter().next() {
-                    queue.push_back((parent.clone(), type_substitutions(&parent, &args), depth + 1));
+                if candidates.len() > 1 {
+                    ambiguous_parent = true;
+                } else if let Some(parent) = candidates.into_iter().next() {
+                    queue.push_back((
+                        parent.clone(),
+                        type_substitutions(&parent, &args),
+                        depth + 1,
+                    ));
                 }
             }
         }
         if !found.is_empty() {
-            found.sort_by(|a,b| a.signature.cmp(&b.signature).then_with(|| a.declaring_type.cmp(&b.declaring_type)));
-            let signatures = found.iter().filter(|m| m.kind.is_callable()).map(|m| &m.signature).collect::<HashSet<_>>();
+            found.sort_by(|a, b| {
+                a.signature
+                    .cmp(&b.signature)
+                    .then_with(|| a.declaring_type.cmp(&b.declaring_type))
+            });
+            let signatures = found
+                .iter()
+                .filter(|m| m.kind.is_callable())
+                .map(|m| &m.signature)
+                .collect::<HashSet<_>>();
             let callables = found.iter().filter(|m| m.kind.is_callable()).count();
             let values = found.iter().filter(|m| !m.kind.is_callable()).count() > 1;
-            return if signatures.len() < callables || values { MemberResolution::Ambiguous(found) } else { MemberResolution::Resolved(found) };
+            return if signatures.len() < callables || values {
+                MemberResolution::Ambiguous(found)
+            } else {
+                MemberResolution::Resolved(found)
+            };
         }
-        if ambiguous_parent { return MemberResolution::Ambiguous(Vec::new()); }
+        if ambiguous_parent {
+            return MemberResolution::Ambiguous(Vec::new());
+        }
     }
     MemberResolution::Unknown
 }
+
 fn parse_type_reference(input: &str) -> (String, Vec<String>) {
-    let Some(open) = input.find('<') else { return (input.trim().into(), Vec::new()); };
+    let Some(open) = input.find('<') else {
+        return (input.trim().into(), Vec::new());
+    };
     let name = input[..open].trim().to_owned();
-    let mut args = Vec::new(); let mut depth = 0usize; let mut start = open + 1;
-    for (i,ch) in input.char_indices().skip_while(|(i,_)| *i <= open) {
+    let mut args = Vec::new();
+    let mut depth = 0usize;
+    let mut start = open + 1;
+    for (i, ch) in input.char_indices().skip_while(|(i, _)| *i <= open) {
         match ch {
             '<' => depth += 1,
-            '>' if depth == 0 => { let a=input[start..i].trim(); if !a.is_empty(){args.push(a.into());} break; },
+            '>' if depth == 0 => {
+                let a = input[start..i].trim();
+                if !a.is_empty() {
+                    args.push(a.into());
+                }
+                break;
+            }
             '>' => depth -= 1,
-            ',' if depth == 0 => { args.push(input[start..i].trim().into()); start=i+1; },
+            ',' if depth == 0 => {
+                args.push(input[start..i].trim().into());
+                start = i + 1;
+            }
             _ => {}
         }
     }
-    (name,args)
+    (name, args)
 }
-fn type_substitutions(ty: &ExternalType,args: &[String])->HashMap<String,String>{
-    ty.type_parameters.iter().cloned().zip(args.iter().cloned()).collect()
+
+fn type_substitutions(ty: &ExternalType, args: &[String]) -> HashMap<String, String> {
+    ty.type_parameters
+        .iter()
+        .cloned()
+        .zip(args.iter().cloned())
+        .collect()
 }
-fn substitute_type(input: &str,map: &HashMap<String,String>)->String{
-    let mut out=String::new(); let mut token=String::new();
-    let flush=|out:&mut String,token:&mut String|{
-        if !token.is_empty(){out.push_str(map.get(token).map(String::as_str).unwrap_or(token));token.clear();}
+
+fn substitute_type(input: &str, map: &HashMap<String, String>) -> String {
+    let mut out = String::new();
+    let mut token = String::new();
+    let flush = |out: &mut String, token: &mut String| {
+        if !token.is_empty() {
+            out.push_str(map.get(token).map(String::as_str).unwrap_or(token));
+            token.clear();
+        }
     };
-    for ch in input.chars(){if ch.is_ascii_alphanumeric()||ch=='_'||ch=='$'{token.push(ch)}else{flush(&mut out,&mut token);out.push(ch)}}
-    flush(&mut out,&mut token);out
+    for ch in input.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '$' {
+            token.push(ch)
+        } else {
+            flush(&mut out, &mut token);
+            out.push(ch)
+        }
+    }
+    flush(&mut out, &mut token);
+    out
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1484,35 +1610,114 @@ mod tests {
 
     struct FixtureTypeProvider(Vec<ExternalType>);
     impl TypeProvider for FixtureTypeProvider {
-        fn find_type(&self,name:&str)->Vec<ExternalType>{
-            self.0.iter().filter(|t|t.qualified_name==name||t.qualified_name.rsplit('.').next()==Some(name)).cloned().collect()
+        fn find_type(&self, name: &str) -> Vec<ExternalType> {
+            self.0
+                .iter()
+                .filter(|t| {
+                    t.qualified_name == name || t.qualified_name.rsplit('.').next() == Some(name)
+                })
+                .cloned()
+                .collect()
         }
     }
-    fn ext_method(name:&str,owner:&str,sig:&str,ty:&str,statik:bool)->ExternalMember{
-        ExternalMember{name:name.into(),kind:SymbolKind::Method,declaring_type:owner.into(),type_name:Some(ty.into()),signature:Some(sig.into()),parameters:Vec::new(),visibility:MemberVisibility::Public,is_static:statik}
+    fn ext_method(name: &str, owner: &str, sig: &str, ty: &str, statik: bool) -> ExternalMember {
+        ExternalMember {
+            name: name.into(),
+            kind: SymbolKind::Method,
+            declaring_type: owner.into(),
+            type_name: Some(ty.into()),
+            signature: Some(sig.into()),
+            parameters: Vec::new(),
+            visibility: MemberVisibility::Public,
+            is_static: statik,
+        }
     }
     #[test]
-    fn external_type_provider_resolves_inheritance_overloads_generics_and_static_members(){
-        let provider=FixtureTypeProvider(vec![
-            ExternalType{qualified_name:"demo.Base".into(),kind:ExternalTypeKind::Class,super_class:None,interfaces:vec!["demo.Named".into()],type_parameters:vec!["T".into()],members:vec![
-                ext_method("send","demo.Base","send(String)","T",false),
-                ext_method("send","demo.Base","send(Integer)","Integer",false),
-                ext_method("create","demo.Base","create()","T",true),
-            ]},
-            ExternalType{qualified_name:"demo.Named".into(),kind:ExternalTypeKind::Interface,super_class:None,interfaces:Vec::new(),type_parameters:Vec::new(),members:vec![ext_method("name","demo.Named","name()","String",false)]},
-            ExternalType{qualified_name:"demo.Service".into(),kind:ExternalTypeKind::Class,super_class:Some("demo.Base<String>".into()),interfaces:Vec::new(),type_parameters:Vec::new(),members:Vec::new()},
+    fn external_type_provider_resolves_inheritance_overloads_generics_and_static_members() {
+        let provider = FixtureTypeProvider(vec![
+            ExternalType {
+                qualified_name: "demo.Base".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: None,
+                interfaces: vec!["demo.Named".into()],
+                type_parameters: vec!["T".into()],
+                members: vec![
+                    ext_method("send", "demo.Base", "send(String)", "T", false),
+                    ext_method("send", "demo.Base", "send(Integer)", "Integer", false),
+                    ext_method("create", "demo.Base", "create()", "T", true),
+                ],
+            },
+            ExternalType {
+                qualified_name: "demo.Named".into(),
+                kind: ExternalTypeKind::Interface,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![ext_method("name", "demo.Named", "name()", "String", false)],
+            },
+            ExternalType {
+                qualified_name: "demo.Service".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: Some("demo.Base<String>".into()),
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: Vec::new(),
+            },
         ]);
-        assert!(matches!(resolve_members(&provider,"demo.Service","send",Some(false)),MemberResolution::Resolved(ms) if ms.len()==2&&ms[0].type_name.as_deref()==Some("Integer")&&ms[1].type_name.as_deref()==Some("String")));
-        assert!(matches!(resolve_members(&provider,"demo.Service","name",Some(false)),MemberResolution::Resolved(ms) if ms.len()==1&&ms[0].declaring_type=="demo.Named"));
-        assert!(matches!(resolve_members(&provider,"demo.Service","create",Some(true)),MemberResolution::Resolved(ms) if ms.len()==1&&ms[0].type_name.as_deref()==Some("String")));
-        assert_eq!(resolve_members(&provider,"demo.Service","create",Some(false)),MemberResolution::Unknown);
+        assert!(
+            matches!(resolve_members(&provider,"demo.Service","send",Some(false)),MemberResolution::Resolved(ms) if ms.len()==2&&ms[0].type_name.as_deref()==Some("Integer")&&ms[1].type_name.as_deref()==Some("String"))
+        );
+        assert!(
+            matches!(resolve_members(&provider,"demo.Service","name",Some(false)),MemberResolution::Resolved(ms) if ms.len()==1&&ms[0].declaring_type=="demo.Named")
+        );
+        assert!(
+            matches!(resolve_members(&provider,"demo.Service","create",Some(true)),MemberResolution::Resolved(ms) if ms.len()==1&&ms[0].type_name.as_deref()==Some("String"))
+        );
+        assert_eq!(
+            resolve_members(&provider, "demo.Service", "create", Some(false)),
+            MemberResolution::Unknown
+        );
     }
     #[test]
-    fn external_type_provider_preserves_ambiguity_and_hides_private_members(){
-        let ty=ExternalType{qualified_name:"demo.Service".into(),kind:ExternalTypeKind::Class,super_class:None,interfaces:Vec::new(),type_parameters:Vec::new(),members:Vec::new()};
-        assert_eq!(resolve_members(&FixtureTypeProvider(vec![ty.clone(),ty]),"demo.Service","run",None),MemberResolution::Ambiguous(Vec::new()));
-        let provider=FixtureTypeProvider(vec![ExternalType{qualified_name:"demo.Private".into(),kind:ExternalTypeKind::Class,super_class:None,interfaces:Vec::new(),type_parameters:Vec::new(),members:vec![ExternalMember{name:"secret".into(),kind:SymbolKind::Field,declaring_type:"demo.Private".into(),type_name:Some("String".into()),signature:None,parameters:Vec::new(),visibility:MemberVisibility::Private,is_static:false}]}]);
-        assert_eq!(resolve_members(&provider,"demo.Private","secret",None),MemberResolution::Unknown);
+    fn external_type_provider_preserves_ambiguity_and_hides_private_members() {
+        let ty = ExternalType {
+            qualified_name: "demo.Service".into(),
+            kind: ExternalTypeKind::Class,
+            super_class: None,
+            interfaces: Vec::new(),
+            type_parameters: Vec::new(),
+            members: Vec::new(),
+        };
+        assert_eq!(
+            resolve_members(
+                &FixtureTypeProvider(vec![ty.clone(), ty]),
+                "demo.Service",
+                "run",
+                None
+            ),
+            MemberResolution::Ambiguous(Vec::new())
+        );
+        let provider = FixtureTypeProvider(vec![ExternalType {
+            qualified_name: "demo.Private".into(),
+            kind: ExternalTypeKind::Class,
+            super_class: None,
+            interfaces: Vec::new(),
+            type_parameters: Vec::new(),
+            members: vec![ExternalMember {
+                name: "secret".into(),
+                kind: SymbolKind::Field,
+                declaring_type: "demo.Private".into(),
+                type_name: Some("String".into()),
+                signature: None,
+                parameters: Vec::new(),
+                visibility: MemberVisibility::Private,
+                is_static: false,
+            }],
+        }]);
+        assert_eq!(
+            resolve_members(&provider, "demo.Private", "secret", None),
+            MemberResolution::Unknown
+        );
     }
 
     #[test]
