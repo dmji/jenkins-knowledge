@@ -2253,6 +2253,50 @@ mod tests {
     }
 
     #[test]
+    fn property_reads_writes_and_constructor_calls_resolve_to_accessors() {
+        let client = model(
+            "package demo\nclass Client { private String name; Client(String name) { this.name = name }; String getName() { name }; void setName(String name) { this.name = name } }",
+        );
+        let index = WorkspaceIndex::from_documents([("file:///Client.groovy".into(), client)]);
+        let document = GroovyDocument::new(
+            "package demo\nclass Consumer { def run() { def value = new Client('x').name; new Client('y'); value } }",
+            PositionEncoding::Utf16,
+        )
+        .unwrap();
+        let consumer = SemanticModel::analyze_with_provider(&document, &index);
+
+        let read = consumer
+            .references
+            .iter()
+            .find(|reference| reference.name == "name")
+            .unwrap();
+        assert_eq!(
+            consumer
+                .external_definition_at(read.range.bytes.start)
+                .map(|member| member.name.as_str()),
+            Some("getName")
+        );
+
+        let constructor = consumer
+            .references
+            .iter()
+            .find(|reference| {
+                reference.name == "Client"
+                    && matches!(
+                        reference.external_resolution,
+                        Some(MemberResolution::Resolved(_))
+                    )
+            })
+            .unwrap();
+        assert_eq!(
+            consumer
+                .external_definition_at(constructor.range.bytes.start)
+                .map(|member| member.kind),
+            Some(SymbolKind::Constructor)
+        );
+    }
+
+    #[test]
     fn external_type_provider_preserves_ambiguity_and_hides_private_members() {
         let ty = ExternalType {
             qualified_name: "demo.Service".into(),
