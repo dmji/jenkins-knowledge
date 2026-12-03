@@ -29,7 +29,13 @@ impl JavaClasspathIndex {
 }
 impl TypeProvider for JavaClasspathIndex {
     fn find_type(&self, name: &str) -> Vec<ExternalType> {
-        self.types.get(name).or_else(|| self.types.values().find(|ty| ty.qualified_name.rsplit('.').next() == Some(name))).cloned().into_iter().collect()
+        if let Some(ty) = self.types.get(name) {
+            return vec![ty.clone()];
+        }
+        self.types.values()
+            .filter(|ty| ty.qualified_name.rsplit('.').next() == Some(name))
+            .cloned()
+            .collect()
     }
 }
 
@@ -175,7 +181,51 @@ fn skip_element_value(r:&mut Reader<'_>)->Result<(),String>{match r.u1()? as cha
     'B'|'C'|'D'|'F'|'I'|'J'|'S'|'Z'|'s'|'c'=>{r.take(2)?;},'e'=>{r.take(4)?;},
     '@'=>{r.take(2)?;for _ in 0..r.u2()?{r.take(2)?;skip_element_value(r)?;}},
     '['=>{for _ in 0..r.u2()?{skip_element_value(r)?;}},_=>return Err("invalid annotation element value".into()),}Ok(())}
-fn generic_parameters(s:&str)->Vec<String>{if !s.starts_with('<'){return Vec::new();}let mut out=Vec::new();let mut token=String::new();let mut depth=0;for c in s.chars().skip(1){if depth==0&&c==':'{if !token.is_empty(){out.push(std::mem::take(&mut token));}}else if depth==0&&c=='>'{if !token.is_empty(){out.push(token);}break;}else if c=='<'{depth+=1;}else if c=='>'{depth-=1;}else if depth==0{token.push(c);}}out}
+fn generic_parameters(s: &str) -> Vec<String> {
+    let bytes = s.as_bytes();
+    if bytes.first() != Some(&b'<') { return Vec::new(); }
+    let mut names = Vec::new();
+    let mut i = 1;
+    while i < bytes.len() && bytes[i] != b'>' {
+        let start = i;
+        while i < bytes.len() && bytes[i] != b':' && bytes[i] != b'>' { i += 1; }
+        if i == start || i >= bytes.len() || bytes[i] == b'>' { break; }
+        names.push(s[start..i].to_owned());
+        while i < bytes.len() && bytes[i] == b':' {
+            i += 1;
+            if i < bytes.len() && bytes[i] != b':' && bytes[i] != b'>' {
+                skip_signature_type(bytes, &mut i);
+            }
+        }
+    }
+    names
+}
+
+fn skip_signature_type(bytes: &[u8], i: &mut usize) {
+    match bytes.get(*i).copied() {
+        Some(b'[') => { *i += 1; skip_signature_type(bytes, i); }
+        Some(b'T') => { *i += 1; while bytes.get(*i).is_some_and(|b| *b != b';') { *i += 1; } *i = (*i + 1).min(bytes.len()); }
+        Some(b'L') => {
+            *i += 1;
+            while *i < bytes.len() {
+                match bytes[*i] {
+                    b'<' => {
+                        *i += 1;
+                        while *i < bytes.len() && bytes[*i] != b'>' {
+                            if bytes[*i] == b'*' { *i += 1; }
+                            else { if matches!(bytes[*i], b'+' | b'-') { *i += 1; } skip_signature_type(bytes, i); }
+                        }
+                        *i = (*i + 1).min(bytes.len());
+                    }
+                    b';' => { *i += 1; break; }
+                    _ => *i += 1,
+                }
+            }
+        }
+        Some(_) => *i += 1,
+        None => {}
+    }
+}
 fn parse_method_descriptor(s:&str)->Result<(Vec<Parameter>,Option<String>),String>{let b=s.as_bytes();if b.first()!=Some(&b'('){return Err("invalid method descriptor".into());}let mut i=1;let mut args=Vec::new();while *b.get(i).ok_or("truncated method descriptor")?!=b')'{let ty=descriptor_at(b,&mut i)?;args.push(Parameter{name:format!("arg{}",args.len()),type_name:Some(ty),required:true,varargs:false});}i+=1;let ret=descriptor_at(b,&mut i)?;if i!=b.len(){return Err("trailing method descriptor bytes".into());}Ok((args,if ret=="void"{None}else{Some(ret)}))}
 fn parse_field_descriptor(s:&str)->Result<String,String>{let mut i=0;let ty=descriptor_at(s.as_bytes(),&mut i)?;if i!=s.len(){return Err("invalid field descriptor".into());}Ok(ty)}
 fn descriptor_at(b:&[u8],i:&mut usize)->Result<String,String>{let mut arrays=0;while b.get(*i)==Some(&b'['){arrays+=1;*i+=1;}let c=*b.get(*i).ok_or("truncated descriptor")?;*i+=1;let base=match c{
