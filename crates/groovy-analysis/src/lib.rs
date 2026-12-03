@@ -1103,7 +1103,10 @@ impl Builder<'_> {
                 }
                 _ => None,
             };
-            let candidates = if receiver_node.is_some() {
+            let explicit_this = receiver_node
+                .map(|receiver| self.node_text(receiver) == "this")
+                .unwrap_or(false);
+            let candidates = if receiver_node.is_some() && !explicit_this {
                 Vec::new()
             } else {
                 self.lookup_candidates(
@@ -1389,9 +1392,22 @@ impl Builder<'_> {
             "field_access" => {
                 let receiver = self.field_child(node_id, "object")?;
                 let field = self.field_child(node_id, "field")?;
+                let name = self.node_text(field);
+                if self.node_text(receiver) == "this" {
+                    let scope_id = self.model.node_scopes[node_id];
+                    return self
+                        .lookup_symbol(
+                            &name,
+                            scope_id,
+                            node.range.bytes.start,
+                            ReferenceKind::Variable,
+                            None,
+                            &[],
+                        )
+                        .and_then(|id| self.model.symbols[id].type_name.clone());
+                }
                 let receiver_type = self.infer_type(receiver)?;
                 let provider = self.type_provider?;
-                let name = self.node_text(field);
                 let static_access = Some(self.is_type_expression(receiver));
                 let resolution = resolve_members(provider, &receiver_type, &name, static_access);
                 member_result_type(resolution).or_else(|| {
@@ -1415,12 +1431,24 @@ impl Builder<'_> {
             }
             "method_invocation" => {
                 let function = self.field_child(node_id, "function")?;
-                if self.nodes[function].kind == "field_access" {
-                    let receiver = self.field_child(function, "object")?;
-                    let function_name = self.field_child(function, "field")?;
+                let (function_name_node, external_receiver) =
+                    if self.nodes[function].kind == "field_access" {
+                        let receiver = self.field_child(function, "object")?;
+                        let function_name = self.field_child(function, "field")?;
+                        if self.node_text(receiver) == "this" {
+                            (function_name, None)
+                        } else {
+                            (function_name, Some(receiver))
+                        }
+                    } else if self.nodes[function].kind == "identifier" {
+                        (function, None)
+                    } else {
+                        return None;
+                    };
+                if let Some(receiver) = external_receiver {
                     let receiver_type = self.infer_type(receiver)?;
                     let provider = self.type_provider?;
-                    let name = self.node_text(function_name);
+                    let name = self.node_text(function_name_node);
                     let resolution = resolve_members(
                         provider,
                         &receiver_type,
@@ -1429,25 +1457,22 @@ impl Builder<'_> {
                     );
                     return member_result_type(filter_external_call(
                         resolution,
-                        self.call_argument_count(function_name),
-                        &self.call_argument_types(function_name),
+                        self.call_argument_count(function_name_node),
+                        &self.call_argument_types(function_name_node),
                     ));
                 }
-                if self.nodes[function].kind != "identifier" {
-                    return None;
-                }
-                let name = self.node_text(function);
+                let name = self.node_text(function_name_node);
                 if let Some(reference) = self.model.references.iter().find(|reference| {
                     reference.kind == ReferenceKind::MethodCall
-                        && reference.range.bytes == self.nodes[function].range.bytes
+                        && reference.range.bytes == self.nodes[function_name_node].range.bytes
                 }) {
                     if let Some(symbol_id) = reference.resolved_symbol {
                         return self.model.symbols[symbol_id].type_name.clone();
                     }
                 }
                 let scope_id = self.model.node_scopes[node_id];
-                let argument_count = self.call_argument_count(function);
-                let argument_types = self.call_argument_types(function);
+                let argument_count = self.call_argument_count(function_name_node);
+                let argument_types = self.call_argument_types(function_name_node);
                 let candidates = self.lookup_candidates(
                     &name,
                     scope_id,
