@@ -823,9 +823,9 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 name = "jenkins-contract-tests"
 version = "0.1.0"
 dependencies = [
- "jenkins-runtime",
  "groovy-analysis",
  "groovy-syntax",
+ "jenkins-runtime",
  "knowledge-builder",
  "lsp-server",
  "serde_json",
@@ -849,11 +849,11 @@ name = "jenkins-lsp"
 version = "0.1.0"
 dependencies = [
  "groovy-analysis",
+ "groovy-syntax",
  "jenkins-runtime",
  "lsp-server",
  "serde_json",
  "sha2",
- "groovy-syntax",
 ]
 
 [[package]]
