@@ -1938,6 +1938,12 @@ impl WorkspaceIndex {
         self.documents.get(uri)
     }
 
+    pub fn documents(&self) -> impl Iterator<Item = (&str, &SemanticModel)> {
+        self.documents
+            .iter()
+            .map(|(uri, model)| (uri.as_str(), model))
+    }
+
     pub fn document_count(&self) -> usize {
         self.documents.len()
     }
