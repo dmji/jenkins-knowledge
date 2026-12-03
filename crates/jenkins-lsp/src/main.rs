@@ -701,6 +701,38 @@ fn call_context(text: &str, line: usize, character: usize) -> Option<(String, us
     Some((name, call.commas))
 }
 
+fn groovy_signature_help(index: &WorkspaceIndex, text: &str, line: usize, character: usize) -> Value {
+    let Some((name, active_parameter)) = call_context(text, line, character) else { return Value::Null; };
+    let Some(model) = semantic_model(index, "", text) else { return Value::Null; };
+    let offset = position_to_byte(text, TextPosition { line: line as u32, character: character as u32 }, PositionEncoding::Utf16);
+    let reference = model.references.iter()
+        .filter(|reference| reference.name == name && reference.external_resolution.is_some())
+        .min_by_key(|reference| reference.range.bytes.start.abs_diff(offset));
+    let Some(reference) = reference else { return Value::Null; };
+    let members = match reference.external_resolution.as_ref() {
+        Some(groovy_analysis::MemberResolution::Resolved(members))
+        | Some(groovy_analysis::MemberResolution::Ambiguous(members)) => members,
+        _ => return Value::Null,
+    };
+    let signatures = members.iter().map(|member| {
+        let label = member.signature.clone().unwrap_or_else(|| member.name.clone());
+        let parameters = member.parameters.iter().map(|parameter| json!({
+            "label": format!("{} {}", parameter.type_name.as_deref().unwrap_or("def"), parameter.name)
+        })).collect::<Vec<_>>();
+        json!({"label":label,"parameters":parameters,"documentation":{
+            "kind":"markdown","value":format!("Java classpath member declared in `{}`",member.declaring_type)
+        }})
+    }).collect::<Vec<_>>();
+    if signatures.is_empty() { return Value::Null; }
+    let active_signature = signatures.iter().position(|signature| {
+        signature["parameters"].as_array().is_some_and(|parameters| parameters.len() > active_parameter)
+    }).unwrap_or(0);
+    let count = signatures[active_signature]["parameters"].as_array().map_or(0, Vec::len);
+    let mut result = json!({"signatures":signatures,"activeSignature":active_signature});
+    if count > 0 { result["activeParameter"] = json!(active_parameter.min(count - 1)); }
+    result
+}
+
 fn signature_help(runtime: Option<&Runtime>, text: &str, line: usize, character: usize, shared_library_only: bool) -> Value {
     let (Some(runtime), Some((name, active_parameter))) = (runtime, call_context(text, line, character)) else { return Value::Null; };
     let source_kind = if shared_library_only { Some("shared-library".to_owned()) } else { None };
@@ -1082,6 +1114,22 @@ fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, char
         return symbol_hover(symbol);
     }
     let Some(reference) = model.reference_at(byte_offset) else { return Value::Null; };
+    if let Some(resolution) = &reference.external_resolution {
+        let members = match resolution {
+            groovy_analysis::MemberResolution::Resolved(members)
+            | groovy_analysis::MemberResolution::Ambiguous(members) => members,
+            groovy_analysis::MemberResolution::Unknown => &Vec::new(),
+        };
+        if !members.is_empty() {
+            let signatures = members.iter().map(|member| {
+                member.signature.as_deref().unwrap_or(&member.name)
+            }).collect::<Vec<_>>().join("\n\n");
+            return json!({"contents":{"kind":"markdown","value":format!(
+                "**Java classpath member**\n\nDeclared in: `{}`\n\n{}",
+                members[0].declaring_type, signatures
+            )}});
+        }
+    }
     if let Some((_, symbol)) = indexed_symbol_for_reference(index, uri, &model, reference) {
         return symbol_hover(&symbol);
     }
@@ -1942,6 +1990,8 @@ fn handle_request(
             let shared_library = !jenkinsfile && is_shared_library_document(runtime, uri, workspace_root);
             if jenkinsfile || shared_library {
                 signature_help(runtime, text, line, character, shared_library)
+            } else if is_groovy_document_uri(uri) {
+                groovy_signature_help(workspace_index, text, line, character)
             } else { Value::Null }
         },
         "textDocument/hover" => {
