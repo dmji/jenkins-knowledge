@@ -727,7 +727,7 @@ impl Builder<'_> {
                             .iter()
                             .filter(|id| self.nodes[**id].kind == "type_parameter")
                             .filter_map(|id| {
-                                self.field_child(**id, "name")
+                                self.field_child(*id, "name")
                                     .map(|name| self.node_text(name))
                             }),
                     );
