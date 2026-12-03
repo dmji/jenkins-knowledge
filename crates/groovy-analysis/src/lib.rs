@@ -148,11 +148,7 @@ pub fn resolve_members(
         return MemberResolution::Ambiguous(Vec::new());
     }
     let root = roots.into_iter().next().unwrap();
-    let mut queue = VecDeque::from([(
-        root.clone(),
-        type_substitutions(&root, &root_args),
-        0usize,
-    )]);
+    let mut queue = VecDeque::from([(root.clone(), type_substitutions(&root, &root_args), 0usize)]);
     let mut visited = HashSet::new();
     while !queue.is_empty() {
         let depth = queue.front().map(|(_, _, d)| *d).unwrap_or(0);
