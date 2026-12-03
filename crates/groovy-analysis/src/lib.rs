@@ -1458,6 +1458,13 @@ impl Builder<'_> {
     fn infer_type(&self, node_id: usize) -> Option<String> {
         let node = &self.nodes[node_id];
         match node.kind.as_str() {
+            "identifier" if self.node_text(node_id) == "this" => self.enclosing_class_type(node_id),
+            "identifier" if self.node_text(node_id) == "super" => {
+                let class_name = self.enclosing_class_type(node_id)?;
+                let provider = self.type_provider?;
+                let types = provider.find_type(&class_name);
+                (types.len() == 1).then(|| types[0].super_class.clone()).flatten()
+            }
             "string_literal" => Some("String".into()),
             "boolean_literal" => Some("boolean".into()),
             "number_literal" => {
@@ -1485,7 +1492,7 @@ impl Builder<'_> {
                 let name = self.node_text(field);
                 if self.node_text(receiver) == "this" {
                     let scope_id = self.model.node_scopes[node_id];
-                    return self
+                    if let Some(type_name) = self
                         .lookup_symbol(
                             &name,
                             scope_id,
@@ -1494,7 +1501,19 @@ impl Builder<'_> {
                             None,
                             &[],
                         )
-                        .and_then(|id| self.model.symbols[id].type_name.clone());
+                        .and_then(|id| self.model.symbols[id].type_name.clone())
+                    {
+                        return Some(type_name);
+                    }
+                    let receiver_type = self.enclosing_class_type(node_id)?;
+                    let provider = self.type_provider?;
+                    return member_result_type(resolve_property_access(
+                        provider,
+                        &receiver_type,
+                        &name,
+                        Some(false),
+                        false,
+                    ));
                 }
                 let receiver_type = self.infer_type(receiver)?;
                 let provider = self.type_provider?;
@@ -1513,7 +1532,7 @@ impl Builder<'_> {
                     if self.nodes[function].kind == "field_access" {
                         let receiver = self.field_child(function, "object")?;
                         let function_name = self.field_child(function, "field")?;
-                        if self.node_text(receiver) == "this" {
+                        if self.node_text(receiver) == "this" && self.type_provider.is_none() {
                             (function_name, None)
                         } else {
                             (function_name, Some(receiver))
@@ -2263,6 +2282,36 @@ mod tests {
             symbols(&consumer, "result")[0].type_name.as_deref(),
             Some("String")
         );
+    }
+
+    #[test]
+    fn explicit_this_and_super_resolve_inherited_members() {
+        let base = model("package demo\nclass Base { String call(String value) { value } }");
+        let child = model("package demo\nclass Child extends Base {}");
+        let index = WorkspaceIndex::from_documents([
+            ("file:///Base.groovy".into(), base),
+            ("file:///Child.groovy".into(), child),
+        ]);
+        let document = GroovyDocument::new(
+            "package demo\nclass Consumer extends Child { def run() { this.call('x'); super.call('y') } }",
+            PositionEncoding::Utf16,
+        )
+        .unwrap();
+        let consumer = SemanticModel::analyze_with_provider(&document, &index);
+        let calls = consumer
+            .references
+            .iter()
+            .filter(|reference| reference.name == "call")
+            .collect::<Vec<_>>();
+        assert_eq!(calls.len(), 2);
+        assert!(calls.iter().all(|reference| matches!(
+            reference.external_resolution,
+            Some(MemberResolution::Resolved(members)) if members.len() == 1
+        )));
+        assert!(calls.iter().all(|reference| {
+            reference.receiver_type.as_deref() == Some("demo.Consumer")
+                || reference.receiver_type.as_deref() == Some("demo.Child")
+        }));
     }
 
     #[test]
