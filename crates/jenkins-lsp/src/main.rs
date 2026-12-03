@@ -1098,6 +1098,11 @@ fn definition(runtime: Option<&Runtime>, word: Option<String>) -> Value {
     if locations.is_empty() { Value::Null } else { json!(locations) }
 }
 
+fn is_groovy_document_uri(uri: &str) -> bool {
+    let path = uri.split(['?', '#']).next().unwrap_or(uri).to_ascii_lowercase();
+    [".groovy", ".gvy", ".gradle"].iter().any(|extension| path.ends_with(extension))
+}
+
 fn is_jenkinsfile_uri(uri: &str) -> bool {
     let path = uri.split(['?', '#']).next().unwrap_or(uri);
     let name = path.rsplit('/').next().unwrap_or(path);
@@ -1331,7 +1336,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         notification.params.pointer("/textDocument/text").and_then(Value::as_str),
                     ) {
                         documents.insert(uri.into(), text.into());
-                        let _ = workspace.update(uri, text);
+                        if is_groovy_document_uri(uri) { let _ = workspace.update(uri, text); }
                         publish_diagnostics(&connection, uri, runtime.as_ref(), text);
                     }
                 }
@@ -1341,6 +1346,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         notification.params.pointer("/contentChanges/0/text").and_then(Value::as_str),
                     ) {
                         documents.insert(uri.into(), text.into());
+                        if is_groovy_document_uri(uri) { let _ = workspace.update(uri, text); }
                         publish_diagnostics(&connection, uri, runtime.as_ref(), text);
                     }
                 }
@@ -1434,7 +1440,7 @@ fn dispatch_knowledge_request(runtime: &Runtime, method: &str, params: &Value) -
 }
 
 fn handle_request(connection: &Connection, request: Request, runtime: Option<&Runtime>,
-    documents: &HashMap<String, String>, workspace_root: Option<&Path>) -> Result<(), Box<dyn Error>> {
+    documents: &HashMap<String, String>, workspace: &WorkspaceIndex, workspace_root: Option<&Path>) -> Result<(), Box<dyn Error>> {
     let result = match request.method.as_str() {
         "shutdown" => Value::Null,
         "textDocument/completion" => {
@@ -1510,7 +1516,7 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
-            let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
+            let word = if is_groovy_document_uri(uri) || is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
                 documents.get(uri).and_then(|text| word_at(text, line, character))
             } else { None };
             if let Some(document) = workspace.document(uri) {
