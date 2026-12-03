@@ -3,6 +3,7 @@ members = [
     "crates/catalog-validator",
     "crates/declarative-model",
     "crates/groovy-syntax",
+    "crates/groovy-semantics",
     "crates/jenkins-gdsl-collector",
     "crates/jenkins-lsp",
     "crates/jenkins-contract-tests",
