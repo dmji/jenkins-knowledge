@@ -2432,7 +2432,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(calls.len(), 2);
         assert!(calls.iter().all(|reference| matches!(
-            reference.external_resolution,
+            &reference.external_resolution,
             Some(MemberResolution::Resolved(members)) if members.len() == 1
         )));
         assert!(calls.iter().all(|reference| {
