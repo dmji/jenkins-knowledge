@@ -867,8 +867,13 @@ impl Builder<'_> {
         let initializer = self.field_child(node_id, "value");
         let inferred_type = initializer.and_then(|id| self.infer_type(id));
         let type_name = explicit_type.or(inferred_type);
+        let declaration_node = if parent_kind == "field_declaration" {
+            parent.unwrap_or(node_id)
+        } else {
+            node_id
+        };
         self.add_symbol(
-            node_id,
+            declaration_node,
             name_node,
             kind,
             scope_id,
