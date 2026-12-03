@@ -554,9 +554,8 @@ impl Builder<'_> {
                     class_name.clone(),
                     Vec::new(),
                 );
-                self.model
-                    .type_declarations
-                    .push(self.class_info(node_id, symbol_id, &kind));
+                let type_declaration = self.class_info(node_id, symbol_id, &kind);
+                self.model.type_declarations.push(type_declaration);
                 scope_id = self.add_scope(node_id, ScopeKind::Class, scope_id, Some(symbol_id));
                 for child in self.nodes[node_id].children.clone() {
                     self.visit(child, scope_id, qualified_name.clone());
@@ -757,8 +756,12 @@ impl Builder<'_> {
         parameters: Vec<Parameter>,
     ) -> usize {
         let id = self.model.symbols.len();
-        let modifiers = self.source
-            .get(self.nodes[declaration_node].range.bytes.start..self.nodes[name_node].range.bytes.start)
+        let modifiers = self
+            .source
+            .get(
+                self.nodes[declaration_node].range.bytes.start
+                    ..self.nodes[name_node].range.bytes.start,
+            )
             .unwrap_or_default()
             .split(|character: char| !character.is_ascii_alphanumeric())
             .filter(|modifier| !modifier.is_empty())
