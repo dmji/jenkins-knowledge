@@ -857,7 +857,7 @@ fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
         .then_with(|| left.1.kind.as_str().cmp(right.1.kind.as_str()))
         .then_with(|| left.1.signature.cmp(&right.1.signature)));
 
-    let items = entries.into_iter().take(200).map(|(symbol_uri, symbol)| {
+    let mut items = entries.into_iter().take(200).map(|(symbol_uri, symbol)| {
         let detail = symbol.signature.clone()
             .or_else(|| symbol.type_name.as_ref().map(|type_name| format!("{type_name} · {}", symbol.kind.as_str())))
             .unwrap_or_else(|| symbol.kind.as_str().to_owned());
@@ -878,6 +878,44 @@ fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
             "data": {"uri":symbol_uri, "start":symbol.range.bytes.start}
         })
     }).collect::<Vec<_>>();
+
+    if let Ok(document) = GroovyDocument::new(text, PositionEncoding::Utf16) {
+        for member in SemanticModel::external_members_at(&document, index, byte_offset) {
+            let key = (
+                member.name.clone(),
+                member.kind,
+                member.signature.clone(),
+            );
+            if !seen.insert(key) {
+                continue;
+            }
+            let detail = member.signature.clone()
+                .or_else(|| member.type_name.as_ref().map(|type_name| format!("{type_name} · {}", member.kind.as_str())))
+                .unwrap_or_else(|| member.kind.as_str().to_owned());
+            let documentation = format!(
+                "**Groovy {}**\n\n{}
+
+Declared in: `{}`{}",
+                member.kind.as_str(),
+                member.signature.as_deref().unwrap_or(&member.name),
+                member.declaring_type,
+                member.type_name.as_ref().map(|type_name| format!("
+
+Type: `{type_name}`")).unwrap_or_default()
+            );
+            items.push(json!({
+                "label": member.name,
+                "kind": completion_item_kind(member.kind),
+                "detail": detail,
+                "documentation": {"kind":"markdown", "value":documentation},
+                "insertText": member.name,
+                "filterText": member.name,
+                "sortText": format!("groovy-{}-{}", member.kind.as_str(), member.name),
+                "data": {"declaringType": member.declaring_type}
+            }));
+        }
+    }
+    items.truncate(200);
     json!({"isIncomplete": false, "items": items})
 }
 
