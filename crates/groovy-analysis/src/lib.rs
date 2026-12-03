@@ -150,14 +150,18 @@ pub fn resolve_members(
     let root = roots.into_iter().next().unwrap();
     let mut queue = VecDeque::from([(root.clone(), type_substitutions(&root, &root_args), 0usize)]);
     let mut visited = HashSet::new();
+    let mut inherited_callables = Vec::new();
+    let mut callable_signatures = HashSet::new();
+    let mut ambiguous_callables = false;
+    let mut ambiguous_parent = false;
+
     while !queue.is_empty() {
-        let depth = queue.front().map(|(_, _, d)| *d).unwrap_or(0);
+        let depth = queue.front().map(|(_, _, depth)| *depth).unwrap_or(0);
         if depth > 64 {
             break;
         }
         let count = queue.len();
         let mut found = Vec::new();
-        let mut ambiguous_parent = false;
         for _ in 0..count {
             let Some((ty, substitutions, _)) = queue.pop_front() else {
                 continue;
@@ -168,10 +172,10 @@ pub fn resolve_members(
             let mut members = ty
                 .members
                 .iter()
-                .filter(|m| {
-                    m.name == member_name
-                        && static_access.is_none_or(|expected| m.is_static == expected)
-                        && m.visibility != MemberVisibility::Private
+                .filter(|member| {
+                    member.name == member_name
+                        && static_access.is_none_or(|expected| member.is_static == expected)
+                        && member.visibility != MemberVisibility::Private
                 })
                 .cloned()
                 .collect::<Vec<_>>();
@@ -182,12 +186,12 @@ pub fn resolve_members(
                 member.type_name = member
                     .type_name
                     .as_deref()
-                    .map(|n| substitute_type(n, &substitutions));
+                    .map(|name| substitute_type(name, &substitutions));
                 for parameter in &mut member.parameters {
                     parameter.type_name = parameter
                         .type_name
                         .as_deref()
-                        .map(|n| substitute_type(n, &substitutions));
+                        .map(|name| substitute_type(name, &substitutions));
                 }
             }
             found.extend(members);
@@ -195,7 +199,7 @@ pub fn resolve_members(
                 .super_class
                 .into_iter()
                 .chain(ty.interfaces)
-                .map(|n| substitute_type(&n, &substitutions))
+                .map(|name| substitute_type(&name, &substitutions))
             {
                 let (name, args) = parse_type_reference(&parent_ref);
                 if name.is_empty() {
@@ -213,30 +217,56 @@ pub fn resolve_members(
                 }
             }
         }
-        if !found.is_empty() {
-            found.sort_by(|a, b| {
-                a.signature
-                    .cmp(&b.signature)
-                    .then_with(|| a.declaring_type.cmp(&b.declaring_type))
+
+        if found.iter().any(|member| !member.kind.is_callable()) {
+            found.extend(inherited_callables);
+            found.sort_by(|left, right| {
+                left.signature
+                    .cmp(&right.signature)
+                    .then_with(|| left.declaring_type.cmp(&right.declaring_type))
             });
-            let signatures = found
-                .iter()
-                .filter(|m| m.kind.is_callable())
-                .map(|m| &m.signature)
-                .collect::<HashSet<_>>();
-            let callables = found.iter().filter(|m| m.kind.is_callable()).count();
-            let values = found.iter().filter(|m| !m.kind.is_callable()).count() > 1;
-            return if signatures.len() < callables || values {
+            return if ambiguous_callables || found.len() > 1 {
                 MemberResolution::Ambiguous(found)
             } else {
                 MemberResolution::Resolved(found)
             };
         }
-        if ambiguous_parent {
+
+        let mut level_signatures = HashSet::new();
+        for member in found {
+            let signature = member
+                .signature
+                .clone()
+                .unwrap_or_else(|| format!("{:?}", member.parameters));
+            if !level_signatures.insert(signature.clone()) {
+                ambiguous_callables = true;
+            }
+            if callable_signatures.insert(signature) {
+                inherited_callables.push(member);
+            }
+        }
+        if ambiguous_parent && inherited_callables.is_empty() {
             return MemberResolution::Ambiguous(Vec::new());
         }
     }
-    MemberResolution::Unknown
+
+    if inherited_callables.is_empty() {
+        return if ambiguous_parent {
+            MemberResolution::Ambiguous(Vec::new())
+        } else {
+            MemberResolution::Unknown
+        };
+    }
+    inherited_callables.sort_by(|left, right| {
+        left.signature
+            .cmp(&right.signature)
+            .then_with(|| left.declaring_type.cmp(&right.declaring_type))
+    });
+    if ambiguous_callables || ambiguous_parent {
+        MemberResolution::Ambiguous(inherited_callables)
+    } else {
+        MemberResolution::Resolved(inherited_callables)
+    }
 }
 
 fn parse_type_reference(input: &str) -> (String, Vec<String>) {
@@ -1802,9 +1832,9 @@ fn resolve_property_access(
         vec![format!("set{suffix}"), property_name.to_owned()]
     } else {
         vec![
-            property_name.to_owned(),
             format!("get{suffix}"),
             format!("is{suffix}"),
+            property_name.to_owned(),
         ]
     };
     for name in accessor_names {
@@ -2446,7 +2476,7 @@ mod tests {
     #[test]
     fn property_reads_writes_and_constructor_calls_resolve_to_accessors() {
         let client = model(
-            "package demo\nclass Client { private String name; Client(String name) { this.name = name }; String getName() { name }; void setName(String name) { this.name = name } }",
+            "package demo\nclass Client { public String name; Client(String name) { this.name = name }; String getName() { name }; void setName(String name) { this.name = name } }",
         );
         let index = WorkspaceIndex::from_documents([("file:///Client.groovy".into(), client)]);
         let document = GroovyDocument::new(
