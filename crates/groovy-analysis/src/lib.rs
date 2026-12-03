@@ -2259,23 +2259,24 @@ mod tests {
         );
         let index = WorkspaceIndex::from_documents([("file:///Client.groovy".into(), client)]);
         let document = GroovyDocument::new(
-            "package demo\nclass Consumer { def run() { def value = new Client('x').name; new Client('y'); value } }",
+            "package demo\nclass Consumer { def run() { def bean = new Client('x'); bean.name = 'y'; def value = bean.name; new Client('y'); value } }",
             PositionEncoding::Utf16,
         )
         .unwrap();
         let consumer = SemanticModel::analyze_with_provider(&document, &index);
 
-        let read = consumer
+        let resolved_accessors = consumer
             .references
             .iter()
-            .find(|reference| reference.name == "name")
-            .unwrap();
-        assert_eq!(
-            consumer
-                .external_definition_at(read.range.bytes.start)
-                .map(|member| member.name.as_str()),
-            Some("getName")
-        );
+            .filter(|reference| reference.name == "name")
+            .filter_map(|reference| {
+                consumer
+                    .external_definition_at(reference.range.bytes.start)
+                    .map(|member| member.name.as_str())
+            })
+            .collect::<Vec<_>>();
+        assert!(resolved_accessors.contains(&"getName"));
+        assert!(resolved_accessors.contains(&"setName"));
 
         let constructor = consumer
             .references
