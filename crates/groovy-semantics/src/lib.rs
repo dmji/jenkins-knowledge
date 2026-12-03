@@ -191,7 +191,7 @@ impl SemanticDocument {
         let mut visible = HashMap::<String, Symbol>::new();
         let mut current = Some(scope_id);
         while let Some(id) = current {
-            for symbol in self.symbols.iter().filter(|s| s.scope_id == id && s.declaration.start.line <= at.start.line) {
+            for symbol in self.symbols.iter().filter(|s| s.scope_id == id && (!matches!(s.kind, SymbolKind::Parameter | SymbolKind::LocalVariable) || s.declaration.start.line <= at.start.line)) {
                 visible.entry(symbol.name.clone()).or_insert_with(|| symbol.clone());
             }
             current = self.scopes.get(id).and_then(|s| s.parent);
@@ -261,7 +261,7 @@ fn method_signature(nodes: &[SyntaxNode], source: &str, method_node: usize) -> S
 
 fn resolve_candidates(symbols: &[Symbol], scopes: &[Scope], mut scope_id: usize, name: &str, line: u32) -> Vec<Symbol> {
     loop {
-        let candidates = symbols.iter().filter(|s| s.scope_id == scope_id && s.name == name && s.declaration.start.line <= line)
+        let candidates = symbols.iter().filter(|s| s.scope_id == scope_id && s.name == name && (!matches!(s.kind, SymbolKind::Parameter | SymbolKind::LocalVariable) || s.declaration.start.line <= line))
             .cloned().collect::<Vec<_>>();
         if !candidates.is_empty() { return candidates; }
         let Some(parent) = scopes.get(scope_id).and_then(|s| s.parent) else { break; };
