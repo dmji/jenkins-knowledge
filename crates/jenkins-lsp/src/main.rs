@@ -1,7 +1,9 @@
+use groovy_analysis::{SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
+use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxRange, TextPosition};
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde_json::{json, Value};
-use std::{collections::HashMap, error::Error, fs, path::{Path, PathBuf}, process};
+use std::{collections::{HashMap, HashSet}, error::Error, fs, path::{Path, PathBuf}, process};
 
 fn log(connection: &Connection, message: impl Into<String>, kind: i64) {
     let notification = Notification::new(
@@ -776,6 +778,259 @@ fn signature_help(runtime: Option<&Runtime>, text: &str, line: usize, character:
     result
 }
 
+fn is_groovy_path(path: &Path) -> bool {
+    let file_name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    matches!(path.extension().and_then(|extension| extension.to_str()), Some("groovy" | "jenkinsfile"))
+        || file_name == "Jenkinsfile"
+        || file_name.starts_with("Jenkinsfile.")
+}
+
+fn is_groovy_document_uri(uri: &str) -> bool {
+    file_uri_path(uri).is_some_and(|path| is_groovy_path(&path))
+}
+
+fn lsp_range(range: &SyntaxRange) -> Value {
+    json!({
+        "start": {"line": range.start.line, "character": range.start.character},
+        "end": {"line": range.end.line, "character": range.end.character}
+    })
+}
+
+fn completion_item_kind(kind: SymbolKind) -> u8 {
+    match kind {
+        SymbolKind::Class | SymbolKind::Import => 7,
+        SymbolKind::Method => 2,
+        SymbolKind::Constructor => 4,
+        SymbolKind::Field => 5,
+        SymbolKind::Property => 10,
+        SymbolKind::Parameter | SymbolKind::Local => 6,
+        SymbolKind::Package => 9,
+    }
+}
+
+fn document_symbol_kind(kind: SymbolKind) -> u8 {
+    match kind {
+        SymbolKind::Class => 5,
+        SymbolKind::Import => 3,
+        SymbolKind::Method => 6,
+        SymbolKind::Constructor => 9,
+        SymbolKind::Field => 8,
+        SymbolKind::Property => 7,
+        SymbolKind::Parameter | SymbolKind::Local => 13,
+        SymbolKind::Package => 4,
+    }
+}
+
+fn semantic_model(index: &WorkspaceIndex, uri: &str, text: &str) -> Option<SemanticModel> {
+    index.model(uri).cloned().or_else(|| {
+        GroovyDocument::new(text, PositionEncoding::Utf16)
+            .ok()
+            .map(|document| SemanticModel::analyze(&document))
+    })
+}
+
+fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
+    let Some(model) = semantic_model(index, uri, text) else {
+        return json!({"isIncomplete": false, "items": []});
+    };
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition { line: line as u32, character: character as u32 },
+        PositionEncoding::Utf16,
+    );
+    let prefix = prefix_at(text, line, character);
+    let mut entries = model.visible_symbols_at(byte_offset).into_iter()
+        .map(|symbol| (uri.to_owned(), symbol.clone()))
+        .collect::<Vec<_>>();
+    for indexed in index.all_classes() {
+        if indexed.uri != uri {
+            entries.push((indexed.uri, indexed.symbol));
+        }
+    }
+
+    let mut seen = HashSet::new();
+    entries.retain(|(_, symbol)| {
+        (prefix.is_empty() || symbol.name.starts_with(&prefix))
+            && seen.insert((symbol.name.clone(), symbol.kind, symbol.signature.clone()))
+    });
+    entries.sort_by(|left, right| left.1.name.cmp(&right.1.name)
+        .then_with(|| left.1.kind.as_str().cmp(right.1.kind.as_str()))
+        .then_with(|| left.1.signature.cmp(&right.1.signature)));
+
+    let items = entries.into_iter().take(200).map(|(symbol_uri, symbol)| {
+        let detail = symbol.signature.clone()
+            .or_else(|| symbol.type_name.as_ref().map(|type_name| format!("{type_name} · {}", symbol.kind.as_str())))
+            .unwrap_or_else(|| symbol.kind.as_str().to_owned());
+        let documentation = format!(
+            "**Groovy {}**\n\n{}{}",
+            symbol.kind.as_str(),
+            symbol.signature.as_deref().unwrap_or(&symbol.name),
+            symbol.type_name.as_ref().map(|type_name| format!("\n\nType: `{type_name}`")).unwrap_or_default()
+        );
+        json!({
+            "label": symbol.name,
+            "kind": completion_item_kind(symbol.kind),
+            "detail": detail,
+            "documentation": {"kind":"markdown", "value":documentation},
+            "insertText": symbol.name,
+            "filterText": symbol.name,
+            "sortText": format!("groovy-{}-{}", symbol.kind.as_str(), symbol.name),
+            "data": {"uri":symbol_uri, "start":symbol.range.bytes.start}
+        })
+    }).collect::<Vec<_>>();
+    json!({"isIncomplete": false, "items": items})
+}
+
+fn merge_completion(base: Value, extra: Value) -> Value {
+    let mut result = base;
+    let mut items = result["items"].as_array().cloned().unwrap_or_default();
+    let mut seen = items.iter().filter_map(|item| {
+        Some((item["label"].as_str()?.to_owned(), item["detail"].as_str().unwrap_or_default().to_owned()))
+    }).collect::<HashSet<_>>();
+    for item in extra["items"].as_array().into_iter().flatten() {
+        let Some(label) = item["label"].as_str() else { continue; };
+        let key = (label.to_owned(), item["detail"].as_str().unwrap_or_default().to_owned());
+        if seen.insert(key) {
+            items.push(item.clone());
+        }
+    }
+    result["items"] = json!(items);
+    result["isIncomplete"] = json!(
+        result["isIncomplete"].as_bool().unwrap_or(false)
+            || extra["isIncomplete"].as_bool().unwrap_or(false)
+    );
+    result
+}
+
+fn indexed_symbol_for_reference(
+    index: &WorkspaceIndex,
+    uri: &str,
+    model: &SemanticModel,
+    reference: &groovy_analysis::Reference,
+) -> Option<(String, Symbol)> {
+    if let Some(symbol_id) = reference.resolved_symbol {
+        let symbol = model.symbol(symbol_id)?.clone();
+        if symbol.kind == SymbolKind::Import {
+            if let Some(qualified_name) = symbol.type_name.as_deref() {
+                let classes = index.find_qualified_class(qualified_name);
+                if classes.len() == 1 {
+                    let class = classes.into_iter().next().unwrap();
+                    return Some((class.uri, class.symbol));
+                }
+            }
+        }
+        return Some((uri.to_owned(), symbol));
+    }
+
+    if reference.kind == groovy_analysis::ReferenceKind::Type {
+        if let Some(import) = model.imports.iter().find(|import| import.name == reference.name) {
+            let classes = index.find_qualified_class(&import.qualified_name);
+            if classes.len() == 1 {
+                let class = classes.into_iter().next().unwrap();
+                return Some((class.uri, class.symbol));
+            }
+            return None;
+        }
+        if let Some(package) = &model.package_name {
+            let qualified_name = format!("{package}.{}", reference.name);
+            let classes = index.find_qualified_class(&qualified_name);
+            if classes.len() == 1 {
+                let class = classes.into_iter().next().unwrap();
+                return Some((class.uri, class.symbol));
+            }
+            return None;
+        }
+        let classes = index.find_classes(&reference.name);
+        if classes.len() == 1 {
+            let class = classes.into_iter().next().unwrap();
+            return Some((class.uri, class.symbol));
+        }
+    }
+    None
+}
+
+fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
+    let Some(model) = semantic_model(index, uri, text) else { return Value::Null; };
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition { line: line as u32, character: character as u32 },
+        PositionEncoding::Utf16,
+    );
+    if let Some(symbol) = model.declaration_at(byte_offset) {
+        return symbol_hover(symbol);
+    }
+    let Some(reference) = model.reference_at(byte_offset) else { return Value::Null; };
+    if let Some((_, symbol)) = indexed_symbol_for_reference(index, uri, &model, reference) {
+        return symbol_hover(&symbol);
+    }
+    if reference.candidates.len() > 1 {
+        let candidates = reference.candidates.iter()
+            .filter_map(|id| model.symbol(*id))
+            .filter_map(|symbol| symbol.signature.as_deref())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        return json!({"contents":{"kind":"markdown","value":format!(
+            "**Ambiguous Groovy call** `{}`\n\nMultiple overloads match the available static information:\n\n{}\n\nDynamic dispatch is not inferred.",
+            reference.name, candidates
+        )}});
+    }
+    Value::Null
+}
+
+fn symbol_hover(symbol: &Symbol) -> Value {
+    let signature = symbol.signature.as_deref().unwrap_or(&symbol.name);
+    let mut markdown = format!("**Groovy {}**\n\n```groovy\n{}\n```", symbol.kind.as_str(), signature);
+    if let Some(type_name) = &symbol.type_name {
+        markdown.push_str(&format!("\n\nType: `{type_name}`"));
+    }
+    if let Some(container) = &symbol.container {
+        markdown.push_str(&format!("\n\nDeclared in: `{container}`"));
+    }
+    json!({"contents":{"kind":"markdown","value":markdown}})
+}
+
+fn groovy_definition(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
+    let Some(model) = semantic_model(index, uri, text) else { return Value::Null; };
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition { line: line as u32, character: character as u32 },
+        PositionEncoding::Utf16,
+    );
+    let location = if let Some(symbol) = model.declaration_at(byte_offset) {
+        Some((uri.to_owned(), symbol.clone()))
+    } else if let Some(reference) = model.reference_at(byte_offset) {
+        if reference.candidates.len() > 1 {
+            return json!([]);
+        }
+        indexed_symbol_for_reference(index, uri, &model, reference)
+    } else {
+        None
+    };
+    let Some((symbol_uri, symbol)) = location else { return Value::Null; };
+    json!([{"uri":symbol_uri, "range":lsp_range(&symbol.range)}])
+}
+
+fn groovy_document_symbols(index: &WorkspaceIndex, uri: &str, text: &str) -> Value {
+    let Some(model) = semantic_model(index, uri, text) else { return json!([]); };
+    let symbols = model.document_symbols().into_iter().map(|symbol| {
+        let mut item = json!({
+            "name":symbol.name,
+            "kind":document_symbol_kind(symbol.kind),
+            "range":lsp_range(&symbol.full_range),
+            "selectionRange":lsp_range(&symbol.range)
+        });
+        if let Some(detail) = symbol.signature.as_ref().or(symbol.type_name.as_ref()) {
+            item["detail"] = json!(detail);
+        }
+        if let Some(container) = &symbol.container {
+            item["containerName"] = json!(container);
+        }
+        item
+    }).collect::<Vec<_>>();
+    json!(symbols)
+}
+
+#[cfg(test)]
 fn completion_for_document(
     runtime: Option<&Runtime>,
     uri: &str,
@@ -784,12 +1039,31 @@ fn completion_for_document(
     character: usize,
     workspace_root: Option<&Path>,
 ) -> Value {
-    if is_jenkinsfile_uri(uri) {
+    completion_for_document_with_index(
+        runtime, uri, text, line, character, workspace_root, &WorkspaceIndex::default(),
+    )
+}
+
+fn completion_for_document_with_index(
+    runtime: Option<&Runtime>,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+    workspace_root: Option<&Path>,
+    workspace_index: &WorkspaceIndex,
+) -> Value {
+    let base = if is_jenkinsfile_uri(uri) {
         completion(runtime, text, line, character)
     } else if is_shared_library_document(runtime, uri, workspace_root) {
         shared_library_completion(runtime, text, line, character)
     } else {
         json!({"isIncomplete": false, "items": []})
+    };
+    if is_groovy_document_uri(uri) {
+        merge_completion(base, groovy_completion(workspace_index, uri, text, line, character))
+    } else {
+        base
     }
 }
 
@@ -1185,12 +1459,67 @@ fn select_runtime(settings: &Value, runtime: &mut Option<Runtime>, root: Option<
     }
 }
 
+fn index_workspace(root: &Path) -> WorkspaceIndex {
+    const MAX_FILES: usize = 2_000;
+    const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+    const SKIP_DIRECTORIES: &[&str] = &[
+        ".git", ".gradle", ".idea", ".vscode", "build", "dist", "node_modules",
+        "target", "vendor", ".venv",
+    ];
+
+    let mut directories = vec![root.to_path_buf()];
+    let mut documents = Vec::new();
+    while let Some(directory) = directories.pop() {
+        let Ok(entries) = fs::read_dir(directory) else { continue; };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(file_type) = entry.file_type() else { continue; };
+            if file_type.is_dir() {
+                if path.file_name().and_then(|name| name.to_str())
+                    .is_some_and(|name| !SKIP_DIRECTORIES.contains(&name))
+                {
+                    directories.push(path);
+                }
+                continue;
+            }
+            if !file_type.is_file() || documents.len() >= MAX_FILES {
+                continue;
+            }
+            if !is_groovy_path(&path)
+                || fs::metadata(&path).map_or(true, |metadata| metadata.len() > MAX_FILE_BYTES) {
+                continue;
+            }
+            let Ok(source) = fs::read_to_string(&path) else { continue; };
+            let Ok(document) = GroovyDocument::new(&source, PositionEncoding::Utf16) else { continue; };
+            documents.push((path_to_file_uri(&path), SemanticModel::analyze(&document)));
+        }
+        if documents.len() >= MAX_FILES {
+            break;
+        }
+    }
+    WorkspaceIndex::from_documents(documents)
+}
+
+fn path_to_file_uri(path: &Path) -> String {
+    let path = path.to_string_lossy().replace('\\', "/");
+    let mut uri = if path.starts_with('/') { "file://".to_owned() } else { "file:///".to_owned() };
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b':' | b'-' | b'_' | b'.' | b'~') {
+            uri.push(byte as char);
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    uri
+}
+
 fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Error>> {
     let root = workspace_root(&initialization);
     let mut runtime = match open_runtime(initialization.get("initializationOptions").unwrap_or(&Value::Null), root.as_deref()) {
         Ok(runtime) => Some(runtime),
         Err(error) => { log(&connection, error.to_string(), 1); None }
     };
+    let mut workspace_index = root.as_deref().map(index_workspace).unwrap_or_default();
     let mut documents: HashMap<String, String> = HashMap::new();
 
     while let Ok(message) = connection.receiver.recv() {
@@ -1213,7 +1542,9 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     }
                 }
             }
-            Message::Request(request) => handle_request(&connection, request, runtime.as_ref(), &documents, root.as_deref())?,
+            Message::Request(request) => handle_request(
+                &connection, request, runtime.as_ref(), &documents, &workspace_index, root.as_deref(),
+            )?,
             Message::Notification(notification) => match notification.method.as_str() {
                 "exit" => break,
                 "textDocument/didOpen" => {
@@ -1222,6 +1553,11 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         notification.params.pointer("/textDocument/text").and_then(Value::as_str),
                     ) {
                         documents.insert(uri.into(), text.into());
+                        if is_groovy_document_uri(uri)
+                            && workspace_index.update_source(uri, text, PositionEncoding::Utf16).is_err()
+                        {
+                            workspace_index.remove(uri);
+                        }
                         publish_diagnostics(&connection, uri, runtime.as_ref(), text);
                     }
                 }
@@ -1231,12 +1567,30 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         notification.params.pointer("/contentChanges/0/text").and_then(Value::as_str),
                     ) {
                         documents.insert(uri.into(), text.into());
+                        if is_groovy_document_uri(uri)
+                            && workspace_index.update_source(uri, text, PositionEncoding::Utf16).is_err()
+                        {
+                            workspace_index.remove(uri);
+                        }
                         publish_diagnostics(&connection, uri, runtime.as_ref(), text);
                     }
                 }
                 "textDocument/didClose" => {
                     if let Some(uri) = notification.params.pointer("/textDocument/uri").and_then(Value::as_str) {
                         documents.remove(uri);
+                        if is_groovy_document_uri(uri) {
+                            if let Some(path) = file_uri_path(uri) {
+                                if let Ok(text) = fs::read_to_string(path) {
+                                    if workspace_index.update_source(uri, &text, PositionEncoding::Utf16).is_err() {
+                                        workspace_index.remove(uri);
+                                    }
+                                } else {
+                                    workspace_index.remove(uri);
+                                }
+                            } else {
+                                workspace_index.remove(uri);
+                            }
+                        }
                         publish_diagnostics(&connection, uri, None, "");
                     }
                 }
@@ -1322,8 +1676,14 @@ fn dispatch_knowledge_request(runtime: &Runtime, method: &str, params: &Value) -
     }
 }
 
-fn handle_request(connection: &Connection, request: Request, runtime: Option<&Runtime>,
-    documents: &HashMap<String, String>, workspace_root: Option<&Path>) -> Result<(), Box<dyn Error>> {
+fn handle_request(
+    connection: &Connection,
+    request: Request,
+    runtime: Option<&Runtime>,
+    documents: &HashMap<String, String>,
+    workspace_index: &WorkspaceIndex,
+    workspace_root: Option<&Path>,
+) -> Result<(), Box<dyn Error>> {
     let result = match request.method.as_str() {
         "shutdown" => Value::Null,
         "textDocument/completion" => {
@@ -1331,7 +1691,9 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
-            completion_for_document(runtime, uri, text, line, character, workspace_root)
+            completion_for_document_with_index(
+                runtime, uri, text, line, character, workspace_root, workspace_index,
+            )
         },
         "jenkinsKnowledge/coverage" => json!({
             "profile": runtime.map(Runtime::profile),
@@ -1390,19 +1752,48 @@ fn handle_request(connection: &Connection, request: Request, runtime: Option<&Ru
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
-            let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
-                documents.get(uri).and_then(|text| word_at(text, line, character))
-            } else { None };
-            hover(runtime, word)
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            let semantic = if is_groovy_document_uri(uri) {
+                groovy_hover(workspace_index, uri, text, line, character)
+            } else {
+                Value::Null
+            };
+            if !semantic.is_null() {
+                semantic
+            } else {
+                let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
+                    documents.get(uri).and_then(|text| word_at(text, line, character))
+                } else { None };
+                hover(runtime, word)
+            }
         }
         "textDocument/definition" => {
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
-            let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
-                documents.get(uri).and_then(|text| word_at(text, line, character))
-            } else { None };
-            definition(runtime, word)
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            let semantic = if is_groovy_document_uri(uri) {
+                groovy_definition(workspace_index, uri, text, line, character)
+            } else {
+                Value::Null
+            };
+            if !semantic.is_null() {
+                semantic
+            } else {
+                let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
+                    documents.get(uri).and_then(|text| word_at(text, line, character))
+                } else { None };
+                definition(runtime, word)
+            }
+        }
+        "textDocument/documentSymbol" => {
+            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            if is_groovy_document_uri(uri) {
+                groovy_document_symbols(workspace_index, uri, text)
+            } else {
+                json!([])
+            }
         }
         _ => {
             let response = Response::new_err(request.id, lsp_server::ErrorCode::MethodNotFound as i32,
@@ -1431,7 +1822,9 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
             "completionProvider": {"resolveProvider": false, "triggerCharacters": ["."]},
             "signatureHelpProvider": {"triggerCharacters": ["(", ","], "retriggerCharacters": [","]},
             "hoverProvider": true,
-            "definitionProvider": true
+            "definitionProvider": true,
+            "documentSymbolProvider": true,
+            "positionEncoding": "utf-16"
         },
         "serverInfo": {"name": "jenkins-knowledge", "version": env!("CARGO_PKG_VERSION")}
     }))?;
@@ -1591,6 +1984,61 @@ mod tests {
         manifest["checksums"][package_path] = json!(digest);
         fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
         (Runtime::open(&package).unwrap(), package)
+    }
+
+    #[test]
+    fn generic_groovy_semantics_drive_completion_hover_definition_and_symbols() {
+        let uri = "file:///workspace/Service.groovy";
+        let text = "class Service {\n    String endpoint\n    String greet(String target) {\n        def local = 'ok'\n        return target\n    }\n}\n";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(uri, text, PositionEncoding::Utf16).unwrap();
+
+        let completion = completion_for_document_with_index(
+            None, uri, text, 4, 0, None, &index,
+        );
+        let labels = completion["items"].as_array().unwrap().iter()
+            .filter_map(|item| item["label"].as_str())
+            .collect::<HashSet<_>>();
+        assert!(labels.contains("endpoint"));
+        assert!(labels.contains("greet"));
+        assert!(labels.contains("target"));
+        assert!(labels.contains("local"));
+
+        let reference_character = text.lines().nth(4).unwrap().find("target").unwrap() + 1;
+        let hover_result = groovy_hover(&index, uri, text, 4, reference_character);
+        assert!(hover_result["contents"]["value"].as_str().unwrap().contains("Groovy parameter"));
+
+        let definition_result = groovy_definition(&index, uri, text, 4, reference_character);
+        assert_eq!(definition_result[0]["uri"], uri);
+        let declaration_line = text.lines().nth(2).unwrap();
+        let declaration_character = declaration_line.find("target").unwrap() as u64;
+        assert_eq!(definition_result[0]["range"]["start"]["line"], 2);
+        assert_eq!(definition_result[0]["range"]["start"]["character"], declaration_character);
+
+        let document_symbols = groovy_document_symbols(&index, uri, text);
+        let names = document_symbols.as_array().unwrap().iter()
+            .filter_map(|item| item["name"].as_str())
+            .collect::<HashSet<_>>();
+        assert!(names.contains("Service"));
+        assert!(names.contains("greet"));
+        assert!(names.contains("endpoint"));
+    }
+
+    #[test]
+    fn imported_workspace_classes_resolve_to_their_source_file() {
+        let mut index = WorkspaceIndex::default();
+        let class_uri = "file:///workspace/Foo.groovy";
+        let class_text = "package demo\nclass Foo {}\n";
+        let usage_uri = "file:///workspace/Bar.groovy";
+        let usage_text = "package demo\nimport demo.Foo\nclass Bar { Foo item }\n";
+        index.update_source(class_uri, class_text, PositionEncoding::Utf16).unwrap();
+        index.update_source(usage_uri, usage_text, PositionEncoding::Utf16).unwrap();
+
+        let type_character = usage_text.lines().nth(2).unwrap().find("Foo").unwrap() + 1;
+        let definition = groovy_definition(&index, usage_uri, usage_text, 2, type_character);
+        assert_eq!(definition[0]["uri"], class_uri);
+        let hover_result = groovy_hover(&index, usage_uri, usage_text, 2, type_character);
+        assert!(hover_result["contents"]["value"].as_str().unwrap().contains("Groovy class"));
     }
 
     #[test]

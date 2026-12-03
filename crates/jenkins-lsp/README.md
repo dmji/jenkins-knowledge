@@ -18,6 +18,14 @@ The custom request `jenkinsKnowledge/search` accepts the same package-scoped sel
 
 Additional read-only requests are available: `jenkinsKnowledge/list` (the same filters plus `offset`/`limit` pagination), `jenkinsKnowledge/get` (`nameOrId` or `id` for detailed symbol/type/member relationships), `jenkinsKnowledge/controller`, `jenkinsKnowledge/plugins`, and `jenkinsKnowledge/sources`. Use `kind` to list Pipeline steps (`step`), globals (`global-variable`), Declarative directives (`declarative-directive`), or Groovy types (`class`); use `sourceKind` for plugin or Shared Library symbols. All requests read only the selected local package and make no Jenkins or network calls.
 
+## Generic Groovy semantic model
+
+The LSP builds a workspace index for `.groovy` files and Jenkinsfiles. It tracks package/import, class, method/constructor, field/property, parameter, and local symbols across compilation-unit, class, method, closure, and nested-block scopes. Completion observes lexical visibility and shadowing; hover and go-to-definition use exact declaration/reference ranges; Document Symbols exposes declarations for navigation.
+
+Type information is conservative: explicit types and basic literal/constructor/assignment inference are retained, and method overloads are filtered by arity and known argument types. When dynamic dispatch leaves multiple candidates, the model reports ambiguity instead of selecting an arbitrary overload. Workspace class imports resolve to indexed source files when the qualified name is unique. The model does not execute Groovy, load a JVM, perform reflection, or claim certainty for arbitrary dynamic receivers.
+
+At startup the index scans at most 2,000 Groovy/Jenkinsfile documents, each no larger than 2 MiB, and skips generated/dependency directories such as `target`, `build`, `.gradle`, `node_modules`, and `.git`. Open/change/close notifications update the corresponding index entry; closing a file restores its on-disk contents when available.
+
 ## Jenkinsfile intelligence
 
 Jenkinsfile documents (`Jenkinsfile`, `Jenkinsfile.*`, and `*.jenkinsfile`) retain context-aware Pipeline completion, hover, definition, and evidence-based diagnostics. Scripted Pipeline completion includes registered steps, catalogued globals, Shared Library symbols, and context-supported Jenkins core/plugin types. Declarative completion adds directives only outside `steps`; `script` bodies use the Scripted/Groovy catalog scope.

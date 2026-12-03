@@ -43,6 +43,12 @@ pub struct SyntaxNode {
     pub named: bool,
     pub error: bool,
     pub missing: bool,
+    /// Index of the parent in the preorder node list.
+    pub parent: Option<usize>,
+    /// Indices of direct children in the preorder node list.
+    pub children: Vec<usize>,
+    /// Grammar field name assigned by the parent, when present.
+    pub field_name: Option<String>,
 }
 
 /// A recoverable parser diagnostic.
@@ -117,21 +123,22 @@ impl GroovyDocument {
 
     /// Flatten the syntax tree in preorder into stable, owned node metadata.
     pub fn nodes(&self) -> Vec<SyntaxNode> {
-        let mut result = Vec::new();
-        let mut stack = vec![self.tree.root_node()];
-        while let Some(node) = stack.pop() {
-            result.push(SyntaxNode {
-                kind: node.kind().to_owned(),
-                range: self.range(node.byte_range()),
-                named: node.is_named(),
-                error: node.is_error(),
-                missing: node.is_missing(),
-            });
-            for index in (0..node.child_count()).rev() {
-                if let Some(child) = node.child(index) {
-                    stack.push(child);
-                }
+        let root = self.tree.root_node();
+        let mut result = vec![syntax_node(self, root, None, None)];
+        let mut stack = vec![(root, 0usize)];
+        while let Some((node, parent_index)) = stack.pop() {
+            let mut children = Vec::new();
+            for child_index in 0..node.child_count() {
+                let Some(child) = node.child(child_index) else {
+                    continue;
+                };
+                let index = result.len();
+                let field_name = node.field_name_for_child(child_index).map(str::to_owned);
+                result.push(syntax_node(self, child, Some(parent_index), field_name));
+                children.push(index);
+                stack.push((child, index));
             }
+            result[parent_index].children = children;
         }
         result
     }
@@ -179,6 +186,24 @@ impl GroovyDocument {
     #[cfg(test)]
     fn debug_tree(&self) -> String {
         self.tree.root_node().to_sexp()
+    }
+}
+
+fn syntax_node(
+    document: &GroovyDocument,
+    node: tree_sitter::Node<'_>,
+    parent: Option<usize>,
+    field_name: Option<String>,
+) -> SyntaxNode {
+    SyntaxNode {
+        kind: node.kind().to_owned(),
+        range: document.range(node.byte_range()),
+        named: node.is_named(),
+        error: node.is_error(),
+        missing: node.is_missing(),
+        parent,
+        children: Vec::new(),
+        field_name,
     }
 }
 
