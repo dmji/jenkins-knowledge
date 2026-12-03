@@ -14,6 +14,7 @@ This crate builds a repository-owned semantic model on top of `groovy-syntax`. I
 - External type contract: `TypeProvider`, `ExternalType`, and `ExternalMember` let workspace, Java classpath, and Jenkins catalog adapters provide type/member metadata without exposing parser internals.
 - Member lookup: `resolve_members` traverses the nearest superclass/interface level, retains overloads, substitutes generic parameters, filters static/instance access and private members, and reports unknown or ambiguous results explicitly.
 - Workspace adapter: `WorkspaceIndex` implements `TypeProvider` for indexed source classes, carrying superclass/interface declarations, generic parameters, member signatures, visibility, and static modifiers into the same lookup path.
+- Typed receivers: `SemanticModel::analyze_with_provider` resolves chained field/property/method receivers against a provider and retains external member resolution for definition queries.
 
 ## Deliberate limits
 
