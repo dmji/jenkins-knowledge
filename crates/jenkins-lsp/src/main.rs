@@ -1030,6 +1030,7 @@ fn groovy_document_symbols(index: &WorkspaceIndex, uri: &str, text: &str) -> Val
     json!(symbols)
 }
 
+#[cfg(test)]
 fn completion_for_document(
     runtime: Option<&Runtime>,
     uri: &str,
