@@ -1091,22 +1091,41 @@ impl Builder<'_> {
             } else {
                 Vec::new()
             };
+            let constructor = if kind == ReferenceKind::Type {
+                self.resolve_constructor(node_id, &name)
+            } else {
+                None
+            };
             let receiver_node = self.member_receiver(node_id);
-            let receiver_type = receiver_node.and_then(|receiver| self.infer_type(receiver));
-            let external_resolution =
-                match (self.type_provider, receiver_node, receiver_type.as_deref()) {
-                    (Some(provider), Some(receiver), Some(receiver_type)) => {
-                        let static_access = Some(self.is_type_expression(receiver));
-                        let resolution =
-                            resolve_members(provider, receiver_type, &name, static_access);
-                        Some(if kind == ReferenceKind::MethodCall {
-                            filter_external_call(resolution, argument_count, &argument_types)
-                        } else {
-                            resolution
-                        })
-                    }
-                    _ => None,
-                };
+            let (receiver_type, external_resolution) = if let Some((type_name, resolution)) = constructor {
+                (Some(type_name), Some(resolution))
+            } else {
+                let receiver_type = receiver_node.and_then(|receiver| self.infer_type(receiver));
+                let resolution =
+                    match (self.type_provider, receiver_node, receiver_type.as_deref()) {
+                        (Some(provider), Some(receiver), Some(receiver_type)) => {
+                            let static_access = Some(self.is_type_expression(receiver));
+                            let resolution = if kind == ReferenceKind::Variable {
+                                resolve_property_access(
+                                    provider,
+                                    receiver_type,
+                                    &name,
+                                    static_access,
+                                    self.is_write_access(node_id),
+                                )
+                            } else {
+                                resolve_members(provider, receiver_type, &name, static_access)
+                            };
+                            Some(if kind == ReferenceKind::MethodCall {
+                                filter_external_call(resolution, argument_count, &argument_types)
+                            } else {
+                                resolution
+                            })
+                        }
+                        _ => None,
+                    };
+                (receiver_type, resolution)
+            };
             let explicit_this = receiver_node
                 .map(|receiver| self.node_text(receiver) == "this")
                 .unwrap_or(false);
@@ -1135,6 +1154,70 @@ impl Builder<'_> {
                 external_resolution,
             });
         }
+    }
+
+    fn is_write_access(&self, node_id: usize) -> bool {
+        let Some(field_access) = self.nodes[node_id].parent else {
+            return false;
+        };
+        let Some(assignment) = self.nodes[field_access].parent else {
+            return false;
+        };
+        self.nodes[assignment].kind == "assignment_expression"
+            && self.nodes[field_access].field_name.as_deref() == Some("left")
+    }
+
+    fn resolve_constructor(
+        &self,
+        node_id: usize,
+        type_name: &str,
+    ) -> Option<(String, MemberResolution)> {
+        let parent = self.nodes[node_id].parent?;
+        if self.nodes[parent].kind != "object_creation_expression"
+            || self.nodes[node_id].field_name.as_deref() != Some("type")
+        {
+            return None;
+        }
+        let provider = self.type_provider?;
+        let types = provider.find_type(type_name);
+        if types.len() != 1 {
+            return Some((type_name.to_owned(), MemberResolution::Ambiguous(Vec::new())));
+        }
+        let ty = types.into_iter().next().unwrap();
+        let simple_name = ty
+            .qualified_name
+            .rsplit('.')
+            .next()
+            .unwrap_or(&ty.qualified_name);
+        let constructors = ty
+            .members
+            .into_iter()
+            .filter(|member| {
+                member.kind == SymbolKind::Constructor && member.name == simple_name
+            })
+            .collect::<Vec<_>>();
+        let arguments = self.field_child(parent, "arguments");
+        let argument_count = arguments.map(|arguments| {
+            self.nodes[arguments]
+                .children
+                .iter()
+                .filter(|child| self.nodes[**child].named)
+                .count()
+        }).unwrap_or(0);
+        let argument_types = arguments.map(|arguments| {
+            self.nodes[arguments]
+                .children
+                .iter()
+                .filter(|child| self.nodes[**child].named)
+                .map(|child| self.infer_type(*child))
+                .collect::<Vec<_>>()
+        }).unwrap_or_default();
+        let resolution = filter_external_call(
+            MemberResolution::Resolved(constructors),
+            Some(argument_count),
+            &argument_types,
+        );
+        Some((ty.qualified_name, resolution))
     }
 
     fn member_receiver(&self, node_id: usize) -> Option<usize> {
@@ -1409,25 +1492,13 @@ impl Builder<'_> {
                 let receiver_type = self.infer_type(receiver)?;
                 let provider = self.type_provider?;
                 let static_access = Some(self.is_type_expression(receiver));
-                let resolution = resolve_members(provider, &receiver_type, &name, static_access);
-                member_result_type(resolution).or_else(|| {
-                    let suffix = capitalize(&name);
-                    let getter = resolve_members(
-                        provider,
-                        &receiver_type,
-                        &format!("get{suffix}"),
-                        static_access,
-                    );
-                    member_result_type(getter).or_else(|| {
-                        let boolean_getter = resolve_members(
-                            provider,
-                            &receiver_type,
-                            &format!("is{suffix}"),
-                            static_access,
-                        );
-                        member_result_type(boolean_getter)
-                    })
-                })
+                member_result_type(resolve_property_access(
+                    provider,
+                    &receiver_type,
+                    &name,
+                    static_access,
+                    false,
+                ))
             }
             "method_invocation" => {
                 let function = self.field_child(node_id, "function")?;
@@ -1564,6 +1635,32 @@ impl Builder<'_> {
         }
         false
     }
+}
+
+fn resolve_property_access(
+    provider: &dyn TypeProvider,
+    receiver_type: &str,
+    property_name: &str,
+    static_access: Option<bool>,
+    write: bool,
+) -> MemberResolution {
+    let suffix = capitalize(property_name);
+    let accessor_names = if write {
+        vec![format!("set{suffix}"), property_name.to_owned()]
+    } else {
+        vec![
+            property_name.to_owned(),
+            format!("get{suffix}"),
+            format!("is{suffix}"),
+        ]
+    };
+    for name in accessor_names {
+        let resolution = resolve_members(provider, receiver_type, &name, static_access);
+        if resolution != MemberResolution::Unknown {
+            return resolution;
+        }
+    }
+    MemberResolution::Unknown
 }
 
 fn filter_external_call(
