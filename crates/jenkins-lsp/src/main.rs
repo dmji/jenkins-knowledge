@@ -1328,9 +1328,24 @@ fn diagnostic_for(
 }
 
 fn diagnostics_for_document(runtime: Option<&Runtime>, uri: &str, text: &str) -> Vec<Value> {
-    let Some(runtime) = runtime else { return Vec::new(); };
-    if !is_jenkinsfile_uri(uri) { return Vec::new(); }
-    let Some(tokens) = scan_identifiers(text) else { return Vec::new(); };
+    let mut diagnostics = Vec::new();
+    if is_groovy_document_uri(uri) && text.len() <= 2 * 1024 * 1024 {
+        if let Ok(document) = GroovyDocument::new(text, PositionEncoding::Utf16) {
+            diagnostics.extend(document.diagnostics().into_iter().map(|diagnostic| json!({
+                "range": lsp_range(&diagnostic.range),
+                "severity": 1,
+                "code": "groovy.syntax",
+                "source": "Groovy",
+                "message": diagnostic.message
+            })));
+        }
+    }
+    if diagnostics.len() >= 200 || !is_jenkinsfile_uri(uri) {
+        diagnostics.truncate(200);
+        return diagnostics;
+    }
+    let Some(runtime) = runtime else { return diagnostics; };
+    let Some(tokens) = scan_identifiers(text) else { return diagnostics; };
     let mut by_name: HashMap<&str, Vec<&Value>> = HashMap::new();
     for symbol in runtime.symbols() {
         if let Some(name) = symbol["name"].as_str() { by_name.entry(name).or_default().push(symbol); }
@@ -2699,7 +2714,7 @@ mod tests {
                 "executionConstraints":{"cps":"unknown","sandbox":"not-inspected","contexts":["pipeline","steps"]}
             })
         ]);
-        let text = "pipeline {\n  stages {\n    stage('build') {\n      steps {\n        invalidDirective\n        unavailableStep()\n        cpsBad()\n        sandboxBad()\n        unknownBad()\n        unverifiedAvailability()\n        // unavailableStep cpsBad\n        def message = \\\"sandboxBad\\\"\n      }\n    }\n  }\n}";
+        let text = "pipeline {\n  stages {\n    stage('build') {\n      steps {\n        invalidDirective\n        unavailableStep()\n        cpsBad()\n        sandboxBad()\n        unknownBad()\n        unverifiedAvailability()\n        // unavailableStep cpsBad\n        def message = \"sandboxBad\"\n      }\n    }\n  }\n}";
         let diagnostics = diagnostics_for_document(Some(&runtime), "file:///workspace/Jenkinsfile", text);
         assert_eq!(diagnostics.len(), 4, "{diagnostics:?}");
         let codes = diagnostics.iter().filter_map(|item| item["code"].as_str()).collect::<Vec<_>>();
@@ -2783,5 +2798,20 @@ mod tests {
         fs::remove_dir_all(first).unwrap();
         fs::remove_dir_all(second).unwrap();
     }
+
+    #[test]
+    fn groovy_syntax_diagnostics_are_published_without_a_knowledge_package() {
+        let source = "// 😀\nclass Broken {";
+        let diagnostics = diagnostics_for_document(
+            None,
+            "file:///workspace/Broken.groovy",
+            source,
+        );
+        assert!(!diagnostics.is_empty(), "syntax errors must not depend on a Knowledge Package");
+        assert!(diagnostics.iter().all(|item| item["code"] == "groovy.syntax"));
+        assert!(diagnostics.iter().all(|item| item["source"] == "Groovy"));
+        assert!(diagnostics.iter().any(|item| item["range"]["start"]["line"] == 1));
+    }
+
 
 }
