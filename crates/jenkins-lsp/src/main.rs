@@ -864,7 +864,6 @@ fn external_member_symbol(member: ExternalMember) -> Symbol {
             end: TextPosition { line: 0, character: 0 },
         },
         scope_id: 0,
-        parent: None,
         container: Some(member.declaring_type),
         qualified_name: None,
         type_name: member.type_name,
