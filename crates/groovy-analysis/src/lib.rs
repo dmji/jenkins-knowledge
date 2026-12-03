@@ -297,6 +297,77 @@ fn substitute_type(input: &str, map: &HashMap<String, String>) -> String {
     out
 }
 
+/// Returns visible members for a typed receiver, including inherited and interface members.
+pub fn members_of_type(
+    provider: &dyn TypeProvider,
+    receiver_type: &str,
+    static_access: Option<bool>,
+) -> Vec<ExternalMember> {
+    use std::collections::VecDeque;
+    let (root_name, root_args) = parse_type_reference(receiver_type);
+    let roots = provider.find_type(&root_name);
+    if roots.len() != 1 {
+        return Vec::new();
+    }
+    let root = roots.into_iter().next().unwrap();
+    let mut queue = VecDeque::from([(root.clone(), type_substitutions(&root, &root_args))]);
+    let mut visited = HashSet::new();
+    let mut names = HashSet::new();
+    while let Some((ty, substitutions)) = queue.pop_front() {
+        if !visited.insert(format!("{}<{:?}>", ty.qualified_name, substitutions)) {
+            continue;
+        }
+        names.extend(
+            ty.members
+                .iter()
+                .filter(|member| {
+                    member.visibility != MemberVisibility::Private
+                        && static_access.is_none_or(|expected| member.is_static == expected)
+                })
+                .map(|member| member.name.clone()),
+        );
+        for parent_ref in ty
+            .super_class
+            .into_iter()
+            .chain(ty.interfaces)
+            .map(|name| substitute_type(&name, &substitutions))
+        {
+            let (name, args) = parse_type_reference(&parent_ref);
+            let parents = provider.find_type(&name);
+            if parents.len() == 1 {
+                let parent = parents.into_iter().next().unwrap();
+                queue.push_back((
+                    parent.clone(),
+                    type_substitutions(&parent, &args),
+                ));
+            }
+        }
+        if visited.len() >= 256 {
+            break;
+        }
+    }
+
+    let mut members = names
+        .into_iter()
+        .flat_map(|name| match resolve_members(provider, receiver_type, &name, static_access) {
+            MemberResolution::Resolved(members) | MemberResolution::Ambiguous(members) => members,
+            MemberResolution::Unknown => Vec::new(),
+        })
+        .collect::<Vec<_>>();
+    members.sort_by(|left, right| {
+        left.name
+            .cmp(&right.name)
+            .then_with(|| left.signature.cmp(&right.signature))
+    });
+    members.dedup_by(|left, right| {
+        left.name == right.name
+            && left.kind == right.kind
+            && left.signature == right.signature
+            && left.declaring_type == right.declaring_type
+    });
+    members
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Symbol {
     pub id: usize,
@@ -371,6 +442,23 @@ impl SemanticModel {
 
     pub fn analyze_with_provider(document: &GroovyDocument, provider: &dyn TypeProvider) -> Self {
         Self::analyze_internal(document, Some(provider))
+    }
+ 
+    /// Resolve members available at a member-access completion position.
+    pub fn external_members_at(
+        document: &GroovyDocument,
+        provider: &dyn TypeProvider,
+        byte_offset: usize,
+    ) -> Vec<ExternalMember> {
+        let nodes = document.nodes();
+        let model = Self::analyze_internal(document, Some(provider));
+        let builder = Builder {
+            source: document.source(),
+            nodes: &nodes,
+            type_provider: Some(provider),
+            model,
+        };
+        builder.external_members_at(byte_offset)
     }
 
     fn analyze_internal(
@@ -1156,6 +1244,42 @@ impl Builder<'_> {
                 external_resolution,
             });
         }
+    }
+
+    fn external_members_at(&self, byte_offset: usize) -> Vec<ExternalMember> {
+        let Some(node_id) = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| {
+                node.kind == "field_access"
+                    && node.range.bytes.start <= byte_offset
+                    && byte_offset <= node.range.bytes.end
+            })
+            .min_by_key(|(_, node)| node.range.bytes.end - node.range.bytes.start)
+            .map(|(id, _)| id)
+        else {
+            return Vec::new();
+        };
+        let Some(receiver) = self.field_child(node_id, "object") else {
+            return Vec::new();
+        };
+        let Some(receiver_type) = self.infer_type(receiver) else {
+            return Vec::new();
+        };
+        let prefix = self
+            .field_child(node_id, "field")
+            .map(|field| self.node_text(field))
+            .unwrap_or_default();
+        let provider = self.type_provider.unwrap();
+        members_of_type(
+            provider,
+            &receiver_type,
+            Some(self.is_type_expression(receiver)),
+        )
+        .into_iter()
+        .filter(|member| member.name.starts_with(&prefix))
+        .collect()
     }
 
     fn is_write_access(&self, node_id: usize) -> bool {
