@@ -443,7 +443,7 @@ impl SemanticModel {
     pub fn analyze_with_provider(document: &GroovyDocument, provider: &dyn TypeProvider) -> Self {
         Self::analyze_internal(document, Some(provider))
     }
- 
+
     /// Resolve members available at a member-access completion position.
     pub fn external_members_at(
         document: &GroovyDocument,
