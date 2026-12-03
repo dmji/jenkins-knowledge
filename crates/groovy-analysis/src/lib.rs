@@ -2288,15 +2288,15 @@ mod tests {
     fn explicit_this_and_super_resolve_inherited_members() {
         let base = model("package demo\nclass Base { String call(String value) { value } }");
         let child = model("package demo\nclass Child extends Base {}");
+        let source =
+            "package demo\nclass Consumer extends Child { def run() { this.call('x'); super.call('y') } }";
+        let consumer = model(source);
         let index = WorkspaceIndex::from_documents([
             ("file:///Base.groovy".into(), base),
             ("file:///Child.groovy".into(), child),
+            ("file:///Consumer.groovy".into(), consumer),
         ]);
-        let document = GroovyDocument::new(
-            "package demo\nclass Consumer extends Child { def run() { this.call('x'); super.call('y') } }",
-            PositionEncoding::Utf16,
-        )
-        .unwrap();
+        let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
         let consumer = SemanticModel::analyze_with_provider(&document, &index);
         let calls = consumer
             .references
