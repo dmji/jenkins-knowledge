@@ -1602,8 +1602,6 @@ mod tests {
             .filter(|symbol| symbol.name == name)
             .collect()
     }
-
-
     struct FixtureTypeProvider(Vec<ExternalType>);
     impl TypeProvider for FixtureTypeProvider {
         fn find_type(&self, name: &str) -> Vec<ExternalType> {
