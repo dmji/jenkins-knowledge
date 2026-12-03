@@ -29,6 +29,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         initializationOptions: {
             packagePath: packagePath ? path.resolve(folder.uri.fsPath, packagePath) : '',
             profile: configuration.get<string>('profile', ''),
+            javaClasspath: configuration.get<string[]>('javaClasspath', []).map(entry =>
+                path.resolve(folder.uri.fsPath, entry)
+            ),
+            javaTargetRelease: configuration.get<number>('javaTargetRelease', 21),
             workspaceRoot: folder.uri.fsPath
         },
         synchronize: {
