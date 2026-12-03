@@ -857,7 +857,7 @@ fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
         .then_with(|| left.1.kind.as_str().cmp(right.1.kind.as_str()))
         .then_with(|| left.1.signature.cmp(&right.1.signature)));
 
-    let items = entries.into_iter().take(200).map(|(symbol_uri, symbol)| {
+    let mut items = entries.into_iter().take(200).map(|(symbol_uri, symbol)| {
         let detail = symbol.signature.clone()
             .or_else(|| symbol.type_name.as_ref().map(|type_name| format!("{type_name} · {}", symbol.kind.as_str())))
             .unwrap_or_else(|| symbol.kind.as_str().to_owned());
@@ -878,6 +878,44 @@ fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
             "data": {"uri":symbol_uri, "start":symbol.range.bytes.start}
         })
     }).collect::<Vec<_>>();
+
+    if let Ok(document) = GroovyDocument::new(text, PositionEncoding::Utf16) {
+        for member in SemanticModel::external_members_at(&document, index, byte_offset) {
+            let key = (
+                member.name.clone(),
+                member.kind,
+                member.signature.clone(),
+            );
+            if !seen.insert(key) {
+                continue;
+            }
+            let detail = member.signature.clone()
+                .or_else(|| member.type_name.as_ref().map(|type_name| format!("{type_name} · {}", member.kind.as_str())))
+                .unwrap_or_else(|| member.kind.as_str().to_owned());
+            let documentation = format!(
+                "**Groovy {}**\n\n{}
+
+Declared in: `{}`{}",
+                member.kind.as_str(),
+                member.signature.as_deref().unwrap_or(&member.name),
+                member.declaring_type,
+                member.type_name.as_ref().map(|type_name| format!("
+
+Type: `{type_name}`")).unwrap_or_default()
+            );
+            items.push(json!({
+                "label": member.name,
+                "kind": completion_item_kind(member.kind),
+                "detail": detail,
+                "documentation": {"kind":"markdown", "value":documentation},
+                "insertText": member.name,
+                "filterText": member.name,
+                "sortText": format!("groovy-{}-{}", member.kind.as_str(), member.name),
+                "data": {"declaringType": member.declaring_type}
+            }));
+        }
+    }
+    items.truncate(200);
     json!({"isIncomplete": false, "items": items})
 }
 
@@ -902,12 +940,47 @@ fn merge_completion(base: Value, extra: Value) -> Value {
     result
 }
 
+fn indexed_external_member_for_reference(
+    index: &WorkspaceIndex,
+    reference: &groovy_analysis::Reference,
+) -> Option<(String, Symbol)> {
+    let member = match reference.external_resolution.as_ref()? {
+        groovy_analysis::MemberResolution::Resolved(members) if members.len() == 1 => {
+            members.first()?
+        }
+        groovy_analysis::MemberResolution::Resolved(_)
+        | groovy_analysis::MemberResolution::Ambiguous(_)
+        | groovy_analysis::MemberResolution::Unknown => return None,
+    };
+    let classes = index.find_qualified_class(&member.declaring_type);
+    if classes.len() != 1 {
+        return None;
+    }
+    let class = classes.into_iter().next()?;
+    let model = index.model(&class.uri)?;
+    let symbol = model
+        .symbols
+        .iter()
+        .find(|symbol| {
+            symbol.container.as_deref() == Some(member.declaring_type.as_str())
+                && symbol.name == member.name
+                && symbol.kind == member.kind
+                && symbol.signature == member.signature
+        })?
+        .clone();
+    Some((class.uri, symbol))
+}
+
 fn indexed_symbol_for_reference(
     index: &WorkspaceIndex,
     uri: &str,
     model: &SemanticModel,
     reference: &groovy_analysis::Reference,
 ) -> Option<(String, Symbol)> {
+    if let Some(location) = indexed_external_member_for_reference(index, reference) {
+        return Some(location);
+    }
+
     if let Some(symbol_id) = reference.resolved_symbol {
         let symbol = model.symbol(symbol_id)?.clone();
         if symbol.kind == SymbolKind::Import {
@@ -987,6 +1060,63 @@ fn symbol_hover(symbol: &Symbol) -> Value {
         markdown.push_str(&format!("\n\nDeclared in: `{container}`"));
     }
     json!({"contents":{"kind":"markdown","value":markdown}})
+}
+
+fn groovy_references(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+    include_declaration: bool,
+) -> Value {
+    let Some(model) = semantic_model(index, uri, text) else {
+        return json!([]);
+    };
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition {
+            line: line as u32,
+            character: character as u32,
+        },
+        PositionEncoding::Utf16,
+    );
+    let target = if let Some(symbol) = model.declaration_at(byte_offset) {
+        Some((uri.to_owned(), symbol.clone()))
+    } else {
+        model
+            .reference_at(byte_offset)
+            .and_then(|reference| indexed_symbol_for_reference(index, uri, &model, reference))
+    };
+    let Some((target_uri, target_symbol)) = target else {
+        return json!([]);
+    };
+
+    let mut locations = Vec::new();
+    if include_declaration {
+        locations.push(json!({
+            "uri": target_uri,
+            "range": lsp_range(&target_symbol.range)
+        }));
+    }
+    for (document_uri, document_model) in index.documents() {
+        for reference in &document_model.references {
+            let Some((reference_uri, symbol)) =
+                indexed_symbol_for_reference(index, document_uri, document_model, reference)
+            else {
+                continue;
+            };
+            if reference_uri == target_uri
+                && symbol.range.bytes.start == target_symbol.range.bytes.start
+            {
+                locations.push(json!({
+                    "uri": document_uri,
+                    "range": lsp_range(&reference.range)
+                }));
+            }
+        }
+    }
+    json!(locations)
 }
 
 fn groovy_definition(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
@@ -1782,6 +1912,26 @@ fn handle_request(
                 hover(runtime, word)
             }
         }
+        "textDocument/references" => {
+            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+            let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            if is_groovy_document_uri(uri) {
+                groovy_references(
+                    workspace_index,
+                    uri,
+                    text,
+                    line,
+                    character,
+                    request.params.pointer("/context/includeDeclaration")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                )
+            } else {
+                json!([])
+            }
+        }
         "textDocument/definition" => {
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -1838,6 +1988,7 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
             "signatureHelpProvider": {"triggerCharacters": ["(", ","], "retriggerCharacters": [","]},
             "hoverProvider": true,
             "definitionProvider": true,
+            "referencesProvider": true,
             "documentSymbolProvider": true,
             "positionEncoding": "utf-16"
         },
@@ -2054,6 +2205,67 @@ mod tests {
         assert_eq!(definition[0]["uri"], class_uri);
         let hover_result = groovy_hover(&index, usage_uri, usage_text, 2, type_character);
         assert!(hover_result["contents"]["value"].as_str().unwrap().contains("Groovy class"));
+    }
+
+    #[test]
+    fn external_groovy_members_support_hover_definition_and_references() {
+        let client_uri = "file:///workspace/Client.groovy";
+        let client_text =
+            "package demo\nclass Client { String call(String value) { value } }\n";
+        let consumer_uri = "file:///workspace/Consumer.groovy";
+        let consumer_text = "package demo\nclass Consumer { Client client; def run() { client.call('x') } }\n";
+        let mut index = WorkspaceIndex::default();
+        index
+            .update_source(client_uri, client_text, PositionEncoding::Utf16)
+            .unwrap();
+        index
+            .update_source(consumer_uri, consumer_text, PositionEncoding::Utf16)
+            .unwrap();
+
+        let call_character = consumer_text.lines().nth(1).unwrap().find("call").unwrap() + 1;
+        let hover = groovy_hover(&index, consumer_uri, consumer_text, 1, call_character);
+        assert!(hover["contents"]["value"].as_str().unwrap().contains("Groovy method"));
+        let definition =
+            groovy_definition(&index, consumer_uri, consumer_text, 1, call_character);
+        assert_eq!(definition[0]["uri"], client_uri);
+        assert_eq!(definition[0]["range"]["start"]["line"], 1);
+
+        let declaration_character = client_text.lines().nth(1).unwrap().find("call").unwrap() + 1;
+        let references = groovy_references(
+            &index,
+            client_uri,
+            client_text,
+            1,
+            declaration_character,
+            true,
+        );
+        assert_eq!(references.as_array().unwrap().len(), 2);
+        assert!(references
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|location| location["uri"] == consumer_uri));
+
+        let completion_uri = "file:///workspace/CompletionConsumer.groovy";
+        let completion_text =
+            "package demo\nclass CompletionConsumer { Client client; def run() { client.ca } }\n";
+        index
+            .update_source(completion_uri, completion_text, PositionEncoding::Utf16)
+            .unwrap();
+        let completion_character =
+            completion_text.lines().nth(1).unwrap().find("ca").unwrap() + 2;
+        let completion = groovy_completion(
+            &index,
+            completion_uri,
+            completion_text,
+            1,
+            completion_character,
+        );
+        assert!(completion["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["label"] == "call"));
     }
 
     #[test]
