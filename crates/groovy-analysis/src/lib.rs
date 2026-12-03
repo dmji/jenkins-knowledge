@@ -2251,22 +2251,46 @@ impl TypeProvider for WorkspaceIndex {
             .into_iter()
             .filter_map(|entry| {
                 let model = self.documents.get(&entry.uri)?;
-                let declaration = model.type_declarations.iter()
+                let declaration = model
+                    .type_declarations
+                    .iter()
                     .find(|declaration| declaration.symbol_id == entry.symbol.id)?;
-                let qualified_name = entry.symbol.qualified_name.clone()
+                let qualified_name = entry
+                    .symbol
+                    .qualified_name
+                    .clone()
                     .unwrap_or_else(|| entry.symbol.name.clone());
-                let members = model.symbols.iter()
-                    .filter(|symbol| symbol.container.as_deref() == Some(qualified_name.as_str())
-                        && matches!(symbol.kind, SymbolKind::Field | SymbolKind::Property | SymbolKind::Method | SymbolKind::Constructor))
+                let members = model
+                    .symbols
+                    .iter()
+                    .filter(|symbol| {
+                        symbol.container.as_deref() == Some(qualified_name.as_str())
+                            && matches!(
+                                symbol.kind,
+                                SymbolKind::Field
+                                    | SymbolKind::Property
+                                    | SymbolKind::Method
+                                    | SymbolKind::Constructor
+                            )
+                    })
                     .map(|symbol| ExternalMember {
-                        name: symbol.name.clone(), kind: symbol.kind, declaring_type: qualified_name.clone(),
-                        type_name: symbol.type_name.clone(), signature: symbol.signature.clone(),
-                        parameters: symbol.parameters.clone(), visibility: MemberVisibility::Public,
-                        is_static: false,
-                    }).collect();
+                        name: symbol.name.clone(),
+                        kind: symbol.kind,
+                        declaring_type: qualified_name.clone(),
+                        type_name: symbol.type_name.clone(),
+                        signature: symbol.signature.clone(),
+                        parameters: symbol.parameters.clone(),
+                        visibility: symbol.visibility,
+                        is_static: symbol.is_static,
+                    })
+                    .collect();
                 Some(ExternalType {
-                    qualified_name, kind: declaration.kind, super_class: declaration.super_class.clone(),
-                    interfaces: declaration.interfaces.clone(), type_parameters: declaration.type_parameters.clone(), members,
+                    qualified_name,
+                    kind: declaration.kind,
+                    super_class: declaration.super_class.clone(),
+                    interfaces: declaration.interfaces.clone(),
+                    type_parameters: declaration.type_parameters.clone(),
+                    members,
                 })
             })
             .collect::<Vec<_>>();
