@@ -1249,7 +1249,11 @@ impl Builder<'_> {
             argument_count,
             argument_types,
         );
-        (candidates.len() == 1).then_some(candidates[0])
+        if candidates.len() == 1 {
+            Some(candidates[0])
+        } else {
+            None
+        }
     }
 
     fn lookup_candidates(
