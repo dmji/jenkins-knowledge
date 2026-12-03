@@ -77,6 +77,161 @@ pub struct Parameter {
     pub varargs: bool,
 }
 
+/// Visibility exposed by a source, Java classpath, or Jenkins catalog type provider.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MemberVisibility {
+    Public,
+    Protected,
+    Package,
+    Private,
+}
+
+/// A member supplied by an external type provider.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExternalMember {
+    pub name: String,
+    pub kind: SymbolKind,
+    pub declaring_type: String,
+    pub type_name: Option<String>,
+    pub signature: Option<String>,
+    pub parameters: Vec<Parameter>,
+    pub visibility: MemberVisibility,
+    pub is_static: bool,
+}
+
+/// A type supplied by an external provider, independent of the parser backend.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExternalType {
+    pub qualified_name: String,
+    pub kind: SymbolKind,
+    pub super_class: Option<String>,
+    pub interfaces: Vec<String>,
+    pub type_parameters: Vec<String>,
+    pub members: Vec<ExternalMember>,
+}
+
+/// Supplies type declarations to the Groovy semantic engine.
+///
+/// Implementations can adapt workspace sources, Java class files, or Jenkins
+/// Knowledge records without exposing parser or runtime-specific data structures.
+/// Return every matching declaration so callers can preserve ambiguity.
+pub trait TypeProvider {
+    fn find_type(&self, name: &str) -> Vec<ExternalType>;
+}
+
+/// Result of looking up a member on a statically known receiver type.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum MemberResolution {
+    Resolved(Vec<ExternalMember>),
+    Unknown,
+    Ambiguous(Vec<ExternalMember>),
+}
+
+/// Resolve a member through the receiver's superclass and interface graph.
+///
+/// The nearest declaration wins. Distinct overloads declared at the same
+/// inheritance level are retained; duplicate or conflicting declarations
+/// remain ambiguous. Cycles and excessively deep graphs are bounded.
+pub fn resolve_members(
+    provider: &impl TypeProvider,
+    receiver_type: &str,
+    member_name: &str,
+    static_access: Option<bool>,
+) -> MemberResolution {
+    use std::collections::VecDeque;
+
+    let root_name = erase_generic_arguments(receiver_type);
+    if root_name.is_empty() || member_name.is_empty() {
+        return MemberResolution::Unknown;
+    }
+
+    let roots = provider.find_type(&root_name);
+    if roots.is_empty() {
+        return MemberResolution::Unknown;
+    }
+    if roots.len() != 1 {
+        return MemberResolution::Ambiguous(Vec::new());
+    }
+
+    let mut queue = VecDeque::from([(roots[0].clone(), 0usize)]);
+    let mut visited = HashSet::new();
+    while let Some((ty, depth)) = queue.pop_front() {
+        if depth > 64 || !visited.insert(ty.qualified_name.clone()) {
+            continue;
+        }
+
+        let mut members = ty
+            .members
+            .iter()
+            .filter(|member| {
+                member.name == member_name
+                    && static_access.is_none_or(|expected| member.is_static == expected)
+                    && member.visibility != MemberVisibility::Private
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        for member in &mut members {
+            if member.declaring_type.is_empty() {
+                member.declaring_type = ty.qualified_name.clone();
+            }
+        }
+        if !members.is_empty() {
+            members.sort_by(|left, right| {
+                left.signature
+                    .cmp(&right.signature)
+                    .then_with(|| left.declaring_type.cmp(&right.declaring_type))
+            });
+            let duplicate_signatures = members
+                .iter()
+                .filter(|member| member.kind.is_callable())
+                .map(|member| (&member.declaring_type, &member.signature))
+                .collect::<HashSet<_>>()
+                .len()
+                < members.iter().filter(|member| member.kind.is_callable()).count();
+            let conflicting_non_callables = members.iter().filter(|member| !member.kind.is_callable()).count() > 1;
+            return if duplicate_signatures || conflicting_non_callables {
+                MemberResolution::Ambiguous(members)
+            } else {
+                MemberResolution::Resolved(members)
+            };
+        }
+
+        if depth == 64 {
+            continue;
+        }
+        let parents = ty
+            .super_class
+            .into_iter()
+            .chain(ty.interfaces.into_iter())
+            .map(|parent| erase_generic_arguments(&parent))
+            .filter(|parent| !parent.is_empty())
+            .collect::<Vec<_>>();
+        for parent in parents {
+            let candidates = provider.find_type(&parent);
+            if candidates.len() == 1 {
+                queue.push_back((candidates.into_iter().next().unwrap(), depth + 1));
+            } else if candidates.len() > 1 {
+                return MemberResolution::Ambiguous(Vec::new());
+            }
+        }
+    }
+    MemberResolution::Unknown
+}
+
+fn erase_generic_arguments(type_name: &str) -> String {
+    let mut depth = 0usize;
+    let mut result = String::new();
+    for character in type_name.trim().chars() {
+        match character {
+            '<' => depth += 1,
+            '>' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => result.push(character),
+            _ => {}
+        }
+    }
+    result.trim().to_owned()
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Symbol {
     pub id: usize,
@@ -1381,6 +1536,121 @@ mod tests {
             .iter()
             .filter(|symbol| symbol.name == name)
             .collect()
+    }
+
+    struct FixtureTypeProvider(Vec<ExternalType>);
+
+    impl TypeProvider for FixtureTypeProvider {
+        fn find_type(&self, name: &str) -> Vec<ExternalType> {
+            self.0
+                .iter()
+                .filter(|ty| ty.qualified_name == name || ty.qualified_name.rsplit('.').next() == Some(name))
+                .cloned()
+                .collect()
+        }
+    }
+
+    fn external_method(name: &str, declaring_type: &str, signature: &str, is_static: bool) -> ExternalMember {
+        ExternalMember {
+            name: name.into(),
+            kind: SymbolKind::Method,
+            declaring_type: declaring_type.into(),
+            type_name: Some("String".into()),
+            signature: Some(signature.into()),
+            parameters: Vec::new(),
+            visibility: MemberVisibility::Public,
+            is_static,
+        }
+    }
+
+    #[test]
+    fn external_type_provider_resolves_inherited_members_and_overloads() {
+        let provider = FixtureTypeProvider(vec![
+            ExternalType {
+                qualified_name: "demo.Base".into(),
+                kind: SymbolKind::Class,
+                super_class: None,
+                interfaces: vec!["demo.Named".into()],
+                type_parameters: vec!["T".into()],
+                members: vec![
+                    external_method("send", "demo.Base", "send(String)", false),
+                    external_method("send", "demo.Base", "send(Integer)", false),
+                    external_method("create", "demo.Base", "create()", true),
+                ],
+            },
+            ExternalType {
+                qualified_name: "demo.Named".into(),
+                kind: SymbolKind::Class,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![external_method("name", "demo.Named", "name()", false)],
+            },
+            ExternalType {
+                qualified_name: "demo.Service".into(),
+                kind: SymbolKind::Class,
+                super_class: Some("demo.Base<String>".into()),
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: Vec::new(),
+            },
+        ]);
+
+        assert!(matches!(
+            resolve_members(&provider, "demo.Service", "send", Some(false)),
+            MemberResolution::Resolved(members) if members.len() == 2
+        ));
+        assert!(matches!(
+            resolve_members(&provider, "demo.Service", "name", Some(false)),
+            MemberResolution::Resolved(members) if members.len() == 1 && members[0].declaring_type == "demo.Named"
+        ));
+        assert!(matches!(
+            resolve_members(&provider, "demo.Service", "create", Some(true)),
+            MemberResolution::Resolved(members) if members.len() == 1
+        ));
+        assert_eq!(
+            resolve_members(&provider, "demo.Service", "create", Some(false)),
+            MemberResolution::Unknown
+        );
+    }
+
+    #[test]
+    fn external_type_provider_preserves_ambiguous_types_and_hides_private_members() {
+        let duplicate = ExternalType {
+            qualified_name: "demo.Service".into(),
+            kind: SymbolKind::Class,
+            super_class: None,
+            interfaces: Vec::new(),
+            type_parameters: Vec::new(),
+            members: Vec::new(),
+        };
+        let ambiguous = FixtureTypeProvider(vec![duplicate.clone(), duplicate]);
+        assert_eq!(
+            resolve_members(&ambiguous, "demo.Service", "run", None),
+            MemberResolution::Ambiguous(Vec::new())
+        );
+
+        let private_provider = FixtureTypeProvider(vec![ExternalType {
+            qualified_name: "demo.Private".into(),
+            kind: SymbolKind::Class,
+            super_class: None,
+            interfaces: Vec::new(),
+            type_parameters: Vec::new(),
+            members: vec![ExternalMember {
+                name: "secret".into(),
+                kind: SymbolKind::Field,
+                declaring_type: "demo.Private".into(),
+                type_name: Some("String".into()),
+                signature: None,
+                parameters: Vec::new(),
+                visibility: MemberVisibility::Private,
+                is_static: false,
+            }],
+        }]);
+        assert_eq!(
+            resolve_members(&private_provider, "demo.Private", "secret", None),
+            MemberResolution::Unknown
+        );
     }
 
     #[test]
