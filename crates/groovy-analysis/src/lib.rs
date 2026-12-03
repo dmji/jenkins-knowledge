@@ -1458,8 +1458,8 @@ impl Builder<'_> {
     fn infer_type(&self, node_id: usize) -> Option<String> {
         let node = &self.nodes[node_id];
         match node.kind.as_str() {
-            "identifier" if self.node_text(node_id) == "this" => self.enclosing_class_type(node_id),
-            "identifier" if self.node_text(node_id) == "super" => {
+            _ if self.node_text(node_id) == "this" => self.enclosing_class_type(node_id),
+            _ if self.node_text(node_id) == "super" => {
                 let class_name = self.enclosing_class_type(node_id)?;
                 let provider = self.type_provider?;
                 let types = provider.find_type(&class_name);
