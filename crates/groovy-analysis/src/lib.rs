@@ -369,14 +369,14 @@ impl SemanticModel {
         Self::analyze_internal(document, None)
     }
 
-    pub fn analyze_with_provider(
-        document: &GroovyDocument,
-        provider: &dyn TypeProvider,
-    ) -> Self {
+    pub fn analyze_with_provider(document: &GroovyDocument, provider: &dyn TypeProvider) -> Self {
         Self::analyze_internal(document, Some(provider))
     }
 
-    fn analyze_internal(document: &GroovyDocument, type_provider: Option<&dyn TypeProvider>) -> Self {
+    fn analyze_internal(
+        document: &GroovyDocument,
+        type_provider: Option<&dyn TypeProvider>,
+    ) -> Self {
         let nodes = document.nodes();
         let root_range = nodes
             .first()
@@ -471,7 +471,9 @@ impl SemanticModel {
         let reference = self.reference_at(byte_offset)?;
         match reference.external_resolution.as_ref()? {
             MemberResolution::Resolved(members) if members.len() == 1 => members.first(),
-            MemberResolution::Resolved(_) | MemberResolution::Ambiguous(_) | MemberResolution::Unknown => None,
+            MemberResolution::Resolved(_)
+            | MemberResolution::Ambiguous(_)
+            | MemberResolution::Unknown => None,
         }
     }
 
@@ -1091,18 +1093,20 @@ impl Builder<'_> {
             };
             let receiver_node = self.member_receiver(node_id);
             let receiver_type = receiver_node.and_then(|receiver| self.infer_type(receiver));
-            let external_resolution = match (self.type_provider, receiver_node, receiver_type.as_deref()) {
-                (Some(provider), Some(receiver), Some(receiver_type)) => {
-                    let static_access = Some(self.is_type_expression(receiver));
-                    let resolution = resolve_members(provider, receiver_type, &name, static_access);
-                    Some(if kind == ReferenceKind::MethodCall {
-                        filter_external_call(resolution, argument_count, &argument_types)
-                    } else {
-                        resolution
-                    })
-                }
-                _ => None,
-            };
+            let external_resolution =
+                match (self.type_provider, receiver_node, receiver_type.as_deref()) {
+                    (Some(provider), Some(receiver), Some(receiver_type)) => {
+                        let static_access = Some(self.is_type_expression(receiver));
+                        let resolution =
+                            resolve_members(provider, receiver_type, &name, static_access);
+                        Some(if kind == ReferenceKind::MethodCall {
+                            filter_external_call(resolution, argument_count, &argument_types)
+                        } else {
+                            resolution
+                        })
+                    }
+                    _ => None,
+                };
             let explicit_this = receiver_node
                 .map(|receiver| self.node_text(receiver) == "this")
                 .unwrap_or(false);
@@ -1151,14 +1155,10 @@ impl Builder<'_> {
         let name = self.node_text(node_id);
         let scope_id = self.model.node_scopes[node_id];
         let position = self.nodes[node_id].range.bytes.start;
-        if !self.lookup_candidates(
-            &name,
-            scope_id,
-            position,
-            ReferenceKind::Type,
-            None,
-            &[],
-        ).is_empty() {
+        if !self
+            .lookup_candidates(&name, scope_id, position, ReferenceKind::Type, None, &[])
+            .is_empty()
+        {
             return true;
         }
         self.type_provider
@@ -1218,10 +1218,7 @@ impl Builder<'_> {
         }
         if parent.kind == "field_access" && node.field_name.as_deref() == Some("field") {
             let receiver = self.field_child(parent_id, "object");
-            let is_this = receiver
-                .map(|object| self.node_text(object))
-                .as_deref()
-                == Some("this");
+            let is_this = receiver.map(|object| self.node_text(object)).as_deref() == Some("this");
             if is_this || self.type_provider.is_some() {
                 if parent.field_name.as_deref() == Some("function") {
                     return Some(ReferenceKind::MethodCall);
@@ -1498,21 +1495,23 @@ impl Builder<'_> {
                 }
                 let scope_id = self.model.node_scopes.get(node_id).copied()?;
                 let position = node.range.bytes.start;
-                if let Some(type_name) = self.lookup_symbol(
-                    &name,
-                    scope_id,
-                    position,
-                    ReferenceKind::Variable,
-                    None,
-                    &[],
-                ).and_then(|id| self.model.symbols[id].type_name.clone()) {
+                if let Some(type_name) = self
+                    .lookup_symbol(
+                        &name,
+                        scope_id,
+                        position,
+                        ReferenceKind::Variable,
+                        None,
+                        &[],
+                    )
+                    .and_then(|id| self.model.symbols[id].type_name.clone())
+                {
                     return Some(type_name);
                 }
-                self.type_provider
-                    .and_then(|provider| {
-                        let types = provider.find_type(&name);
-                        (types.len() == 1).then(|| types[0].qualified_name.clone())
-                    })
+                self.type_provider.and_then(|provider| {
+                    let types = provider.find_type(&name);
+                    (types.len() == 1).then(|| types[0].qualified_name.clone())
+                })
             }
             _ => None,
         }
@@ -2106,9 +2105,7 @@ mod tests {
 
     #[test]
     fn typed_receiver_chains_resolve_properties_methods_and_definitions() {
-        let client = model(
-            "package demo\nclass Client { String call(String value) { value } }",
-        );
+        let client = model("package demo\nclass Client { String call(String value) { value } }");
         let service = model("package demo\nclass Service { Client client }");
         let index = WorkspaceIndex::from_documents([
             ("file:///Client.groovy".into(), client),
