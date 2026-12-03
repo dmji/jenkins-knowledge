@@ -902,12 +902,47 @@ fn merge_completion(base: Value, extra: Value) -> Value {
     result
 }
 
+fn indexed_external_member_for_reference(
+    index: &WorkspaceIndex,
+    reference: &groovy_analysis::Reference,
+) -> Option<(String, Symbol)> {
+    let member = match reference.external_resolution.as_ref()? {
+        groovy_analysis::MemberResolution::Resolved(members) if members.len() == 1 => {
+            members.first()?
+        }
+        groovy_analysis::MemberResolution::Resolved(_)
+        | groovy_analysis::MemberResolution::Ambiguous(_)
+        | groovy_analysis::MemberResolution::Unknown => return None,
+    };
+    let classes = index.find_qualified_class(&member.declaring_type);
+    if classes.len() != 1 {
+        return None;
+    }
+    let class = classes.into_iter().next()?;
+    let model = index.model(&class.uri)?;
+    let symbol = model
+        .symbols
+        .iter()
+        .find(|symbol| {
+            symbol.container.as_deref() == Some(member.declaring_type.as_str())
+                && symbol.name == member.name
+                && symbol.kind == member.kind
+                && symbol.signature == member.signature
+        })?
+        .clone();
+    Some((class.uri, symbol))
+}
+
 fn indexed_symbol_for_reference(
     index: &WorkspaceIndex,
     uri: &str,
     model: &SemanticModel,
     reference: &groovy_analysis::Reference,
 ) -> Option<(String, Symbol)> {
+    if let Some(location) = indexed_external_member_for_reference(index, reference) {
+        return Some(location);
+    }
+
     if let Some(symbol_id) = reference.resolved_symbol {
         let symbol = model.symbol(symbol_id)?.clone();
         if symbol.kind == SymbolKind::Import {
