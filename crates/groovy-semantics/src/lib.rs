@@ -116,19 +116,29 @@ impl SemanticDocument {
             };
 
             if let Some(kind) = kind {
-                let name = source.get(node.range.bytes.clone()).unwrap_or("").trim().to_owned();
-                if name.is_empty() { continue; }
-                let declared_type = child_by_field(&nodes, index, "type").map(|n| source.get(n.range.bytes.clone()).unwrap_or("").to_owned())
-                    .or_else(|| node.parent.and_then(|p| child_by_field(&nodes, p, "type")).map(|n| source.get(n.range.bytes.clone()).unwrap_or("").to_owned()));
+                let raw_name = source.get(node.range.bytes.clone()).unwrap_or("").trim().to_owned();
+                if raw_name.is_empty() { continue; }
+                let alias = if kind == SymbolKind::Import {
+                    node.parent.and_then(|p| child_by_field(&nodes, p, "alias"))
+                        .map(|n| source.get(n.range.bytes.clone()).unwrap_or("").to_owned())
+                        .filter(|s| !s.is_empty())
+                } else { None };
+                let name = if kind == SymbolKind::Import {
+                    alias.clone().unwrap_or_else(|| raw_name.rsplit('.').next().unwrap_or(&raw_name).to_owned())
+                } else { raw_name.clone() };
+                let owner = node.parent;
+                let declared_type = child_by_field(&nodes, index, "type")
+                    .or_else(|| owner.and_then(|p| child_by_field(&nodes, p, "type")))
+                    .or_else(|| owner.and_then(|p| nodes[p].parent).and_then(|g| child_by_field(&nodes, g, "type")))
+                    .or_else(|| owner.and_then(|p| child_by_field(&nodes, p, "return_type")))
+                    .or_else(|| owner.and_then(|p| child_by_field(&nodes, p, "return_type")))
+                    .map(|n| source.get(n.range.bytes.clone()).unwrap_or("").to_owned());
                 let type_name = declared_type.filter(|s| !s.is_empty()).or_else(|| infer_initializer_type(&nodes, &source, index));
                 let qname = match kind {
-                    SymbolKind::Package => { package = Some(name.clone()); Some(name.clone()) }
+                    SymbolKind::Package => { package = Some(raw_name.clone()); Some(raw_name.clone()) }
                     SymbolKind::Import => {
-                        let alias = node.parent.and_then(|p| child_by_field(&nodes, p, "alias"))
-                            .map(|n| source.get(n.range.bytes.clone()).unwrap_or("").to_owned());
-                        let simple = alias.filter(|s| !s.is_empty()).unwrap_or_else(|| name.rsplit('.').next().unwrap_or(&name).to_owned());
-                        imports.insert(simple, name.clone());
-                        Some(name.clone())
+                        imports.insert(name.clone(), raw_name.clone());
+                        Some(raw_name.clone())
                     }
                     SymbolKind::Class => Some(package.as_ref().map(|p| format!("{p}.{name}")).unwrap_or_else(|| name.clone())),
                     _ => None,
@@ -137,7 +147,7 @@ impl SemanticDocument {
                     node.parent.map(|p| method_signature(&nodes, &source, p))
                 } else { None };
                 let id = symbols.len();
-                symbols.push(Symbol { id, name, qualified_name: qname, kind, scope_id: if kind == SymbolKind::Class { parent_scope } else { scope_id }, declaration: node.range.clone(), type_name, signature });
+                symbols.push(Symbol { id, name, qualified_name: qname, kind, scope_id: if matches!(kind, SymbolKind::Class | SymbolKind::Method | SymbolKind::Import | SymbolKind::Package) { parent_scope } else { scope_id }, declaration: node.range.clone(), type_name, signature });
                 declaration_nodes.insert(index, id);
             }
         }
@@ -220,7 +230,8 @@ fn child_by_field<'a>(nodes: &'a [SyntaxNode], parent: usize, field: &str) -> Op
 
 fn infer_initializer_type(nodes: &[SyntaxNode], source: &str, declaration_node: usize) -> Option<String> {
     let parent = nodes[declaration_node].parent?;
-    let value = child_by_field(nodes, parent, "value")?;
+    let value = child_by_field(nodes, parent, "value")
+        .or_else(|| nodes[parent].parent.and_then(|owner| child_by_field(nodes, owner, "value")))?;
     let text = source.get(value.range.bytes.clone())?.trim();
     if text.starts_with("new ") {
         return text[4..].split(|c: char| !c.is_alphanumeric() && c != '.' && c != '_').next().map(str::to_owned);
@@ -258,6 +269,38 @@ fn resolve_candidates(symbols: &[Symbol], scopes: &[Scope], mut scope_id: usize,
     }
     symbols.iter().filter(|s| matches!(s.kind, SymbolKind::Class | SymbolKind::Import) && s.name == name)
         .cloned().collect()
+}
+
+/// In-memory index of open Groovy documents. Updating a URI replaces its prior
+/// semantic snapshot; removing it invalidates all symbols from that document.
+#[derive(Default)]
+pub struct WorkspaceIndex {
+    documents: HashMap<String, SemanticDocument>,
+}
+
+impl WorkspaceIndex {
+    pub fn update(&mut self, uri: impl Into<String>, source: impl Into<String>) -> Result<(), String> {
+        let uri = uri.into();
+        let document = SemanticDocument::parse(source)?;
+        self.documents.insert(uri, document);
+        Ok(())
+    }
+
+    pub fn remove(&mut self, uri: &str) -> Option<SemanticDocument> {
+        self.documents.remove(uri)
+    }
+
+    pub fn document(&self, uri: &str) -> Option<&SemanticDocument> {
+        self.documents.get(uri)
+    }
+
+    pub fn find_symbols(&self, name: &str) -> Vec<(&str, &Symbol)> {
+        self.documents.iter().flat_map(|(uri, document)| {
+            document.symbols.iter().filter(move |symbol| symbol.name == name).map(move |symbol| (uri.as_str(), symbol))
+        }).collect()
+    }
+
+    pub fn document_count(&self) -> usize { self.documents.len() }
 }
 
 #[cfg(test)]
