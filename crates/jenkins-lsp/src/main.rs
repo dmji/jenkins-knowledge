@@ -2714,7 +2714,7 @@ mod tests {
                 "executionConstraints":{"cps":"unknown","sandbox":"not-inspected","contexts":["pipeline","steps"]}
             })
         ]);
-        let text = "pipeline {\n  stages {\n    stage('build') {\n      steps {\n        invalidDirective\n        unavailableStep()\n        cpsBad()\n        sandboxBad()\n        unknownBad()\n        unverifiedAvailability()\n        // unavailableStep cpsBad\n        def message = \\\"sandboxBad\\\"\n      }\n    }\n  }\n}";
+        let text = "pipeline {\n  stages {\n    stage('build') {\n      steps {\n        invalidDirective\n        unavailableStep()\n        cpsBad()\n        sandboxBad()\n        unknownBad()\n        unverifiedAvailability()\n        // unavailableStep cpsBad\n        def message = \"sandboxBad\"\n      }\n    }\n  }\n}";
         let diagnostics = diagnostics_for_document(Some(&runtime), "file:///workspace/Jenkinsfile", text);
         assert_eq!(diagnostics.len(), 4, "{diagnostics:?}");
         let codes = diagnostics.iter().filter_map(|item| item["code"].as_str()).collect::<Vec<_>>();
