@@ -1177,7 +1177,6 @@ impl Builder<'_> {
         }
     }
 
-
     fn reference_kind(&self, node_id: usize) -> Option<ReferenceKind> {
         let node = &self.nodes[node_id];
         if node.kind == "type_identifier" {
@@ -1516,7 +1515,6 @@ impl Builder<'_> {
             _ => None,
         }
     }
-
 
     fn field_child(&self, node_id: usize, field: &str) -> Option<usize> {
         self.nodes[node_id]
