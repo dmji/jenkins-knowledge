@@ -207,11 +207,6 @@ fn skip_element_value(r:&mut Reader<'_>)->Result<(),String>{match r.u1()? as cha
     'B'|'C'|'D'|'F'|'I'|'J'|'S'|'Z'|'s'|'c'=>{r.take(2)?;},'e'=>{r.take(4)?;},
     '@'=>{r.take(2)?;for _ in 0..r.u2()?{r.take(2)?;skip_element_value(r)?;}},
     '['=>{for _ in 0..r.u2()?{skip_element_value(r)?;}},_=>return Err("invalid annotation element value".into()),}Ok(())}
-fn generic_parameters(s: &str) -> Vec<String> {
-    let mut i = 0;
-    parse_type_parameters(s.as_bytes(), &mut i)
-}
-
 fn parse_type_parameters(bytes: &[u8], i: &mut usize) -> Vec<String> {
     if bytes.get(*i) != Some(&b'<') { return Vec::new(); }
     *i += 1;
