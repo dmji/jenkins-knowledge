@@ -2245,6 +2245,27 @@ mod tests {
             .unwrap()
             .iter()
             .any(|location| location["uri"] == consumer_uri));
+
+        let completion_uri = "file:///workspace/CompletionConsumer.groovy";
+        let completion_text =
+            "package demo\nclass CompletionConsumer { Client client; def run() { client.ca } }\n";
+        index
+            .update_source(completion_uri, completion_text, PositionEncoding::Utf16)
+            .unwrap();
+        let completion_character =
+            completion_text.lines().nth(1).unwrap().find("ca").unwrap() + 2;
+        let completion = groovy_completion(
+            &index,
+            completion_uri,
+            completion_text,
+            1,
+            completion_character,
+        );
+        assert!(completion["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["label"] == "call"));
     }
 
     #[test]
