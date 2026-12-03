@@ -1,4 +1,4 @@
-use groovy_analysis::{SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
+use groovy_analysis::{index_classpath, ExternalMember, SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
 use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxRange, TextPosition};
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
@@ -32,6 +32,28 @@ fn open_runtime(settings: &Value, workspace_root: Option<&Path>) -> Result<Runti
         }
     }
     Ok(runtime)
+}
+
+fn configure_java_classpath(
+    workspace_index: &mut WorkspaceIndex,
+    settings: &Value,
+    workspace_root: Option<&Path>,
+    connection: &Connection,
+) {
+    let paths = settings.get("javaClasspath").and_then(Value::as_array)
+        .into_iter().flatten().filter_map(Value::as_str)
+        .map(|path| {
+            let path = PathBuf::from(path);
+            if path.is_absolute() { path } else { workspace_root.map_or(path.clone(), |root| root.join(path)) }
+        }).collect::<Vec<_>>();
+    let release = settings.get("javaTargetRelease").and_then(Value::as_u64)
+        .and_then(|value| u16::try_from(value).ok()).unwrap_or(21);
+    let index = index_classpath(&paths, release);
+    for diagnostic in index.diagnostics() {
+        log(connection, format!("Java classpath '{}': {}", diagnostic.path.display(), diagnostic.message), 2);
+    }
+    log(connection, format!("Indexed {} Java classpath types", index.types().count()), 3);
+    workspace_index.set_java_classpath(index);
 }
 
 fn settings(params: &Value) -> &Value {
@@ -821,12 +843,36 @@ fn document_symbol_kind(kind: SymbolKind) -> u8 {
     }
 }
 
-fn semantic_model(index: &WorkspaceIndex, uri: &str, text: &str) -> Option<SemanticModel> {
-    index.model(uri).cloned().or_else(|| {
-        GroovyDocument::new(text, PositionEncoding::Utf16)
-            .ok()
-            .map(|document| SemanticModel::analyze(&document))
-    })
+fn semantic_model(index: &WorkspaceIndex, _uri: &str, text: &str) -> Option<SemanticModel> {
+    let document = GroovyDocument::new(text, PositionEncoding::Utf16).ok()?;
+    Some(SemanticModel::analyze_with_provider(&document, index))
+}
+
+fn external_member_symbol(member: ExternalMember) -> Symbol {
+    Symbol {
+        id: 0,
+        name: member.name,
+        kind: member.kind,
+        range: SyntaxRange {
+            bytes: 0..0,
+            start: TextPosition { line: 0, character: 0 },
+            end: TextPosition { line: 0, character: 0 },
+        },
+        full_range: SyntaxRange {
+            bytes: 0..0,
+            start: TextPosition { line: 0, character: 0 },
+            end: TextPosition { line: 0, character: 0 },
+        },
+        scope_id: 0,
+        parent: None,
+        container: Some(member.declaring_type),
+        qualified_name: None,
+        type_name: member.type_name,
+        signature: member.signature,
+        parameters: member.parameters,
+        visibility: member.visibility,
+        is_static: member.is_static,
+    }
 }
 
 fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
@@ -846,6 +892,10 @@ fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
         if indexed.uri != uri {
             entries.push((indexed.uri, indexed.symbol));
         }
+    }
+    let external_members = index.external_members_at(text, byte_offset);
+    for member in external_members {
+        entries.push((format!("java-classpath:{}", member.declaring_type), external_member_symbol(member)));
     }
 
     let mut seen = HashSet::new();
@@ -1665,6 +1715,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
         Err(error) => { log(&connection, error.to_string(), 1); None }
     };
     let mut workspace_index = root.as_deref().map(index_workspace).unwrap_or_default();
+    configure_java_classpath(&mut workspace_index, initialization.get("initializationOptions").unwrap_or(&Value::Null), root.as_deref(), &connection);
     let mut documents: HashMap<String, String> = HashMap::new();
 
     while let Ok(message) = connection.receiver.recv() {
@@ -1740,6 +1791,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     }
                 }
                 "workspace/didChangeConfiguration" => {
+                    configure_java_classpath(&mut workspace_index, settings(&notification.params), root.as_deref(), &connection);
                     match select_runtime(settings(&notification.params), &mut runtime, root.as_deref()) {
                         Ok(profile) => log(&connection, format!("Loaded Knowledge Package profile '{profile}'"), 3),
                         Err(error) => log(&connection, error, 1),
