@@ -1,5 +1,5 @@
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
-use groovy_semantics::{Resolution, SemanticDocument, Symbol, SymbolKind, WorkspaceIndex};
+use groovy_semantics::{Resolution, SemanticDocument, SymbolKind, WorkspaceIndex};
 use groovy_syntax::{position_to_byte, PositionEncoding, SyntaxRange, TextPosition};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde_json::{json, Value};
@@ -1336,7 +1336,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         notification.params.pointer("/textDocument/text").and_then(Value::as_str),
                     ) {
                         documents.insert(uri.into(), text.into());
-                        if is_groovy_document_uri(uri) { let _ = workspace.update(uri, text); }
+                        if is_groovy_document_uri(uri) || is_jenkinsfile_uri(uri) { let _ = workspace.update(uri, text); }
                         publish_diagnostics(&connection, uri, runtime.as_ref(), text);
                     }
                 }
