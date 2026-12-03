@@ -1097,39 +1097,37 @@ impl Builder<'_> {
                 None
             };
             let receiver_node = self.member_receiver(node_id);
-            let (receiver_type, external_resolution) =
-                if let Some((type_name, resolution)) = constructor {
-                    (Some(type_name), Some(resolution))
-                } else {
-                    let receiver_type = receiver_node.and_then(|receiver| self.infer_type(receiver));
-                    let resolution = match (
-                        self.type_provider,
-                        receiver_node,
-                        receiver_type.as_deref(),
-                    ) {
-                        (Some(provider), Some(receiver), Some(receiver_type)) => {
-                            let static_access = Some(self.is_type_expression(receiver));
-                            let resolution = if kind == ReferenceKind::Variable {
-                                resolve_property_access(
-                                    provider,
-                                    receiver_type,
-                                    &name,
-                                    static_access,
-                                    self.is_write_access(node_id),
-                                )
-                            } else {
-                                resolve_members(provider, receiver_type, &name, static_access)
-                            };
-                            Some(if kind == ReferenceKind::MethodCall {
-                                filter_external_call(resolution, argument_count, &argument_types)
-                            } else {
-                                resolution
-                            })
-                        }
-                        _ => None,
-                    };
-                    (receiver_type, resolution)
+            let (receiver_type, external_resolution) = if let Some((type_name, resolution)) =
+                constructor
+            {
+                (Some(type_name), Some(resolution))
+            } else {
+                let receiver_type = receiver_node.and_then(|receiver| self.infer_type(receiver));
+                let resolution = match (self.type_provider, receiver_node, receiver_type.as_deref())
+                {
+                    (Some(provider), Some(receiver), Some(receiver_type)) => {
+                        let static_access = Some(self.is_type_expression(receiver));
+                        let resolution = if kind == ReferenceKind::Variable {
+                            resolve_property_access(
+                                provider,
+                                receiver_type,
+                                &name,
+                                static_access,
+                                self.is_write_access(node_id),
+                            )
+                        } else {
+                            resolve_members(provider, receiver_type, &name, static_access)
+                        };
+                        Some(if kind == ReferenceKind::MethodCall {
+                            filter_external_call(resolution, argument_count, &argument_types)
+                        } else {
+                            resolution
+                        })
+                    }
+                    _ => None,
                 };
+                (receiver_type, resolution)
+            };
             let explicit_this = receiver_node
                 .map(|receiver| self.node_text(receiver) == "this")
                 .unwrap_or(false);
