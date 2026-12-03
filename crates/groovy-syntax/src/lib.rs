@@ -43,6 +43,10 @@ pub struct SyntaxNode {
     pub named: bool,
     pub error: bool,
     pub missing: bool,
+    /// Index of the parent node in the preorder `nodes()` result.
+    pub parent: Option<usize>,
+    /// Grammar field connecting this node to its parent, when present.
+    pub field: Option<String>,
 }
 
 /// A recoverable parser diagnostic.
@@ -118,18 +122,25 @@ impl GroovyDocument {
     /// Flatten the syntax tree in preorder into stable, owned node metadata.
     pub fn nodes(&self) -> Vec<SyntaxNode> {
         let mut result = Vec::new();
-        let mut stack = vec![self.tree.root_node()];
-        while let Some(node) = stack.pop() {
+        let mut stack = vec![(self.tree.root_node(), None, None)];
+        while let Some((node, parent, field)) = stack.pop() {
+            let index = result.len();
             result.push(SyntaxNode {
                 kind: node.kind().to_owned(),
                 range: self.range(node.byte_range()),
                 named: node.is_named(),
                 error: node.is_error(),
                 missing: node.is_missing(),
+                parent,
+                field,
             });
-            for index in (0..node.child_count()).rev() {
-                if let Some(child) = node.child(index) {
-                    stack.push(child);
+            for child_index in (0..node.child_count()).rev() {
+                if let Some(child) = node.child(child_index) {
+                    stack.push((
+                        child,
+                        Some(index),
+                        node.field_name_for_child(child_index as u32).map(str::to_owned),
+                    ));
                 }
             }
         }
