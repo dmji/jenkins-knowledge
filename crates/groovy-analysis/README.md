@@ -11,6 +11,8 @@ This crate builds a repository-owned semantic model on top of `groovy-syntax`. I
 - Types: explicit declarations plus conservative inference from constructors, literals, collections, closures, casts, and assignments.
 - Overloads: candidates are filtered by arity, default/varargs parameters, and known argument types. More than one remaining candidate stays ambiguous.
 - Workspace index: classes are indexed by simple and qualified name. Replacing or removing a document invalidates its class entries.
+- External type contract: `TypeProvider`, `ExternalType`, and `ExternalMember` let workspace, Java classpath, and Jenkins catalog adapters provide metadata without exposing parser internals.
+- Member lookup: `resolve_members` traverses superclass and interface graphs, retains overloads, substitutes generic parameters, filters static/instance access and private members, and preserves unknown or ambiguous results.
 - External type contract: `TypeProvider`, `ExternalType`, and `ExternalMember` let workspace, Java classpath, and Jenkins catalog adapters provide type/member metadata without exposing parser internals.
 - Member lookup: `resolve_members` searches the nearest superclass/interface level, retains overloads, filters static/instance access and private members, and reports unknown or ambiguous results explicitly.
 
