@@ -824,6 +824,8 @@ name = "jenkins-contract-tests"
 version = "0.1.0"
 dependencies = [
  "jenkins-runtime",
+ "groovy-analysis",
+ "groovy-syntax",
  "knowledge-builder",
  "lsp-server",
  "serde_json",
