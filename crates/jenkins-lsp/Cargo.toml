@@ -6,6 +6,8 @@ publish = false
 
 [dependencies]
 jenkins-runtime = { path = "../jenkins-runtime" }
+groovy-syntax = { path = "../groovy-syntax" }
+groovy-semantics = { path = "../groovy-semantics" }
 lsp-server = "0.10"
 serde_json = "1"
 
