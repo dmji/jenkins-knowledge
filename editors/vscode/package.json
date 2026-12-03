@@ -58,6 +58,21 @@
           "type": "string",
           "default": "",
           "description": "Expected package profile. A mismatch disables catalog results."
+        },
+        "jenkinsKnowledge.javaClasspath": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Java classpath JAR, ZIP, and class file paths, relative to the workspace or absolute."
+        },
+        "jenkinsKnowledge.javaTargetRelease": {
+          "type": "number",
+          "default": 21,
+          "minimum": 8,
+          "maximum": 70,
+          "description": "Target Java release used to select multi-release JAR entries."
         }
       }
     },
