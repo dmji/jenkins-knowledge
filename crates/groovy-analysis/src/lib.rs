@@ -2066,6 +2066,7 @@ pub struct IndexedSymbol {
 
 #[derive(Default)]
 pub struct WorkspaceIndex {
+    java_classpath: JavaClasspathIndex,
     documents: HashMap<String, SemanticModel>,
     classes_by_name: HashMap<String, Vec<IndexedSymbol>>,
     classes_by_qualified_name: HashMap<String, Vec<IndexedSymbol>>,
@@ -2073,11 +2074,27 @@ pub struct WorkspaceIndex {
 }
 
 impl WorkspaceIndex {
+    pub fn set_java_classpath(&mut self, index: JavaClasspathIndex) {
+        self.java_classpath = index;
+    }
+
+    pub fn java_classpath(&self) -> &JavaClasspathIndex {
+        &self.java_classpath
+    }
+
+    pub fn external_members_at(&self, source: &str, byte_offset: usize) -> Vec<ExternalMember> {
+        let Ok(document) = GroovyDocument::new(source, PositionEncoding::Utf16) else {
+            return Vec::new();
+        };
+        SemanticModel::external_members_at(&document, self, byte_offset)
+    }
+
     pub fn from_documents<I>(documents: I) -> Self
     where
         I: IntoIterator<Item = (String, SemanticModel)>,
     {
         let mut index = Self {
+            java_classpath: JavaClasspathIndex::default(),
             documents: documents.into_iter().collect(),
             classes_by_name: HashMap::new(),
             classes_by_qualified_name: HashMap::new(),
@@ -2230,53 +2247,31 @@ impl TypeProvider for WorkspaceIndex {
         } else {
             self.find_classes(name)
         };
-        entries
+        let mut types = entries
             .into_iter()
             .filter_map(|entry| {
                 let model = self.documents.get(&entry.uri)?;
-                let declaration = model
-                    .type_declarations
-                    .iter()
+                let declaration = model.type_declarations.iter()
                     .find(|declaration| declaration.symbol_id == entry.symbol.id)?;
-                let qualified_name = entry
-                    .symbol
-                    .qualified_name
-                    .clone()
+                let qualified_name = entry.symbol.qualified_name.clone()
                     .unwrap_or_else(|| entry.symbol.name.clone());
-                let members = model
-                    .symbols
-                    .iter()
-                    .filter(|symbol| {
-                        symbol.container.as_deref() == Some(qualified_name.as_str())
-                            && matches!(
-                                symbol.kind,
-                                SymbolKind::Field
-                                    | SymbolKind::Property
-                                    | SymbolKind::Method
-                                    | SymbolKind::Constructor
-                            )
-                    })
+                let members = model.symbols.iter()
+                    .filter(|symbol| symbol.container.as_deref() == Some(qualified_name.as_str())
+                        && matches!(symbol.kind, SymbolKind::Field | SymbolKind::Property | SymbolKind::Method | SymbolKind::Constructor))
                     .map(|symbol| ExternalMember {
-                        name: symbol.name.clone(),
-                        kind: symbol.kind,
-                        declaring_type: qualified_name.clone(),
-                        type_name: symbol.type_name.clone(),
-                        signature: symbol.signature.clone(),
-                        parameters: symbol.parameters.clone(),
-                        visibility: symbol.visibility,
-                        is_static: symbol.is_static,
-                    })
-                    .collect();
+                        name: symbol.name.clone(), kind: symbol.kind, declaring_type: qualified_name.clone(),
+                        type_name: symbol.type_name.clone(), signature: symbol.signature.clone(),
+                        parameters: symbol.parameters.clone(), visibility: MemberVisibility::Public,
+                        is_static: false,
+                    }).collect();
                 Some(ExternalType {
-                    qualified_name,
-                    kind: declaration.kind,
-                    super_class: declaration.super_class.clone(),
-                    interfaces: declaration.interfaces.clone(),
-                    type_parameters: declaration.type_parameters.clone(),
-                    members,
+                    qualified_name, kind: declaration.kind, super_class: declaration.super_class.clone(),
+                    interfaces: declaration.interfaces.clone(), type_parameters: declaration.type_parameters.clone(), members,
                 })
             })
-            .collect()
+            .collect::<Vec<_>>();
+        types.extend(self.java_classpath.find_type(name));
+        types
     }
 }
 
