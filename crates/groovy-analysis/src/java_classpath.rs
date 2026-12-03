@@ -156,7 +156,12 @@ fn parse_class(bytes:&[u8])->Result<(ExternalType,HashMap<String,Vec<String>>),S
     for _ in 0..r.u2()?{let (m,a)=parse_member(&mut r,&cp,&name,false)?;if let Some(m)=m{let key=format!("{name}#{}",m.name);members.push(m);if !a.is_empty(){annotations.insert(key,a);}}}
     for _ in 0..r.u2()?{let (m,a)=parse_member(&mut r,&cp,&name,true)?;if let Some(m)=m{let key=format!("{name}#{}",m.name);members.push(m);if !a.is_empty(){annotations.insert(key,a);}}}
     let mut signature=None;let a=parse_attributes(&mut r,&cp,&mut signature)?;if !a.is_empty(){annotations.insert(name.clone(),a);}
-    let type_parameters=signature.as_deref().map(generic_parameters).unwrap_or_default();
+    let (type_parameters, signature_super, signature_interfaces) = signature.as_deref()
+        .filter(|value| *value != "record:")
+        .map(parse_class_signature)
+        .unwrap_or_default();
+    let superclass = signature_super.or(superclass);
+    let interfaces = if signature_interfaces.is_empty() { interfaces } else { signature_interfaces };
     let kind=if access&0x2000!=0{ExternalTypeKind::Annotation}else if access&0x0200!=0{ExternalTypeKind::Interface}else if access&0x4000!=0{ExternalTypeKind::Enum}else if signature.as_deref().is_some_and(|s|s=="record:"){ExternalTypeKind::Record}else{ExternalTypeKind::Class};
     Ok((ExternalType{qualified_name:name,kind,super_class:superclass,interfaces,type_parameters,members},annotations))
 }
@@ -166,9 +171,30 @@ fn parse_member(r:&mut Reader<'_>,cp:&[Cp],owner:&str,method:bool)->Result<(Opti
     let access=r.u2()?;let name=cp_utf8(cp,r.u2()?)?.to_owned();let desc=cp_utf8(cp,r.u2()?)?.to_owned();let mut sig=None;let annotations=parse_attributes(r,cp,&mut sig)?;
     let visibility=if access&1!=0{MemberVisibility::Public}else if access&4!=0{MemberVisibility::Protected}else if access&2!=0{MemberVisibility::Private}else{MemberVisibility::Package};
     if visibility==MemberVisibility::Private{return Ok((None,annotations));}let is_static=access&8!=0;
-    if method{let(params,ret)=parse_method_descriptor(&desc)?;let constructor=name=="<init>";let signature=sig.unwrap_or(desc);
-        Ok((Some(ExternalMember{name:if constructor{owner.rsplit('.').next().unwrap_or(owner).into()}else{name},kind:if constructor{SymbolKind::Constructor}else{SymbolKind::Method},declaring_type:owner.into(),type_name:if constructor{Some(owner.into())}else{ret},signature:Some(signature),parameters:params,visibility,is_static}),annotations))
-    }else{Ok((Some(ExternalMember{name,kind:SymbolKind::Field,declaring_type:owner.into(),type_name:Some(parse_field_descriptor(&desc)?),signature:sig,parameters:Vec::new(),visibility,is_static}),annotations))}
+    if method {
+        let (mut params, mut ret) = parse_method_descriptor(&desc)?;
+        let constructor = name == "<init>";
+        if let Some(generic) = sig.as_deref().and_then(parse_method_signature) {
+            for (parameter, generic_type) in params.iter_mut().zip(generic.0) {
+                parameter.type_name = Some(generic_type);
+            }
+            if generic.1.as_deref() != Some("void") { ret = generic.1; }
+        }
+        let signature = sig.unwrap_or(desc);
+        Ok((Some(ExternalMember {
+            name: if constructor { owner.rsplit('.').next().unwrap_or(owner).into() } else { name },
+            kind: if constructor { SymbolKind::Constructor } else { SymbolKind::Method },
+            declaring_type: owner.into(), type_name: if constructor { Some(owner.into()) } else { ret },
+            signature: Some(signature), parameters: params, visibility, is_static,
+        }), annotations))
+    } else {
+        let type_name = sig.as_deref().and_then(parse_field_signature)
+            .or_else(|| parse_field_descriptor(&desc).ok());
+        Ok((Some(ExternalMember {
+            name, kind: SymbolKind::Field, declaring_type: owner.into(), type_name,
+            signature: sig, parameters: Vec::new(), visibility, is_static,
+        }), annotations))
+    }
 }
 fn parse_attributes(r:&mut Reader<'_>,cp:&[Cp],signature:&mut Option<String>)->Result<Vec<String>,String>{
     let count=r.u2()?;let mut annotations=Vec::new();for _ in 0..count{let name=cp_utf8(cp,r.u2()?)?.to_owned();let len=r.u4()? as usize;let data=r.take(len)?;let mut a=Reader::new(data);
@@ -182,23 +208,146 @@ fn skip_element_value(r:&mut Reader<'_>)->Result<(),String>{match r.u1()? as cha
     '@'=>{r.take(2)?;for _ in 0..r.u2()?{r.take(2)?;skip_element_value(r)?;}},
     '['=>{for _ in 0..r.u2()?{skip_element_value(r)?;}},_=>return Err("invalid annotation element value".into()),}Ok(())}
 fn generic_parameters(s: &str) -> Vec<String> {
-    let bytes = s.as_bytes();
-    if bytes.first() != Some(&b'<') { return Vec::new(); }
+    let mut i = 0;
+    parse_type_parameters(s.as_bytes(), &mut i)
+}
+
+fn parse_type_parameters(bytes: &[u8], i: &mut usize) -> Vec<String> {
+    if bytes.get(*i) != Some(&b'<') { return Vec::new(); }
+    *i += 1;
     let mut names = Vec::new();
-    let mut i = 1;
-    while i < bytes.len() && bytes[i] != b'>' {
-        let start = i;
-        while i < bytes.len() && bytes[i] != b':' && bytes[i] != b'>' { i += 1; }
-        if i == start || i >= bytes.len() || bytes[i] == b'>' { break; }
-        names.push(s[start..i].to_owned());
-        while i < bytes.len() && bytes[i] == b':' {
-            i += 1;
-            if i < bytes.len() && bytes[i] != b':' && bytes[i] != b'>' {
-                skip_signature_type(bytes, &mut i);
+    while *i < bytes.len() && bytes[*i] != b'>' {
+        let start = *i;
+        while *i < bytes.len() && bytes[*i] != b':' && bytes[*i] != b'>' { *i += 1; }
+        if *i == start || *i >= bytes.len() || bytes[*i] == b'>' { break; }
+        names.push(String::from_utf8_lossy(&bytes[start..*i]).into_owned());
+        while *i < bytes.len() && bytes[*i] == b':' {
+            *i += 1;
+            if *i < bytes.len() && bytes[*i] != b':' && bytes[*i] != b'>' {
+                skip_signature_type(bytes, i);
             }
         }
     }
+    if bytes.get(*i) == Some(&b'>') { *i += 1; }
     names
+}
+
+fn parse_class_signature(signature: &str) -> (Vec<String>, Option<String>, Vec<String>) {
+    let bytes = signature.as_bytes();
+    let mut i = 0;
+    let parameters = parse_type_parameters(bytes, &mut i);
+    let superclass = parse_signature_type(bytes, &mut i);
+    let mut interfaces = Vec::new();
+    while i < bytes.len() {
+        if let Some(interface) = parse_signature_type(bytes, &mut i) { interfaces.push(interface); }
+        else { break; }
+    }
+    (parameters, superclass, interfaces)
+}
+
+fn parse_field_signature(signature: &str) -> Option<String> {
+    parse_signature_type(signature.as_bytes(), &mut 0)
+}
+
+fn parse_method_signature(signature: &str) -> Option<(Vec<String>, Option<String>)> {
+    let bytes = signature.as_bytes();
+    let mut i = 0;
+    let _type_parameters = parse_type_parameters(bytes, &mut i);
+    if bytes.get(i) != Some(&b'(') { return None; }
+    i += 1;
+    let mut parameters = Vec::new();
+    while i < bytes.len() && bytes[i] != b')' {
+        parameters.push(parse_signature_type(bytes, &mut i)?);
+    }
+    if bytes.get(i) != Some(&b')') { return None; }
+    i += 1;
+    let return_type = parse_signature_type(bytes, &mut i)?;
+    Some((parameters, Some(return_type)))
+}
+
+fn parse_signature_type(bytes: &[u8], i: &mut usize) -> Option<String> {
+    let marker = *bytes.get(*i)?;
+    *i += 1;
+    match marker {
+        b'[' => Some(format!("{}[]", parse_signature_type(bytes, i)?)),
+        b'T' => {
+            let start = *i;
+            while bytes.get(*i).is_some_and(|byte| *byte != b';') { *i += 1; }
+            if bytes.get(*i) != Some(&b';') { return None; }
+            let name = String::from_utf8_lossy(&bytes[start..*i]).into_owned();
+            *i += 1;
+            Some(name)
+        }
+        b'L' => {
+            let mut name = String::new();
+            while *i < bytes.len() {
+                match bytes[*i] {
+                    b';' => { *i += 1; break; }
+                    b'<' => {
+                        *i += 1;
+                        let mut arguments = Vec::new();
+                        while *i < bytes.len() && bytes[*i] != b'>' {
+                            if bytes[*i] == b'*' { arguments.push("?".to_owned()); *i += 1; continue; }
+                            let variance = match bytes[*i] { b'+' => { *i += 1; "? extends " }, b'-' => { *i += 1; "? super " }, _ => "" };
+                            arguments.push(format!("{}{}", variance, parse_signature_type(bytes, i)?));
+                        }
+                        if bytes.get(*i) != Some(&b'>') { return None; }
+                        *i += 1;
+                        name.push('<'); name.push_str(&arguments.join(", ")); name.push('>');
+                    }
+                    b'.' => { name.push('
+
+fn skip_signature_type(bytes: &[u8], i: &mut usize) {
+    match bytes.get(*i).copied() {
+        Some(b'[') => { *i += 1; skip_signature_type(bytes, i); }
+        Some(b'T') => { *i += 1; while bytes.get(*i).is_some_and(|b| *b != b';') { *i += 1; } *i = (*i + 1).min(bytes.len()); }
+        Some(b'L') => {
+            *i += 1;
+            while *i < bytes.len() {
+                match bytes[*i] {
+                    b'<' => {
+                        *i += 1;
+                        while *i < bytes.len() && bytes[*i] != b'>' {
+                            if bytes[*i] == b'*' { *i += 1; }
+                            else { if matches!(bytes[*i], b'+' | b'-') { *i += 1; } skip_signature_type(bytes, i); }
+                        }
+                        *i = (*i + 1).min(bytes.len());
+                    }
+                    b';' => { *i += 1; break; }
+                    _ => *i += 1,
+                }
+            }
+        }
+        Some(_) => *i += 1,
+        None => {}
+    }
+}
+fn parse_method_descriptor(s:&str)->Result<(Vec<Parameter>,Option<String>),String>{let b=s.as_bytes();if b.first()!=Some(&b'('){return Err("invalid method descriptor".into());}let mut i=1;let mut args=Vec::new();while *b.get(i).ok_or("truncated method descriptor")?!=b')'{let ty=descriptor_at(b,&mut i)?;args.push(Parameter{name:format!("arg{}",args.len()),type_name:Some(ty),required:true,varargs:false});}i+=1;let ret=descriptor_at(b,&mut i)?;if i!=b.len(){return Err("trailing method descriptor bytes".into());}Ok((args,if ret=="void"{None}else{Some(ret)}))}
+fn parse_field_descriptor(s:&str)->Result<String,String>{let mut i=0;let ty=descriptor_at(s.as_bytes(),&mut i)?;if i!=s.len(){return Err("invalid field descriptor".into());}Ok(ty)}
+fn descriptor_at(b:&[u8],i:&mut usize)->Result<String,String>{let mut arrays=0;while b.get(*i)==Some(&b'['){arrays+=1;*i+=1;}let c=*b.get(*i).ok_or("truncated descriptor")?;*i+=1;let base=match c{
+    b'B'=>"byte".into(),b'C'=>"char".into(),b'D'=>"double".into(),b'F'=>"float".into(),b'I'=>"int".into(),b'J'=>"long".into(),b'S'=>"short".into(),b'Z'=>"boolean".into(),b'V'=>"void".into(),
+    b'L'=>{let start=*i;while b.get(*i).is_some_and(|c|*c!=b';'){*i+=1;}if b.get(*i)!=Some(&b';'){return Err("unterminated object descriptor".into());}let s=std::str::from_utf8(&b[start..*i]).map_err(|_|"invalid descriptor UTF8")?.replace('/','.');*i+=1;s},
+    _=>return Err("unknown descriptor type".into()),};Ok(format!("{}{}",base,"[]".repeat(arrays)))}
+fn descriptor_type(s:&str)->String{parse_field_descriptor(s).unwrap_or_else(|_|s.to_owned())}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]fn parses_method_and_array_descriptors(){let(a,r)=parse_method_descriptor("(Ljava/lang/String;[I)Ljava/util/List;").unwrap();assert_eq!(a[0].type_name.as_deref(),Some("java.lang.String"));assert_eq!(a[1].type_name.as_deref(),Some("int[]"));assert_eq!(r.as_deref(),Some("java.util.List"));}
+    #[test]fn selects_multi_release_entries(){assert_eq!(versioned_entry("META-INF/versions/17/java/lang/String.class"),Some(("java/lang/String.class",17)));assert_eq!(versioned_entry("META-INF/versions/8/A.class"),None);}
+    #[test]fn rejects_truncated_zip(){assert!(read_zip(&[0;32]).is_err());}
+}
+); *i += 1; }
+                    byte => { name.push(if byte == b'/' { '.' } else { byte as char }); *i += 1; }
+                }
+            }
+            Some(name)
+        }
+        b'B' => Some("byte".into()), b'C' => Some("char".into()), b'D' => Some("double".into()),
+        b'F' => Some("float".into()), b'I' => Some("int".into()), b'J' => Some("long".into()),
+        b'S' => Some("short".into()), b'Z' => Some("boolean".into()), b'V' => Some("void".into()),
+        _ => None,
+    }
 }
 
 fn skip_signature_type(bytes: &[u8], i: &mut usize) {
