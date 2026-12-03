@@ -336,10 +336,7 @@ pub fn members_of_type(
             let parents = provider.find_type(&name);
             if parents.len() == 1 {
                 let parent = parents.into_iter().next().unwrap();
-                queue.push_back((
-                    parent.clone(),
-                    type_substitutions(&parent, &args),
-                ));
+                queue.push_back((parent.clone(), type_substitutions(&parent, &args)));
             }
         }
         if visited.len() >= 256 {
@@ -349,10 +346,14 @@ pub fn members_of_type(
 
     let mut members = names
         .into_iter()
-        .flat_map(|name| match resolve_members(provider, receiver_type, &name, static_access) {
-            MemberResolution::Resolved(members) | MemberResolution::Ambiguous(members) => members,
-            MemberResolution::Unknown => Vec::new(),
-        })
+        .flat_map(
+            |name| match resolve_members(provider, receiver_type, &name, static_access) {
+                MemberResolution::Resolved(members) | MemberResolution::Ambiguous(members) => {
+                    members
+                }
+                MemberResolution::Unknown => Vec::new(),
+            },
+        )
         .collect::<Vec<_>>();
     members.sort_by(|left, right| {
         left.name
@@ -1587,7 +1588,9 @@ impl Builder<'_> {
                 let class_name = self.enclosing_class_type(node_id)?;
                 let provider = self.type_provider?;
                 let types = provider.find_type(&class_name);
-                (types.len() == 1).then(|| types[0].super_class.clone()).flatten()
+                (types.len() == 1)
+                    .then(|| types[0].super_class.clone())
+                    .flatten()
             }
             "string_literal" => Some("String".into()),
             "boolean_literal" => Some("boolean".into()),
