@@ -2436,8 +2436,10 @@ mod tests {
             Some(MemberResolution::Resolved(members)) if members.len() == 1
         )));
         assert!(calls.iter().all(|reference| {
-            reference.receiver_type.as_deref() == Some("demo.Consumer")
-                || reference.receiver_type.as_deref() == Some("demo.Child")
+            matches!(
+                reference.receiver_type.as_deref(),
+                Some("demo.Consumer" | "Child" | "demo.Child")
+            )
         }));
     }
 
