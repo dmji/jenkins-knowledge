@@ -1024,6 +1024,63 @@ fn symbol_hover(symbol: &Symbol) -> Value {
     json!({"contents":{"kind":"markdown","value":markdown}})
 }
 
+fn groovy_references(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+    include_declaration: bool,
+) -> Value {
+    let Some(model) = semantic_model(index, uri, text) else {
+        return json!([]);
+    };
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition {
+            line: line as u32,
+            character: character as u32,
+        },
+        PositionEncoding::Utf16,
+    );
+    let target = if let Some(symbol) = model.declaration_at(byte_offset) {
+        Some((uri.to_owned(), symbol.clone()))
+    } else {
+        model
+            .reference_at(byte_offset)
+            .and_then(|reference| indexed_symbol_for_reference(index, uri, &model, reference))
+    };
+    let Some((target_uri, target_symbol)) = target else {
+        return json!([]);
+    };
+
+    let mut locations = Vec::new();
+    if include_declaration {
+        locations.push(json!({
+            "uri": target_uri,
+            "range": lsp_range(&target_symbol.range)
+        }));
+    }
+    for (document_uri, document_model) in index.documents() {
+        for reference in &document_model.references {
+            let Some((reference_uri, symbol)) =
+                indexed_symbol_for_reference(index, document_uri, document_model, reference)
+            else {
+                continue;
+            };
+            if reference_uri == target_uri
+                && symbol.range.bytes.start == target_symbol.range.bytes.start
+            {
+                locations.push(json!({
+                    "uri": document_uri,
+                    "range": lsp_range(&reference.range)
+                }));
+            }
+        }
+    }
+    json!(locations)
+}
+
 fn groovy_definition(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
     let Some(model) = semantic_model(index, uri, text) else { return Value::Null; };
     let byte_offset = position_to_byte(
@@ -1817,6 +1874,26 @@ fn handle_request(
                 hover(runtime, word)
             }
         }
+        "textDocument/references" => {
+            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+            let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            if is_groovy_document_uri(uri) {
+                groovy_references(
+                    workspace_index,
+                    uri,
+                    text,
+                    line,
+                    character,
+                    request.params.pointer("/context/includeDeclaration")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                )
+            } else {
+                json!([])
+            }
+        }
         "textDocument/definition" => {
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -1873,6 +1950,7 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
             "signatureHelpProvider": {"triggerCharacters": ["(", ","], "retriggerCharacters": [","]},
             "hoverProvider": true,
             "definitionProvider": true,
+            "referencesProvider": true,
             "documentSymbolProvider": true,
             "positionEncoding": "utf-16"
         },
