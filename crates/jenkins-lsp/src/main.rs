@@ -1114,12 +1114,10 @@ fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, char
         return symbol_hover(symbol);
     }
     let Some(reference) = model.reference_at(byte_offset) else { return Value::Null; };
-    if let Some(resolution) = &reference.external_resolution {
-        let members = match resolution {
-            groovy_analysis::MemberResolution::Resolved(members)
-            | groovy_analysis::MemberResolution::Ambiguous(members) => members,
-            groovy_analysis::MemberResolution::Unknown => &Vec::new(),
-        };
+    if let Some(
+        groovy_analysis::MemberResolution::Resolved(members)
+        | groovy_analysis::MemberResolution::Ambiguous(members),
+    ) = &reference.external_resolution {
         if !members.is_empty() {
             let signatures = members.iter().map(|member| {
                 member.signature.as_deref().unwrap_or(&member.name)
