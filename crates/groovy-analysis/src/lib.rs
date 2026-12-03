@@ -2348,6 +2348,20 @@ mod tests {
                 type_parameters: Vec::new(),
                 members: Vec::new(),
             },
+            ExternalType {
+                qualified_name: "demo.Specialized".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: Some("demo.Base<String>".into()),
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![ext_method(
+                    "send",
+                    "demo.Specialized",
+                    "send(Boolean)",
+                    "Boolean",
+                    false,
+                )],
+            },
         ]);
         assert!(
             matches!(resolve_members(&provider,"demo.Service","send",Some(false)),MemberResolution::Resolved(ms) if ms.len()==2&&ms[0].type_name.as_deref()==Some("Integer")&&ms[1].type_name.as_deref()==Some("String"))
@@ -2362,6 +2376,17 @@ mod tests {
             resolve_members(&provider, "demo.Service", "create", Some(false)),
             MemberResolution::Unknown
         );
+        assert!(matches!(
+            resolve_members(&provider, "demo.Specialized", "send", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.len() == 3
+                    && members.iter().any(|member| member.type_name.as_deref() == Some("Boolean"))
+                    && members.iter().any(|member| member.type_name.as_deref() == Some("Integer"))
+                    && members.iter().any(|member| member.type_name.as_deref() == Some("String"))
+        ));
+        let completions = members_of_type(&provider, "demo.Service", Some(false));
+        assert!(completions.iter().any(|member| member.name == "send"));
+        assert!(completions.iter().any(|member| member.name == "name"));
     }
     #[test]
     fn workspace_index_exposes_source_types_and_inherited_members() {
