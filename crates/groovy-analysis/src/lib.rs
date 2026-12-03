@@ -130,7 +130,7 @@ pub enum MemberResolution {
 }
 
 pub fn resolve_members(
-    provider: &impl TypeProvider,
+    provider: &dyn TypeProvider,
     receiver_type: &str,
     member_name: &str,
     static_access: Option<bool>,
@@ -333,6 +333,8 @@ pub struct Reference {
     pub resolved_symbol: Option<usize>,
     pub candidates: Vec<usize>,
     pub argument_count: Option<usize>,
+    pub receiver_type: Option<String>,
+    pub external_resolution: Option<MemberResolution>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -364,6 +366,17 @@ pub struct SemanticModel {
 
 impl SemanticModel {
     pub fn analyze(document: &GroovyDocument) -> Self {
+        Self::analyze_internal(document, None)
+    }
+
+    pub fn analyze_with_provider(
+        document: &GroovyDocument,
+        provider: &dyn TypeProvider,
+    ) -> Self {
+        Self::analyze_internal(document, Some(provider))
+    }
+
+    fn analyze_internal(document: &GroovyDocument, type_provider: Option<&dyn TypeProvider>) -> Self {
         let nodes = document.nodes();
         let root_range = nodes
             .first()
@@ -390,6 +403,7 @@ impl SemanticModel {
         let mut builder = Builder {
             source: document.source(),
             nodes: &nodes,
+            type_provider,
             model: Self {
                 package_name: None,
                 scopes: vec![root],
@@ -453,6 +467,14 @@ impl SemanticModel {
         })
     }
 
+    pub fn external_definition_at(&self, byte_offset: usize) -> Option<&ExternalMember> {
+        let reference = self.reference_at(byte_offset)?;
+        match reference.external_resolution.as_ref()? {
+            MemberResolution::Resolved(members) if members.len() == 1 => members.first(),
+            MemberResolution::Resolved(_) | MemberResolution::Ambiguous(_) | MemberResolution::Unknown => None,
+        }
+    }
+
     pub fn declaration_at(&self, byte_offset: usize) -> Option<&Symbol> {
         self.symbols.iter().find(|symbol| {
             symbol.range.bytes.start <= byte_offset && byte_offset <= symbol.range.bytes.end
@@ -503,6 +525,7 @@ impl SemanticModel {
 struct Builder<'a> {
     source: &'a str,
     nodes: &'a [SyntaxNode],
+    type_provider: Option<&'a dyn TypeProvider>,
     model: SemanticModel,
 }
 
@@ -1066,14 +1089,32 @@ impl Builder<'_> {
             } else {
                 Vec::new()
             };
-            let candidates = self.lookup_candidates(
-                &name,
-                scope_id,
-                node.range.bytes.start,
-                kind,
-                argument_count,
-                &argument_types,
-            );
+            let receiver_node = self.member_receiver(node_id);
+            let receiver_type = receiver_node.and_then(|receiver| self.infer_type(receiver));
+            let external_resolution = match (self.type_provider, receiver_node, receiver_type.as_deref()) {
+                (Some(provider), Some(receiver), Some(receiver_type)) => {
+                    let static_access = Some(self.is_type_expression(receiver));
+                    let resolution = resolve_members(provider, receiver_type, &name, static_access);
+                    Some(if kind == ReferenceKind::MethodCall {
+                        filter_external_call(resolution, argument_count, &argument_types)
+                    } else {
+                        resolution
+                    })
+                }
+                _ => None,
+            };
+            let candidates = if receiver_node.is_some() {
+                Vec::new()
+            } else {
+                self.lookup_candidates(
+                    &name,
+                    scope_id,
+                    node.range.bytes.start,
+                    kind,
+                    argument_count,
+                    &argument_types,
+                )
+            };
             let resolved_symbol = (candidates.len() == 1).then(|| candidates[0]);
             self.model.references.push(Reference {
                 name,
@@ -1083,9 +1124,56 @@ impl Builder<'_> {
                 resolved_symbol,
                 candidates,
                 argument_count,
+                receiver_type,
+                external_resolution,
             });
         }
     }
+
+    fn member_receiver(&self, node_id: usize) -> Option<usize> {
+        let node = &self.nodes[node_id];
+        if node.kind != "identifier" || node.field_name.as_deref() != Some("field") {
+            return None;
+        }
+        let parent = node.parent?;
+        (self.nodes[parent].kind == "field_access")
+            .then(|| self.field_child(parent, "object"))
+            .flatten()
+    }
+
+    fn is_type_expression(&self, node_id: usize) -> bool {
+        if self.nodes[node_id].kind != "identifier" {
+            return false;
+        }
+        let name = self.node_text(node_id);
+        let scope_id = self.model.node_scopes[node_id];
+        let position = self.nodes[node_id].range.bytes.start;
+        if !self.lookup_candidates(
+            &name,
+            scope_id,
+            position,
+            ReferenceKind::Type,
+            None,
+            &[],
+        ).is_empty() {
+            return true;
+        }
+        self.type_provider
+            .is_some_and(|provider| provider.find_type(&name).len() == 1)
+    }
+
+    fn enclosing_class_type(&self, node_id: usize) -> Option<String> {
+        let mut scope_id = *self.model.node_scopes.get(node_id)?;
+        loop {
+            let scope = self.model.scopes.get(scope_id)?;
+            if scope.kind == ScopeKind::Class {
+                let symbol_id = scope.owner_symbol?;
+                return self.model.symbols.get(symbol_id)?.qualified_name.clone();
+            }
+            scope_id = scope.parent?;
+        }
+    }
+
 
     fn reference_kind(&self, node_id: usize) -> Option<ReferenceKind> {
         let node = &self.nodes[node_id];
@@ -1126,10 +1214,12 @@ impl Builder<'_> {
             return None;
         }
         if parent.kind == "field_access" && node.field_name.as_deref() == Some("field") {
-            let receiver = self
-                .field_child(parent_id, "object")
-                .map(|object| self.node_text(object));
-            if receiver.as_deref() == Some("this") {
+            let receiver = self.field_child(parent_id, "object");
+            let is_this = receiver
+                .map(|object| self.node_text(object))
+                .as_deref()
+                == Some("this");
+            if is_this || self.type_provider.is_some() {
                 if parent.field_name.as_deref() == Some("function") {
                     return Some(ReferenceKind::MethodCall);
                 }
@@ -1296,33 +1386,68 @@ impl Builder<'_> {
             "object_creation_expression" | "array_creation_expression" | "cast_expression" => self
                 .field_text(node_id, "type")
                 .filter(|name| !is_dynamic_type(name)),
+            "field_access" => {
+                let receiver = self.field_child(node_id, "object")?;
+                let field = self.field_child(node_id, "field")?;
+                let receiver_type = self.infer_type(receiver)?;
+                let provider = self.type_provider?;
+                let name = self.node_text(field);
+                let static_access = Some(self.is_type_expression(receiver));
+                let resolution = resolve_members(provider, &receiver_type, &name, static_access);
+                member_result_type(resolution).or_else(|| {
+                    let suffix = capitalize(&name);
+                    let getter = resolve_members(
+                        provider,
+                        &receiver_type,
+                        &format!("get{suffix}"),
+                        static_access,
+                    );
+                    member_result_type(getter).or_else(|| {
+                        let boolean_getter = resolve_members(
+                            provider,
+                            &receiver_type,
+                            &format!("is{suffix}"),
+                            static_access,
+                        );
+                        member_result_type(boolean_getter)
+                    })
+                })
+            }
             "method_invocation" => {
                 let function = self.field_child(node_id, "function")?;
-                let function_name_node = if self.nodes[function].kind == "identifier" {
-                    function
-                } else if self.nodes[function].kind == "field_access" {
-                    let receiver = self
-                        .field_child(function, "object")
-                        .map(|object| self.node_text(object));
-                    if receiver.as_deref() != Some("this") {
-                        return None;
-                    }
-                    self.field_child(function, "field")?
-                } else {
+                if self.nodes[function].kind == "field_access" {
+                    let receiver = self.field_child(function, "object")?;
+                    let function_name = self.field_child(function, "field")?;
+                    let receiver_type = self.infer_type(receiver)?;
+                    let provider = self.type_provider?;
+                    let name = self.node_text(function_name);
+                    let resolution = resolve_members(
+                        provider,
+                        &receiver_type,
+                        &name,
+                        Some(self.is_type_expression(receiver)),
+                    );
+                    return member_result_type(filter_external_call(
+                        resolution,
+                        self.call_argument_count(function_name),
+                        &self.call_argument_types(function_name),
+                    ));
+                }
+                if self.nodes[function].kind != "identifier" {
                     return None;
-                };
-                let name = self.node_text(function_name_node);
+                }
+                let name = self.node_text(function);
                 if let Some(reference) = self.model.references.iter().find(|reference| {
                     reference.kind == ReferenceKind::MethodCall
-                        && reference.range.bytes == self.nodes[function_name_node].range.bytes
+                        && reference.range.bytes == self.nodes[function].range.bytes
                 }) {
                     if let Some(symbol_id) = reference.resolved_symbol {
                         return self.model.symbols[symbol_id].type_name.clone();
                     }
                 }
                 let scope_id = self.model.node_scopes[node_id];
-                let argument_count = self.call_argument_count(function_name_node);
-                let argument_types = self.call_argument_types(function_name_node);
+                let argument_count = self.call_argument_count(function);
+                let argument_types = self.call_argument_types(function);
                 let candidates = self.lookup_candidates(
                     &name,
                     scope_id,
@@ -1343,21 +1468,31 @@ impl Builder<'_> {
                 .find_map(|child| self.infer_type(*child)),
             "identifier" => {
                 let name = self.node_text(node_id);
+                if name == "this" {
+                    return self.enclosing_class_type(node_id);
+                }
                 let scope_id = self.model.node_scopes.get(node_id).copied()?;
                 let position = node.range.bytes.start;
-                self.lookup_symbol(
+                if let Some(type_name) = self.lookup_symbol(
                     &name,
                     scope_id,
                     position,
                     ReferenceKind::Variable,
                     None,
                     &[],
-                )
-                .and_then(|id| self.model.symbols[id].type_name.clone())
+                ).and_then(|id| self.model.symbols[id].type_name.clone()) {
+                    return Some(type_name);
+                }
+                self.type_provider
+                    .and_then(|provider| {
+                        let types = provider.find_type(&name);
+                        (types.len() == 1).then(|| types[0].qualified_name.clone())
+                    })
             }
             _ => None,
         }
     }
+
 
     fn field_child(&self, node_id: usize, field: &str) -> Option<usize> {
         self.nodes[node_id]
@@ -1403,6 +1538,83 @@ impl Builder<'_> {
         }
         false
     }
+}
+
+fn filter_external_call(
+    resolution: MemberResolution,
+    argument_count: Option<usize>,
+    argument_types: &[Option<String>],
+) -> MemberResolution {
+    let Some(argument_count) = argument_count else {
+        return resolution;
+    };
+    match resolution {
+        MemberResolution::Resolved(members) | MemberResolution::Ambiguous(members) => {
+            let candidates = members
+                .into_iter()
+                .filter(|member| {
+                    member.kind.is_callable()
+                        && accepts_external_arguments(member, argument_count, argument_types)
+                })
+                .collect::<Vec<_>>();
+            if candidates.is_empty() {
+                MemberResolution::Unknown
+            } else {
+                MemberResolution::Resolved(candidates)
+            }
+        }
+        MemberResolution::Unknown => MemberResolution::Unknown,
+    }
+}
+
+fn accepts_external_arguments(
+    member: &ExternalMember,
+    count: usize,
+    argument_types: &[Option<String>],
+) -> bool {
+    let required = member
+        .parameters
+        .iter()
+        .filter(|parameter| parameter.required && !parameter.varargs)
+        .count();
+    let has_varargs = member.parameters.iter().any(|parameter| parameter.varargs);
+    if count < required || (!has_varargs && count > member.parameters.len()) {
+        return false;
+    }
+    member
+        .parameters
+        .iter()
+        .take(count)
+        .enumerate()
+        .all(|(index, parameter)| {
+            let Some(actual) = argument_types.get(index).and_then(Option::as_deref) else {
+                return true;
+            };
+            let Some(expected) = parameter.type_name.as_deref() else {
+                return true;
+            };
+            types_compatible(actual, expected)
+        })
+}
+
+fn member_result_type(resolution: MemberResolution) -> Option<String> {
+    let members = match resolution {
+        MemberResolution::Resolved(members) => members,
+        MemberResolution::Unknown | MemberResolution::Ambiguous(_) => return None,
+    };
+    let value = members
+        .iter()
+        .find(|member| matches!(member.kind, SymbolKind::Field | SymbolKind::Property))
+        .or_else(|| (members.len() == 1).then(|| &members[0]))?;
+    value.type_name.clone()
+}
+
+fn capitalize(value: &str) -> String {
+    let mut characters = value.chars();
+    let Some(first) = characters.next() else {
+        return String::new();
+    };
+    first.to_uppercase().collect::<String>() + characters.as_str()
 }
 
 fn is_type_node(kind: &str) -> bool {
@@ -1580,7 +1792,10 @@ impl WorkspaceIndex {
         encoding: PositionEncoding,
     ) -> Result<(), String> {
         let document = GroovyDocument::new(source, encoding)?;
-        self.update(uri, SemanticModel::analyze(&document));
+        let uri = uri.into();
+        self.update(uri.clone(), SemanticModel::analyze(&document));
+        let model = SemanticModel::analyze_with_provider(&document, self);
+        self.update(uri, model);
         Ok(())
     }
 
