@@ -1101,9 +1101,12 @@ impl Builder<'_> {
                 if let Some((type_name, resolution)) = constructor {
                     (Some(type_name), Some(resolution))
                 } else {
-                let receiver_type = receiver_node.and_then(|receiver| self.infer_type(receiver));
-                let resolution =
-                    match (self.type_provider, receiver_node, receiver_type.as_deref()) {
+                    let receiver_type = receiver_node.and_then(|receiver| self.infer_type(receiver));
+                    let resolution = match (
+                        self.type_provider,
+                        receiver_node,
+                        receiver_type.as_deref(),
+                    ) {
                         (Some(provider), Some(receiver), Some(receiver_type)) => {
                             let static_access = Some(self.is_type_expression(receiver));
                             let resolution = if kind == ReferenceKind::Variable {
