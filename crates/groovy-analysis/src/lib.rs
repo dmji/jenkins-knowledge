@@ -1097,9 +1097,10 @@ impl Builder<'_> {
                 None
             };
             let receiver_node = self.member_receiver(node_id);
-            let (receiver_type, external_resolution) = if let Some((type_name, resolution)) = constructor {
-                (Some(type_name), Some(resolution))
-            } else {
+            let (receiver_type, external_resolution) =
+                if let Some((type_name, resolution)) = constructor {
+                    (Some(type_name), Some(resolution))
+                } else {
                 let receiver_type = receiver_node.and_then(|receiver| self.infer_type(receiver));
                 let resolution =
                     match (self.type_provider, receiver_node, receiver_type.as_deref()) {
@@ -1124,8 +1125,8 @@ impl Builder<'_> {
                         }
                         _ => None,
                     };
-                (receiver_type, resolution)
-            };
+                    (receiver_type, resolution)
+                };
             let explicit_this = receiver_node
                 .map(|receiver| self.node_text(receiver) == "this")
                 .unwrap_or(false);
@@ -1181,7 +1182,10 @@ impl Builder<'_> {
         let provider = self.type_provider?;
         let types = provider.find_type(type_name);
         if types.len() != 1 {
-            return Some((type_name.to_owned(), MemberResolution::Ambiguous(Vec::new())));
+            return Some((
+                type_name.to_owned(),
+                MemberResolution::Ambiguous(Vec::new()),
+            ));
         }
         let ty = types.into_iter().next().unwrap();
         let simple_name = ty
@@ -1192,26 +1196,28 @@ impl Builder<'_> {
         let constructors = ty
             .members
             .into_iter()
-            .filter(|member| {
-                member.kind == SymbolKind::Constructor && member.name == simple_name
-            })
+            .filter(|member| member.kind == SymbolKind::Constructor && member.name == simple_name)
             .collect::<Vec<_>>();
         let arguments = self.field_child(parent, "arguments");
-        let argument_count = arguments.map(|arguments| {
-            self.nodes[arguments]
-                .children
-                .iter()
-                .filter(|child| self.nodes[**child].named)
-                .count()
-        }).unwrap_or(0);
-        let argument_types = arguments.map(|arguments| {
-            self.nodes[arguments]
-                .children
-                .iter()
-                .filter(|child| self.nodes[**child].named)
-                .map(|child| self.infer_type(*child))
-                .collect::<Vec<_>>()
-        }).unwrap_or_default();
+        let argument_count = arguments
+            .map(|arguments| {
+                self.nodes[arguments]
+                    .children
+                    .iter()
+                    .filter(|child| self.nodes[**child].named)
+                    .count()
+            })
+            .unwrap_or(0);
+        let argument_types = arguments
+            .map(|arguments| {
+                self.nodes[arguments]
+                    .children
+                    .iter()
+                    .filter(|child| self.nodes[**child].named)
+                    .map(|child| self.infer_type(*child))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         let resolution = filter_external_call(
             MemberResolution::Resolved(constructors),
             Some(argument_count),
