@@ -8,6 +8,9 @@ use std::collections::{HashMap, HashSet};
 
 use groovy_syntax::{GroovyDocument, PositionEncoding, SyntaxNode, SyntaxRange};
 
+pub mod java_classpath;
+pub use java_classpath::{index_classpath, ClasspathDiagnostic, JavaClasspathIndex};
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum SymbolKind {
     Package,
