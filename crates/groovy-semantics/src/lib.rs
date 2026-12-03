@@ -334,6 +334,30 @@ mod tests {
     }
 
     #[test]
+    fn method_return_types_and_overload_candidates_are_preserved() {
+        let doc = SemanticDocument::parse("class Example { String load(String name) { name } String load(Integer id) { id.toString() } }").unwrap();
+        let methods = doc.symbols.iter().filter(|s| s.name == "load").collect::<Vec<_>>();
+        assert_eq!(methods.len(), 2);
+        assert!(methods.iter().all(|s| s.type_name.as_deref() == Some("String")));
+        assert_eq!(doc.overload_candidates("load", 1).len(), 2);
+        assert!(doc.overload_candidates("load", 2).is_empty());
+    }
+
+    #[test]
+    fn workspace_index_replaces_and_invalidates_documents() {
+        let mut index = WorkspaceIndex::default();
+        index.update("file:///a.groovy", "class Alpha {}").unwrap();
+        index.update("file:///b.groovy", "class Beta {}").unwrap();
+        assert_eq!(index.document_count(), 2);
+        assert_eq!(index.find_symbols("Alpha").len(), 1);
+        index.update("file:///a.groovy", "class Gamma {}").unwrap();
+        assert!(index.find_symbols("Alpha").is_empty());
+        assert_eq!(index.find_symbols("Gamma").len(), 1);
+        index.remove("file:///b.groovy");
+        assert_eq!(index.document_count(), 1);
+    }
+
+    #[test]
     fn unresolved_dynamic_names_stay_unknown() {
         let doc = SemanticDocument::parse("def result = dynamicCall(unknown)").unwrap();
         let unknown = doc.references.iter().find(|r| r.name == "unknown").unwrap();
