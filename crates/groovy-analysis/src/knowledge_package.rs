@@ -1,0 +1,231 @@
+//! Read-only adapter from a validated Jenkins Knowledge Package to Groovy semantic lookup.
+use crate::{ExternalMember, ExternalType, ExternalTypeKind, MemberResolution, MemberVisibility, Parameter, SymbolKind, TypeProvider};
+use jenkins_runtime::Runtime;
+use serde_json::Value;
+use std::collections::HashMap;
+
+/// Indexed catalog symbol and source metadata. Raw catalog fields are retained so
+/// confidence, evidence, availability, execution constraints and provenance are not lost.
+#[derive(Clone, Debug)]
+pub struct KnowledgePackageIndex {
+    profile: String,
+    types: HashMap<String, Vec<ExternalType>>,
+    symbols: Vec<Value>,
+    sources: HashMap<String, Value>,
+    source_paths: HashMap<(String, String), String>,
+}
+
+impl KnowledgePackageIndex {
+    pub fn from_runtime(runtime: &Runtime) -> Self {
+        let sources = runtime.sources().iter().filter_map(|source| {
+            source["id"].as_str().map(|id| (id.to_owned(), source.clone()))
+        }).collect();
+        let source_paths = runtime.manifest()["sourceFiles"].as_array().into_iter().flatten()
+            .filter_map(|file| Some((
+                (file["sourceId"].as_str()?.to_owned(), file["relativePath"].as_str()?.to_owned()),
+                file["path"].as_str()?.to_owned(),
+            )))
+            .collect();
+        let symbols = runtime.symbols().to_vec();
+        let mut index = Self {
+            profile: runtime.profile().to_owned(),
+            types: HashMap::new(),
+            symbols,
+            sources,
+            source_paths,
+        };
+        index.build_types();
+        index
+    }
+
+    pub fn profile(&self) -> &str { &self.profile }
+
+    /// Catalog entries with this exact name, retaining the original evidence fields.
+    pub fn symbols_named(&self, name: &str) -> Vec<&Value> {
+        self.symbols.iter().filter(|symbol| symbol["name"].as_str() == Some(name)).collect()
+    }
+
+    pub fn symbol_details(&self, id: &str) -> Option<Value> {
+        self.symbols.iter().find(|symbol| symbol["id"].as_str() == Some(id)).cloned()
+    }
+
+    pub fn source_for_symbol(&self, id: &str) -> Option<(String, String, Option<usize>)> {
+        let symbol = self.symbols.iter().find(|symbol| symbol["id"].as_str() == Some(id))?;
+        let source_id = symbol["sourceId"].as_str()?;
+        let source = self.sources.get(source_id)?;
+        let provenance = symbol["provenance"].as_array()?.iter().filter_map(Value::as_str).next()?;
+        let (relative_path, line) = provenance.rsplit_once(':')
+            .and_then(|(path, line)| line.parse::<usize>().ok().map(|line| (path, Some(line))))
+            .unwrap_or((provenance, None));
+        let path = self.source_paths.get(&(source_id.to_owned(), relative_path.to_owned()))?.clone();
+        Some((path, source["kind"].as_str().unwrap_or("unknown").to_owned(), line))
+    }
+
+    /// Unqualified Pipeline steps, globals and catalog methods for semantic resolution.
+    pub fn unqualified_members(&self) -> Vec<ExternalMember> {
+        let mut members = self.symbols.iter().filter_map(|symbol| {
+            let kind = symbol["kind"].as_str()?;
+            if !matches!(kind, "step" | "global-variable" | "declarative-directive")
+                && !(kind == "method" && symbol["namespace"].is_null() && symbol["declaringClass"].is_null()) {
+                return None;
+            }
+            if symbol["availability"]["status"] == "unavailable" { return None; }
+            self.member_from_symbol(symbol, None)
+        }).collect::<Vec<_>>();
+        members.sort_by(|left, right| left.name.cmp(&right.name)
+            .then_with(|| left.signature.cmp(&right.signature))
+            .then_with(|| left.declaring_type.cmp(&right.declaring_type)));
+        members
+    }
+
+    pub fn metadata_for_member(&self, member: &ExternalMember) -> Option<&Value> {
+        self.symbols.iter().find(|symbol| {
+            symbol["name"].as_str() == Some(member.name.as_str())
+                && member.signature.as_deref().is_none_or(|signature| {
+                    symbol["signature"].as_str() == Some(signature)
+                        || symbol["overloads"].as_array().into_iter().flatten().any(|value| value.as_str() == Some(signature))
+                })
+                && (symbol["declaringClass"].as_str() == Some(member.declaring_type.as_str())
+                    || symbol["namespace"].as_str() == Some(member.declaring_type.as_str())
+                    || member.declaring_type.starts_with("Jenkins Pipeline DSL")
+                    || member.declaring_type.starts_with("Shared Library:"))
+        })
+    }
+
+    fn build_types(&mut self) {
+        let classes = self.symbols.iter().filter(|symbol| symbol["kind"] == "class").cloned().collect::<Vec<_>>();
+        for class in classes {
+            let name = class["name"].as_str().unwrap_or_default();
+            if name.is_empty() { continue; }
+            let provenance_name = class["provenance"].as_array().into_iter().flatten()
+                .filter_map(Value::as_str).find(|value| value.contains('.') && !value.contains('/') && !value.contains(':'));
+            let qualified_name = class["namespace"].as_str()
+                .or_else(|| class["qualifiedName"].as_str())
+                .or(provenance_name).unwrap_or(name).to_owned();
+            let members = self.symbols.iter().filter_map(|symbol| {
+                let owner = symbol["declaringClass"].as_str().or_else(|| symbol["namespace"].as_str())?;
+                if owner != qualified_name && owner != name { return None; }
+                self.member_from_symbol(symbol, Some(&qualified_name))
+            }).chain(class["properties"].as_array().into_iter().flatten().filter_map(|property| {
+                let mut property = property.clone();
+                if let Some(object) = property.as_object_mut() {
+                    object.insert("kind".into(), Value::String("property".into()));
+                    object.insert("sourceId".into(), class["sourceId"].clone());
+                    object.insert("declaringClass".into(), Value::String(qualified_name.clone()));
+                    object.insert("provenance".into(), class["provenance"].clone());
+                    object.insert("confidence".into(), class["confidence"].clone());
+                    object.insert("evidence".into(), class["evidence"].clone());
+                }
+                self.member_from_symbol(&property, Some(&qualified_name))
+            })).collect::<Vec<_>>();
+            let ty = ExternalType {
+                qualified_name: qualified_name.clone(),
+                kind: match class["typeKind"].as_str() {
+                    Some("interface") => ExternalTypeKind::Interface,
+                    Some("enum") => ExternalTypeKind::Enum,
+                    Some("trait") => ExternalTypeKind::Trait,
+                    Some("record") => ExternalTypeKind::Record,
+                    _ => ExternalTypeKind::Class,
+                },
+                super_class: class["superClass"].as_str().map(str::to_owned),
+                interfaces: class["interfaces"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
+                type_parameters: class["typeParameters"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
+                members,
+            };
+            self.types.entry(name.to_owned()).or_default().push(ty.clone());
+            self.types.entry(qualified_name).or_default().push(ty);
+        }
+    }
+
+    fn member_from_symbol(&self, symbol: &Value, owner: Option<&str>) -> Option<ExternalMember> {
+        let name = symbol["name"].as_str()?.to_owned();
+        let catalog_kind = symbol["kind"].as_str().unwrap_or_default();
+        let kind = match catalog_kind {
+            "class" => return None,
+            "property" => SymbolKind::Property,
+            "global-variable" if symbol["signature"].is_null() => SymbolKind::Property,
+            "step" | "global-variable" | "declarative-directive" | "method" => SymbolKind::Method,
+            _ => SymbolKind::Field,
+        };
+        let source_id = symbol["sourceId"].as_str().unwrap_or("catalog");
+        let source_name = self.sources.get(source_id).and_then(|source| source["name"].as_str()).unwrap_or(source_id);
+        let declaring_type = owner.map(str::to_owned).or_else(|| {
+            symbol["declaringClass"].as_str().or_else(|| symbol["namespace"].as_str()).map(str::to_owned)
+        }).unwrap_or_else(|| if catalog_kind == "step" || catalog_kind == "declarative-directive" {
+            "Jenkins Pipeline DSL".to_owned()
+        } else {
+            format!("Shared Library: {source_name}")
+        });
+        let parameters = symbol["parameters"].as_array().into_iter().flatten().map(|parameter| Parameter {
+            name: parameter["name"].as_str().unwrap_or("arg").to_owned(),
+            type_name: parameter["type"].as_str().or_else(|| parameter["genericType"].as_str()).map(str::to_owned),
+            required: parameter["required"].as_bool().unwrap_or(false),
+            varargs: parameter["varargs"].as_bool().unwrap_or(false) || symbol["varargs"].as_bool().unwrap_or(false),
+        }).collect();
+        let modifiers = symbol["modifiers"].as_str().unwrap_or_default();
+        let visibility = if modifiers.contains("private") { MemberVisibility::Private }
+            else if modifiers.contains("protected") { MemberVisibility::Protected }
+            else { MemberVisibility::Public };
+        Some(ExternalMember {
+            name,
+            kind,
+            declaring_type,
+            type_name: symbol["returnType"].as_str().or_else(|| symbol["type"].as_str()).map(str::to_owned),
+            signature: symbol["signature"].as_str().map(str::to_owned),
+            parameters,
+            visibility,
+            is_static: modifiers.split_whitespace().any(|modifier| modifier == "static"),
+        })
+    }
+}
+
+impl TypeProvider for KnowledgePackageIndex {
+    fn find_type(&self, name: &str) -> Vec<ExternalType> {
+        self.types.get(name).cloned().unwrap_or_default()
+    }
+
+    fn resolve_unqualified(
+        &self,
+        name: &str,
+        _argument_count: Option<usize>,
+        _argument_types: &[Option<String>],
+    ) -> MemberResolution {
+        let members = self.unqualified_members().into_iter()
+            .filter(|member| member.name == name)
+            .collect::<Vec<_>>();
+        match members.len() {
+            0 => MemberResolution::Unknown,
+            _ => MemberResolution::Resolved(members),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jenkins_runtime::Runtime;
+
+    fn fixture_runtime() -> Runtime {
+        let catalog: Value = serde_json::from_str(include_str!("../../jenkins-runtime/tests/fixtures/catalog.json")).unwrap();
+        let manifest = serde_json::json!({"packageVersion":"1.0.0","profile":"fixture","catalog":"catalog.json"});
+        Runtime::from_validated_parts(manifest, catalog)
+    }
+
+    #[test]
+    fn catalog_pipeline_steps_and_globals_are_unqualified_symbols() {
+        let runtime = fixture_runtime();
+        let index = KnowledgePackageIndex::from_runtime(&runtime);
+        assert!(matches!(index.resolve_unqualified("sh", Some(1), &[]), MemberResolution::Resolved(members)
+            if members.iter().any(|member| member.kind == SymbolKind::Method)));
+    }
+
+    #[test]
+    fn retains_catalog_evidence_and_availability() {
+        let runtime = fixture_runtime();
+        let index = KnowledgePackageIndex::from_runtime(&runtime);
+        let symbol = index.symbols_named("sh").into_iter().next().unwrap();
+        assert_eq!(symbol["confidence"].as_str(), Some("verified"));
+        assert_eq!(symbol["availability"]["status"].as_str(), Some("available"));
+        assert!(!symbol["evidence"].as_array().unwrap().is_empty());
+    }
+}
