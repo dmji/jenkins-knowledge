@@ -92,6 +92,21 @@ impl KnowledgePackageIndex {
         })
     }
 
+    fn from_catalog(profile: &str, catalog: Value) -> Self {
+        let sources = catalog["sources"].as_array().into_iter().flatten().filter_map(|source| {
+            source["id"].as_str().map(|id| (id.to_owned(), source.clone()))
+        }).collect();
+        let mut index = Self {
+            profile: profile.to_owned(),
+            types: HashMap::new(),
+            symbols: catalog["symbols"].as_array().cloned().unwrap_or_default(),
+            sources,
+            source_paths: HashMap::new(),
+        };
+        index.build_types();
+        index
+    }
+
     fn build_types(&mut self) {
         let classes = self.symbols.iter().filter(|symbol| symbol["kind"] == "class").cloned().collect::<Vec<_>>();
         for class in classes {
@@ -203,18 +218,14 @@ impl TypeProvider for KnowledgePackageIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jenkins_runtime::Runtime;
-
-    fn fixture_runtime() -> Runtime {
-        let catalog: Value = serde_json::from_str(include_str!("../../jenkins-runtime/tests/fixtures/catalog.json")).unwrap();
-        let manifest = serde_json::json!({"packageVersion":"1.0.0","profile":"fixture","catalog":"catalog.json"});
-        Runtime::from_validated_parts(manifest, catalog)
+    fn fixture_index() -> KnowledgePackageIndex {
+        let catalog: Value = serde_json::from_str(include_str!("../../../tests/fixtures/catalog-valid.json")).unwrap();
+        KnowledgePackageIndex::from_catalog("fixture", catalog)
     }
 
     #[test]
     fn catalog_pipeline_steps_and_globals_are_unqualified_symbols() {
-        let runtime = fixture_runtime();
-        let index = KnowledgePackageIndex::from_runtime(&runtime);
+        let index = fixture_index();
         assert!(matches!(index.resolve_unqualified("sh", Some(1), &[]), MemberResolution::Resolved(members)
             if members.iter().any(|member| member.kind == SymbolKind::Method)));
     }
