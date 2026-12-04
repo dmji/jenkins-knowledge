@@ -34,6 +34,25 @@ fn open_runtime(settings: &Value, workspace_root: Option<&Path>) -> Result<Runti
     Ok(runtime)
 }
 
+fn path_to_file_uri(path: &Path) -> String {
+    let path = path.to_string_lossy().replace('\\', "/");
+    let uri = if cfg!(windows) {
+        format!("file:///{path}")
+    } else {
+        format!("file://{path}")
+    };
+    let mut encoded = String::with_capacity(uri.len());
+    for byte in uri.bytes() {
+        if byte.is_ascii_alphanumeric() || b":/-._~".contains(&byte) {
+            encoded.push(byte as char);
+        } else {
+            use std::fmt::Write as _;
+            let _ = write!(encoded, "%{byte:02X}");
+        }
+    }
+    encoded
+}
+
 fn java_stub_root() -> PathBuf {
     std::env::temp_dir().join(format!(
         "jenkins-knowledge-java-stubs-{}",
@@ -1244,7 +1263,7 @@ fn groovy_definition(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
                     &member.declaring_type,
                     &member.name,
                 ).ok()??;
-                let uri = url::Url::from_file_path(&path).ok()?.to_string();
+                let uri = path_to_file_uri(&path);
                 Some(json!({
                     "uri": uri,
                     "range": {
