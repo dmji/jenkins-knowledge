@@ -1197,7 +1197,7 @@ fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, char
     if reference.kind == groovy_analysis::ReferenceKind::Type {
         if let Some(knowledge) = index.knowledge_package() {
             if let Some(symbol) = knowledge.metadata_for_type(&reference.name) {
-                return json!({"contents":{"kind":"markdown","value":knowledge_symbol_markdown(symbol, knowledge.profile())}});
+                return json!({"contents":{"kind":"markdown","value":knowledge_symbol_markdown(symbol, knowledge.profile(), knowledge.source_name_for_symbol(symbol["id"].as_str().unwrap_or_default()))}});
             }
         }
     }
@@ -1209,7 +1209,7 @@ fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, char
             let (_, contexts, kinds) = completion_context(text, line, character);
             if knowledge.member_allowed_in_context(member, &contexts, &kinds) {
                 if let Some(symbol) = knowledge.metadata_for_member(member) {
-                    return json!({"contents":{"kind":"markdown","value":knowledge_symbol_markdown(symbol, knowledge.profile())}});
+                    return json!({"contents":{"kind":"markdown","value":knowledge_symbol_markdown(symbol, knowledge.profile(), knowledge.source_name_for_symbol(symbol["id"].as_str().unwrap_or_default()))}});
                 }
             }
         }
