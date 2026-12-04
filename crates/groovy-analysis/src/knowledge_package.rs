@@ -230,37 +230,53 @@ impl KnowledgePackageIndex {
     }
 
     pub fn metadata_for_member(&self, member: &ExternalMember) -> Option<&Value> {
-        self.symbols.iter().find(|symbol| {
-            symbol["name"].as_str() == Some(member.name.as_str())
-                && match member.signature.as_deref() {
-                    Some(signature) => {
+        self.symbols
+            .iter()
+            .find(|symbol| {
+                symbol["kind"] != "global-variable"
+                    && Self::symbol_matches_member_owner(symbol, member)
+                    && member.signature.as_deref().is_none_or(|signature| {
                         symbol["signature"].as_str() == Some(signature)
                             || symbol["overloads"]
                                 .as_array()
                                 .into_iter()
                                 .flatten()
                                 .any(|value| value.as_str() == Some(signature))
-                    }
-                    None => symbol["signature"].is_null(),
-                }
-                && (symbol["kind"] != "global-variable"
-                    || member.kind == SymbolKind::Method && member.signature.is_none())
-                && (symbol["declaringClass"].as_str() == Some(member.declaring_type.as_str())
-                    || symbol["namespace"].as_str() == Some(member.declaring_type.as_str())
-                    || member
-                        .declaring_type
-                        .strip_prefix("Jenkins Pipeline DSL:")
-                        .is_some_and(|id| symbol["sourceId"].as_str() == Some(id))
-                    || member
-                        .declaring_type
-                        .strip_prefix("Shared Library:")
-                        .and_then(|value| value.split(':').next())
-                        .is_some_and(|id| symbol["sourceId"].as_str() == Some(id))
-                    || member
-                        .declaring_type
-                        .strip_prefix("Jenkins Knowledge:")
-                        .and_then(|value| value.split(':').next())
-                        .is_some_and(|id| symbol["sourceId"].as_str() == Some(id)))
+                    })
+            })
+            .or_else(|| {
+                self.symbols.iter().find(|symbol| {
+                    symbol["kind"] == "global-variable"
+                        && member.kind == SymbolKind::Method
+                        && Self::symbol_matches_member_owner(symbol, member)
+                })
+            })
+    }
+
+    fn symbol_matches_member_owner(symbol: &Value, member: &ExternalMember) -> bool {
+        symbol["name"].as_str() == Some(member.name.as_str())
+            && (symbol["declaringClass"].as_str() == Some(member.declaring_type.as_str())
+                || symbol["namespace"].as_str() == Some(member.declaring_type.as_str())
+                || member
+                    .declaring_type
+                    .strip_prefix("Jenkins Pipeline DSL:")
+                    .is_some_and(|id| symbol["sourceId"].as_str() == Some(id))
+                || member
+                    .declaring_type
+                    .strip_prefix("Shared Library:")
+                    .and_then(|value| value.split(':').next())
+                    .is_some_and(|id| symbol["sourceId"].as_str() == Some(id))
+                || member
+                    .declaring_type
+                    .strip_prefix("Jenkins Knowledge:")
+                    .and_then(|value| value.split(':').next())
+                    .is_some_and(|id| symbol["sourceId"].as_str() == Some(id)))
+    }
+
+    fn metadata_for_global_variable(&self, member: &ExternalMember) -> Option<&Value> {
+        self.symbols.iter().find(|symbol| {
+            symbol["kind"] == "global-variable"
+                && Self::symbol_matches_member_owner(symbol, member)
         })
     }
 
@@ -584,8 +600,7 @@ impl TypeProvider for KnowledgePackageIndex {
             ReferenceKind::Variable => members
                 .into_iter()
                 .filter(|member| {
-                    self.metadata_for_member(member)
-                        .is_some_and(|symbol| symbol["kind"] == "global-variable")
+                    self.metadata_for_global_variable(member).is_some()
                 })
                 .map(|mut member| {
                     member.kind = SymbolKind::Property;
