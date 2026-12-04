@@ -913,7 +913,7 @@ mod tests {
         u32be(&mut bytes, 2);
         u16be(&mut bytes, 13);
         u16be(&mut bytes, 14);
-        u32be(&mut bytes, 4);
+        u32be(&mut bytes, 6);
         u16be(&mut bytes, 1);
         u16be(&mut bytes, 15);
         u16be(&mut bytes, 0);
