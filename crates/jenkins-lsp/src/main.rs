@@ -3298,7 +3298,7 @@ mod tests {
 
         let hover = groovy_hover(&index, uri, source, 0, 2);
         let hover_text = hover["contents"]["value"].as_str().unwrap();
-        assert!(hover_text.contains("Jenkins Knowledge method"));
+        assert!(hover_text.contains("Jenkins Knowledge method"), "unexpected hover: {hover_text}");
         assert!(hover_text.contains("verified"));
         assert!(hover_text.contains("vars/deployApp.groovy"));
 
