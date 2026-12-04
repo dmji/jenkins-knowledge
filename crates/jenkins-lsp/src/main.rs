@@ -932,6 +932,17 @@ fn external_member_symbol(member: ExternalMember) -> Symbol {
 }
 
 fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
+    groovy_completion_with_knowledge(index, uri, text, line, character, true)
+}
+
+fn groovy_completion_with_knowledge(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+    include_knowledge_symbols: bool,
+) -> Value {
     let Some(model) = semantic_model(index, uri, text) else {
         return json!({"isIncomplete": false, "items": []});
     };
@@ -953,11 +964,13 @@ fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
     for member in external_members {
         entries.push((format!("java-classpath:{}", member.declaring_type), external_member_symbol(member)));
     }
-    if let Some(knowledge) = index.knowledge_package() {
-        let (_, contexts, kinds) = completion_context(text, line, character);
-        for member in knowledge.unqualified_members_for_context(&contexts, &kinds) {
-            if prefix.is_empty() || member.name.starts_with(&prefix) {
-                entries.push(("knowledge-package".into(), external_member_symbol(member)));
+    if include_knowledge_symbols {
+        if let Some(knowledge) = index.knowledge_package() {
+            let (_, contexts, kinds) = completion_context(text, line, character);
+            for member in knowledge.unqualified_members_for_context(&contexts, &kinds) {
+                if prefix.is_empty() || member.name.starts_with(&prefix) {
+                    entries.push(("knowledge-package".into(), external_member_symbol(member)));
+                }
             }
         }
     }
@@ -1435,7 +1448,19 @@ fn completion_for_document_with_index(
         json!({"isIncomplete": false, "items": []})
     };
     if is_groovy_document_uri(uri) {
-        merge_completion(base, groovy_completion(workspace_index, uri, text, line, character))
+        let include_knowledge_symbols =
+            is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root);
+        merge_completion(
+            base,
+            groovy_completion_with_knowledge(
+                workspace_index,
+                uri,
+                text,
+                line,
+                character,
+                include_knowledge_symbols,
+            ),
+        )
     } else {
         base
     }
