@@ -275,8 +275,7 @@ impl KnowledgePackageIndex {
 
     fn metadata_for_global_variable(&self, member: &ExternalMember) -> Option<&Value> {
         self.symbols.iter().find(|symbol| {
-            symbol["kind"] == "global-variable"
-                && Self::symbol_matches_member_owner(symbol, member)
+            symbol["kind"] == "global-variable" && Self::symbol_matches_member_owner(symbol, member)
         })
     }
 
@@ -599,9 +598,7 @@ impl TypeProvider for KnowledgePackageIndex {
                 .collect::<Vec<_>>(),
             ReferenceKind::Variable => members
                 .into_iter()
-                .filter(|member| {
-                    self.metadata_for_global_variable(member).is_some()
-                })
+                .filter(|member| self.metadata_for_global_variable(member).is_some())
                 .map(|mut member| {
                     member.kind = SymbolKind::Property;
                     member
