@@ -24,7 +24,11 @@ impl KnowledgePackageIndex {
         let source_paths = runtime.manifest()["sourceFiles"].as_array().into_iter().flatten()
             .filter_map(|file| Some((
                 (file["sourceId"].as_str()?.to_owned(), file["relativePath"].as_str()?.to_owned()),
-                file["path"].as_str()?.to_owned(),
+                {
+                    let path = std::path::PathBuf::from(file["path"].as_str()?);
+                    if path.is_absolute() { path.to_string_lossy().into_owned() }
+                    else { runtime.package_root().join(path).to_string_lossy().into_owned() }
+                },
             )))
             .collect();
         let symbols = runtime.symbols().to_vec();
@@ -131,8 +135,11 @@ impl KnowledgePackageIndex {
                     }))
                 && (symbol["declaringClass"].as_str() == Some(member.declaring_type.as_str())
                     || symbol["namespace"].as_str() == Some(member.declaring_type.as_str())
-                    || member.declaring_type.starts_with("Jenkins Pipeline DSL")
-                    || member.declaring_type.starts_with("Shared Library:"))
+                    || member.declaring_type.strip_prefix("Jenkins Pipeline DSL:")
+                        .is_some_and(|id| symbol["sourceId"].as_str() == Some(id))
+                    || member.declaring_type.strip_prefix("Shared Library:")
+                        .and_then(|value| value.split(':').next())
+                        .is_some_and(|id| symbol["sourceId"].as_str() == Some(id)))
         })
     }
 
@@ -247,9 +254,9 @@ impl KnowledgePackageIndex {
         let declaring_type = owner.map(str::to_owned).or_else(|| {
             symbol["declaringClass"].as_str().or_else(|| symbol["namespace"].as_str()).map(str::to_owned)
         }).unwrap_or_else(|| if catalog_kind == "step" || catalog_kind == "declarative-directive" {
-            "Jenkins Pipeline DSL".to_owned()
+            format!("Jenkins Pipeline DSL:{source_id}")
         } else {
-            format!("Shared Library: {source_name}")
+            format!("Shared Library:{source_id}:{source_name}")
         });
         let parameters = symbol["parameters"].as_array().into_iter().flatten().map(|parameter| Parameter {
             name: parameter["name"].as_str().unwrap_or("arg").to_owned(),
