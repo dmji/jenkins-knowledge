@@ -55,7 +55,7 @@ impl KnowledgePackageIndex {
         let source = self.sources.get(source_id)?;
         let provenance = symbol["provenance"].as_array()?.iter().filter_map(Value::as_str).next()?;
         let (relative_path, line) = provenance.rsplit_once(':')
-            .and_then(|(path, line)| line.parse::<usize>().ok().map(|line| (path, Some(line))))
+            .and_then(|(path, suffix)| suffix.split_whitespace().next()?.parse::<usize>().ok().map(|line| (path, Some(line))))
             .unwrap_or((provenance, None));
         let path = self.source_paths.get(&(source_id.to_owned(), relative_path.to_owned()))?.clone();
         Some((path, source["kind"].as_str().unwrap_or("unknown").to_owned(), line))
@@ -81,10 +81,11 @@ impl KnowledgePackageIndex {
     pub fn metadata_for_member(&self, member: &ExternalMember) -> Option<&Value> {
         self.symbols.iter().find(|symbol| {
             symbol["name"].as_str() == Some(member.name.as_str())
-                && member.signature.as_deref().is_none_or(|signature| {
-                    symbol["signature"].as_str() == Some(signature)
-                        || symbol["overloads"].as_array().into_iter().flatten().any(|value| value.as_str() == Some(signature))
-                })
+                && (symbol["kind"] == "global-variable" && member.kind == SymbolKind::Method
+                    || member.signature.as_deref().is_none_or(|signature| {
+                        symbol["signature"].as_str() == Some(signature)
+                            || symbol["overloads"].as_array().into_iter().flatten().any(|value| value.as_str() == Some(signature))
+                    }))
                 && (symbol["declaringClass"].as_str() == Some(member.declaring_type.as_str())
                     || symbol["namespace"].as_str() == Some(member.declaring_type.as_str())
                     || member.declaring_type.starts_with("Jenkins Pipeline DSL")
@@ -160,15 +161,25 @@ impl KnowledgePackageIndex {
     fn member_from_symbol(&self, symbol: &Value, owner: Option<&str>) -> Option<ExternalMember> {
         let name = symbol["name"].as_str()?.to_owned();
         let catalog_kind = symbol["kind"].as_str().unwrap_or_default();
+        let source_id = symbol["sourceId"].as_str().unwrap_or("catalog");
+        let source_kind = self.sources.get(source_id).and_then(|source| source["kind"].as_str()).unwrap_or_default();
+        let global_script = catalog_kind == "global-variable" && source_kind == "shared-library"
+            && symbol["provenance"].as_array().into_iter().flatten().filter_map(Value::as_str)
+                .any(|path| path.starts_with("vars/"));
         let kind = match catalog_kind {
             "class" => return None,
             "property" => SymbolKind::Property,
-            "global-variable" if symbol["signature"].is_null() => SymbolKind::Property,
+            "global-variable" if !global_script => SymbolKind::Property,
             "step" | "global-variable" | "declarative-directive" | "method" => SymbolKind::Method,
             _ => SymbolKind::Field,
         };
-        let source_id = symbol["sourceId"].as_str().unwrap_or("catalog");
         let source_name = self.sources.get(source_id).and_then(|source| source["name"].as_str()).unwrap_or(source_id);
+        let global_call = if global_script {
+            self.symbols.iter().find(|candidate| candidate["kind"] == "method"
+                && candidate["name"] == "call"
+                && candidate["namespace"].as_str() == Some(name.as_str())
+                && candidate["sourceId"].as_str() == Some(source_id))
+        } else { None };
         let declaring_type = owner.map(str::to_owned).or_else(|| {
             symbol["declaringClass"].as_str().or_else(|| symbol["namespace"].as_str()).map(str::to_owned)
         }).unwrap_or_else(|| if catalog_kind == "step" || catalog_kind == "declarative-directive" {
@@ -191,8 +202,15 @@ impl KnowledgePackageIndex {
             kind,
             declaring_type,
             type_name: symbol["returnType"].as_str().or_else(|| symbol["type"].as_str()).map(str::to_owned),
-            signature: symbol["signature"].as_str().map(str::to_owned),
-            parameters,
+            signature: symbol["signature"].as_str().or_else(|| global_call.and_then(|call| call["signature"].as_str())).map(str::to_owned),
+            parameters: if global_script && parameters.is_empty() {
+                global_call.and_then(|call| call["parameters"].as_array()).into_iter().flatten().map(|parameter| Parameter {
+                    name: parameter["name"].as_str().unwrap_or("arg").to_owned(),
+                    type_name: parameter["type"].as_str().or_else(|| parameter["genericType"].as_str()).map(str::to_owned),
+                    required: parameter["required"].as_bool().unwrap_or(false),
+                    varargs: parameter["varargs"].as_bool().unwrap_or(false),
+                }).collect()
+            } else { parameters },
             visibility,
             is_static: modifiers.split_whitespace().any(|modifier| modifier == "static"),
         })
