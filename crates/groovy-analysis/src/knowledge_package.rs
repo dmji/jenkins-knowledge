@@ -1,7 +1,7 @@
 //! Read-only adapter from a validated Jenkins Knowledge Package to Groovy semantic lookup.
 use crate::{
     ExternalMember, ExternalType, ExternalTypeKind, MemberResolution, MemberVisibility, Parameter,
-    SymbolKind, TypeProvider,
+    ReferenceKind, SymbolKind, TypeProvider,
 };
 use jenkins_runtime::Runtime;
 use serde_json::Value;
