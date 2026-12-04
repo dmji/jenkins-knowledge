@@ -133,7 +133,7 @@ fn render_java_stub(ty: &ExternalType, path: PathBuf) -> (String, JavaStubLocati
         format!("<{}>", ty.type_parameters.join(", "))
     };
     let declaration_kind = match ty.kind {
-        ExternalTypeKind::Interface => "interface",
+        ExternalTypeKind::Interface | ExternalTypeKind::Trait => "interface",
         ExternalTypeKind::Annotation => "@interface",
         ExternalTypeKind::Enum => "enum",
         ExternalTypeKind::Class | ExternalTypeKind::Record => "class",
@@ -145,7 +145,7 @@ fn render_java_stub(ty: &ExternalType, path: PathBuf) -> (String, JavaStubLocati
         }
     }
     if !ty.interfaces.is_empty() {
-        declaration.push_str(if ty.kind == ExternalTypeKind::Interface { " extends " } else { " implements " });
+        declaration.push_str(if matches!(ty.kind, ExternalTypeKind::Interface | ExternalTypeKind::Trait) { " extends " } else { " implements " });
         declaration.push_str(&ty.interfaces.join(", "));
     }
     let type_line = lines.len() as u32;
@@ -174,7 +174,7 @@ fn render_java_stub(ty: &ExternalType, path: PathBuf) -> (String, JavaStubLocati
             SymbolKind::Constructor => format!("    {access}{}({parameters}) {{}}", simple_name),
             _ => {
                 let return_type = member.type_name.as_deref().unwrap_or("void");
-                if matches!(ty.kind, ExternalTypeKind::Interface | ExternalTypeKind::Annotation) {
+                if matches!(ty.kind, ExternalTypeKind::Interface | ExternalTypeKind::Trait | ExternalTypeKind::Annotation) {
                     format!("    {access}{static_modifier}{return_type} {}({parameters});", member.name)
                 } else {
                     format!("    {access}{static_modifier}{return_type} {}({parameters}) {{}}", member.name)
