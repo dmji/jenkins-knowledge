@@ -1118,7 +1118,9 @@ fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, char
         groovy_analysis::MemberResolution::Resolved(members)
         | groovy_analysis::MemberResolution::Ambiguous(members),
     ) = &reference.external_resolution {
-        if !members.is_empty() {
+        if !members.is_empty()
+            && index.java_classpath().types().any(|ty| ty.qualified_name == members[0].declaring_type)
+        {
             let signatures = members.iter().map(|member| {
                 member.signature.as_deref().unwrap_or(&member.name)
             }).collect::<Vec<_>>().join("\n\n");
