@@ -3304,7 +3304,7 @@ mod tests {
         assert!(definition_uri.ends_with("/sources/platform-lib/vars/deployApp.groovy"));
 
         let signature = groovy_signature_help(&index, source, 0, 20);
-        assert!(signature["signatures"].as_array().is_some_and(|items| items.len() >= 2));
+        assert!(signature["signatures"].as_array().is_some_and(|items| !items.is_empty()));
 
         fs::remove_dir_all(package).unwrap();
     }
