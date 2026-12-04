@@ -729,6 +729,12 @@ fn groovy_signature_help(index: &WorkspaceIndex, text: &str, line: usize, charac
         | Some(groovy_analysis::MemberResolution::Ambiguous(members)) => members,
         _ => return Value::Null,
     };
+    let (_, contexts, kinds) = completion_context(text, line, character);
+    let members = members.iter().filter(|member| {
+        index.knowledge_package().is_none_or(|knowledge| {
+            knowledge.member_allowed_in_context(member, &contexts, &kinds)
+        })
+    }).collect::<Vec<_>>();
     let signatures = members.iter().map(|member| {
         let label = member.signature.clone().unwrap_or_else(|| member.name.clone());
         let parameters = member.parameters.iter().map(|parameter| json!({
@@ -948,7 +954,8 @@ fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
         entries.push((format!("java-classpath:{}", member.declaring_type), external_member_symbol(member)));
     }
     if let Some(knowledge) = index.knowledge_package() {
-        for member in knowledge.unqualified_members() {
+        let (_, contexts, kinds) = completion_context(text, line, character);
+        for member in knowledge.unqualified_members_for_context(&contexts, &kinds) {
             if prefix.is_empty() || member.name.starts_with(&prefix) {
                 entries.push(("knowledge-package".into(), external_member_symbol(member)));
             }
@@ -1196,8 +1203,11 @@ fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, char
         | groovy_analysis::MemberResolution::Ambiguous(members),
     ) = &reference.external_resolution {
         if let (Some(member), Some(knowledge)) = (members.first(), index.knowledge_package()) {
-            if let Some(symbol) = knowledge.metadata_for_member(member) {
-                return json!({"contents":{"kind":"markdown","value":knowledge_symbol_markdown(symbol, knowledge.profile())}});
+            let (_, contexts, kinds) = completion_context(text, line, character);
+            if knowledge.member_allowed_in_context(member, &contexts, &kinds) {
+                if let Some(symbol) = knowledge.metadata_for_member(member) {
+                    return json!({"contents":{"kind":"markdown","value":knowledge_symbol_markdown(symbol, knowledge.profile())}});
+                }
             }
         }
         if !members.is_empty()
@@ -1327,13 +1337,16 @@ fn groovy_definition(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
         ) = &reference.external_resolution
         {
             if let (Some(member), Some(knowledge)) = (members.first(), index.knowledge_package()) {
-                if let Some((path, _, line)) = knowledge.source_for_member(member) {
+                let (_, contexts, kinds) = completion_context(text, line, character);
+                if knowledge.member_allowed_in_context(member, &contexts, &kinds) {
+                    if let Some((path, _, line)) = knowledge.source_for_member(member) {
                     if let Ok(uri) = url::Url::from_file_path(PathBuf::from(path)) {
                         let line = line.unwrap_or(1).saturating_sub(1) as u32;
                         return json!([{"uri":uri.to_string(),"range":{
                             "start":{"line":line,"character":0},
                             "end":{"line":line,"character":0}
                         }}]);
+                    }
                     }
                 }
             }
