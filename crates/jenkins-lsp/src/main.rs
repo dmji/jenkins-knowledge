@@ -1,4 +1,4 @@
-use groovy_analysis::{SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
+use groovy_analysis::{index_classpath, ExternalMember, SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
 use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxRange, TextPosition};
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
@@ -32,6 +32,35 @@ fn open_runtime(settings: &Value, workspace_root: Option<&Path>) -> Result<Runti
         }
     }
     Ok(runtime)
+}
+
+fn java_stub_root() -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "jenkins-knowledge-java-stubs-{}",
+        std::process::id()
+    ))
+}
+
+fn configure_java_classpath(
+    workspace_index: &mut WorkspaceIndex,
+    settings: &Value,
+    workspace_root: Option<&Path>,
+    connection: &Connection,
+) {
+    let paths = settings.get("javaClasspath").and_then(Value::as_array)
+        .into_iter().flatten().filter_map(Value::as_str)
+        .map(|path| {
+            let path = PathBuf::from(path);
+            if path.is_absolute() { path } else { workspace_root.map_or(path.clone(), |root| root.join(path)) }
+        }).collect::<Vec<_>>();
+    let release = settings.get("javaTargetRelease").and_then(Value::as_u64)
+        .and_then(|value| u16::try_from(value).ok()).unwrap_or(21);
+    let index = index_classpath(&paths, release);
+    for diagnostic in index.diagnostics() {
+        log(connection, format!("Java classpath '{}': {}", diagnostic.path.display(), diagnostic.message), 2);
+    }
+    log(connection, format!("Indexed {} Java classpath types", index.types().count()), 3);
+    workspace_index.set_java_classpath(index);
 }
 
 fn settings(params: &Value) -> &Value {
@@ -679,6 +708,38 @@ fn call_context(text: &str, line: usize, character: usize) -> Option<(String, us
     Some((name, call.commas))
 }
 
+fn groovy_signature_help(index: &WorkspaceIndex, text: &str, line: usize, character: usize) -> Value {
+    let Some((name, active_parameter)) = call_context(text, line, character) else { return Value::Null; };
+    let Some(model) = semantic_model(index, "", text) else { return Value::Null; };
+    let offset = position_to_byte(text, TextPosition { line: line as u32, character: character as u32 }, PositionEncoding::Utf16);
+    let reference = model.references.iter()
+        .filter(|reference| reference.name == name && reference.external_resolution.is_some())
+        .min_by_key(|reference| reference.range.bytes.start.abs_diff(offset));
+    let Some(reference) = reference else { return Value::Null; };
+    let members = match reference.external_resolution.as_ref() {
+        Some(groovy_analysis::MemberResolution::Resolved(members))
+        | Some(groovy_analysis::MemberResolution::Ambiguous(members)) => members,
+        _ => return Value::Null,
+    };
+    let signatures = members.iter().map(|member| {
+        let label = member.signature.clone().unwrap_or_else(|| member.name.clone());
+        let parameters = member.parameters.iter().map(|parameter| json!({
+            "label": format!("{} {}", parameter.type_name.as_deref().unwrap_or("def"), parameter.name)
+        })).collect::<Vec<_>>();
+        json!({"label":label,"parameters":parameters,"documentation":{
+            "kind":"markdown","value":format!("Java classpath member declared in `{}`",member.declaring_type)
+        }})
+    }).collect::<Vec<_>>();
+    if signatures.is_empty() { return Value::Null; }
+    let active_signature = signatures.iter().position(|signature| {
+        signature["parameters"].as_array().is_some_and(|parameters| parameters.len() > active_parameter)
+    }).unwrap_or(0);
+    let count = signatures[active_signature]["parameters"].as_array().map_or(0, Vec::len);
+    let mut result = json!({"signatures":signatures,"activeSignature":active_signature});
+    if count > 0 { result["activeParameter"] = json!(active_parameter.min(count - 1)); }
+    result
+}
+
 fn signature_help(runtime: Option<&Runtime>, text: &str, line: usize, character: usize, shared_library_only: bool) -> Value {
     let (Some(runtime), Some((name, active_parameter))) = (runtime, call_context(text, line, character)) else { return Value::Null; };
     let source_kind = if shared_library_only { Some("shared-library".to_owned()) } else { None };
@@ -821,12 +882,35 @@ fn document_symbol_kind(kind: SymbolKind) -> u8 {
     }
 }
 
-fn semantic_model(index: &WorkspaceIndex, uri: &str, text: &str) -> Option<SemanticModel> {
-    index.model(uri).cloned().or_else(|| {
-        GroovyDocument::new(text, PositionEncoding::Utf16)
-            .ok()
-            .map(|document| SemanticModel::analyze(&document))
-    })
+fn semantic_model(index: &WorkspaceIndex, _uri: &str, text: &str) -> Option<SemanticModel> {
+    let document = GroovyDocument::new(text, PositionEncoding::Utf16).ok()?;
+    Some(SemanticModel::analyze_with_provider(&document, index))
+}
+
+fn external_member_symbol(member: ExternalMember) -> Symbol {
+    Symbol {
+        id: 0,
+        name: member.name,
+        kind: member.kind,
+        range: SyntaxRange {
+            bytes: 0..0,
+            start: TextPosition { line: 0, character: 0 },
+            end: TextPosition { line: 0, character: 0 },
+        },
+        full_range: SyntaxRange {
+            bytes: 0..0,
+            start: TextPosition { line: 0, character: 0 },
+            end: TextPosition { line: 0, character: 0 },
+        },
+        scope_id: 0,
+        container: Some(member.declaring_type),
+        qualified_name: None,
+        type_name: member.type_name,
+        signature: member.signature,
+        parameters: member.parameters,
+        visibility: member.visibility,
+        is_static: member.is_static,
+    }
 }
 
 fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
@@ -846,6 +930,10 @@ fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
         if indexed.uri != uri {
             entries.push((indexed.uri, indexed.symbol));
         }
+    }
+    let external_members = index.external_members_at(text, byte_offset);
+    for member in external_members {
+        entries.push((format!("java-classpath:{}", member.declaring_type), external_member_symbol(member)));
     }
 
     let mut seen = HashSet::new();
@@ -1033,6 +1121,22 @@ fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, char
         return symbol_hover(symbol);
     }
     let Some(reference) = model.reference_at(byte_offset) else { return Value::Null; };
+    if let Some(
+        groovy_analysis::MemberResolution::Resolved(members)
+        | groovy_analysis::MemberResolution::Ambiguous(members),
+    ) = &reference.external_resolution {
+        if !members.is_empty()
+            && index.java_classpath().types().any(|ty| ty.qualified_name == members[0].declaring_type)
+        {
+            let signatures = members.iter().map(|member| {
+                member.signature.as_deref().unwrap_or(&member.name)
+            }).collect::<Vec<_>>().join("\n\n");
+            return json!({"contents":{"kind":"markdown","value":format!(
+                "**Java classpath member**\n\nDeclared in: `{}`\n\n{}",
+                members[0].declaring_type, signatures
+            )}});
+        }
+    }
     if let Some((_, symbol)) = indexed_symbol_for_reference(index, uri, &model, reference) {
         return symbol_hover(&symbol);
     }
@@ -1129,6 +1233,31 @@ fn groovy_definition(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
     let location = if let Some(symbol) = model.declaration_at(byte_offset) {
         Some((uri.to_owned(), symbol.clone()))
     } else if let Some(reference) = model.reference_at(byte_offset) {
+        if let Some(
+            groovy_analysis::MemberResolution::Resolved(members)
+            | groovy_analysis::MemberResolution::Ambiguous(members),
+        ) = &reference.external_resolution
+        {
+            let mut locations = members.iter().filter_map(|member| {
+                let (path, line) = index.java_classpath().materialize_definition_stub(
+                    &java_stub_root(),
+                    &member.declaring_type,
+                    &member.name,
+                ).ok()??;
+                let uri = url::Url::from_file_path(&path).ok()?.to_string();
+                Some(json!({
+                    "uri": uri,
+                    "range": {
+                        "start": {"line": line, "character": 0},
+                        "end": {"line": line, "character": 0}
+                    }
+                }))
+            }).collect::<Vec<_>>();
+            locations.dedup();
+            if !locations.is_empty() {
+                return json!(locations);
+            }
+        }
         if reference.candidates.len() > 1 {
             return json!([]);
         }
@@ -1665,6 +1794,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
         Err(error) => { log(&connection, error.to_string(), 1); None }
     };
     let mut workspace_index = root.as_deref().map(index_workspace).unwrap_or_default();
+    configure_java_classpath(&mut workspace_index, initialization.get("initializationOptions").unwrap_or(&Value::Null), root.as_deref(), &connection);
     let mut documents: HashMap<String, String> = HashMap::new();
 
     while let Ok(message) = connection.receiver.recv() {
@@ -1740,6 +1870,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     }
                 }
                 "workspace/didChangeConfiguration" => {
+                    configure_java_classpath(&mut workspace_index, settings(&notification.params), root.as_deref(), &connection);
                     match select_runtime(settings(&notification.params), &mut runtime, root.as_deref()) {
                         Ok(profile) => log(&connection, format!("Loaded Knowledge Package profile '{profile}'"), 3),
                         Err(error) => log(&connection, error, 1),
@@ -1891,6 +2022,8 @@ fn handle_request(
             let shared_library = !jenkinsfile && is_shared_library_document(runtime, uri, workspace_root);
             if jenkinsfile || shared_library {
                 signature_help(runtime, text, line, character, shared_library)
+            } else if is_groovy_document_uri(uri) {
+                groovy_signature_help(workspace_index, text, line, character)
             } else { Value::Null }
         },
         "textDocument/hover" => {

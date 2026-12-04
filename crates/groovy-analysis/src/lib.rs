@@ -8,6 +8,9 @@ use std::collections::{HashMap, HashSet};
 
 use groovy_syntax::{GroovyDocument, PositionEncoding, SyntaxNode, SyntaxRange};
 
+pub mod java_classpath;
+pub use java_classpath::{index_classpath, ClasspathDiagnostic, JavaClasspathIndex};
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum SymbolKind {
     Package,
@@ -2063,6 +2066,7 @@ pub struct IndexedSymbol {
 
 #[derive(Default)]
 pub struct WorkspaceIndex {
+    java_classpath: JavaClasspathIndex,
     documents: HashMap<String, SemanticModel>,
     classes_by_name: HashMap<String, Vec<IndexedSymbol>>,
     classes_by_qualified_name: HashMap<String, Vec<IndexedSymbol>>,
@@ -2070,11 +2074,27 @@ pub struct WorkspaceIndex {
 }
 
 impl WorkspaceIndex {
+    pub fn set_java_classpath(&mut self, index: JavaClasspathIndex) {
+        self.java_classpath = index;
+    }
+
+    pub fn java_classpath(&self) -> &JavaClasspathIndex {
+        &self.java_classpath
+    }
+
+    pub fn external_members_at(&self, source: &str, byte_offset: usize) -> Vec<ExternalMember> {
+        let Ok(document) = GroovyDocument::new(source, PositionEncoding::Utf16) else {
+            return Vec::new();
+        };
+        SemanticModel::external_members_at(&document, self, byte_offset)
+    }
+
     pub fn from_documents<I>(documents: I) -> Self
     where
         I: IntoIterator<Item = (String, SemanticModel)>,
     {
         let mut index = Self {
+            java_classpath: JavaClasspathIndex::default(),
             documents: documents.into_iter().collect(),
             classes_by_name: HashMap::new(),
             classes_by_qualified_name: HashMap::new(),
@@ -2227,7 +2247,7 @@ impl TypeProvider for WorkspaceIndex {
         } else {
             self.find_classes(name)
         };
-        entries
+        let mut types = entries
             .into_iter()
             .filter_map(|entry| {
                 let model = self.documents.get(&entry.uri)?;
@@ -2273,7 +2293,9 @@ impl TypeProvider for WorkspaceIndex {
                     members,
                 })
             })
-            .collect()
+            .collect::<Vec<_>>();
+        types.extend(self.java_classpath.find_type(name));
+        types
     }
 }
 

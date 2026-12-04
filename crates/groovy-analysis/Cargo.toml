@@ -6,3 +6,4 @@ publish = false
 
 [dependencies]
 groovy-syntax = { path = "../groovy-syntax" }
+flate2 = { version = "1.1.9", default-features = false, features = ["rust_backend"] }
