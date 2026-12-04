@@ -1152,6 +1152,33 @@ mod tests {
     }
 
     #[test]
+    fn indexes_standalone_class_files_and_materializes_definition_stubs() {
+        let root = std::env::temp_dir().join(format!(
+            "jenkins-knowledge-classpath-test-{}",
+            std::process::id()
+        ));
+        let class_path = root.join("classes/demo/Widget.class");
+        fs::create_dir_all(class_path.parent().unwrap()).unwrap();
+        fs::write(&class_path, fixture_class()).unwrap();
+
+        let index = index_classpath(&[class_path], 21);
+        let ty = index.find_type("demo.Widget");
+        assert_eq!(ty.len(), 1);
+        assert_eq!(ty[0].members.iter().filter(|member| member.name == "run").count(), 2);
+
+        let stub_root = root.join("stubs");
+        let (stub_path, line) = index
+            .materialize_definition_stub(&stub_root, "demo.Widget", "run")
+            .unwrap()
+            .unwrap();
+        let source = fs::read_to_string(&stub_path).unwrap();
+        assert!(source.contains("public class Widget<T> extends demo.Base<T>"));
+        assert!(source.contains("public void run(int arg0) {}"));
+        assert!(line > 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn selects_multi_release_entries() {
         assert_eq!(
             versioned_entry("META-INF/versions/17/java/lang/String.class"),
