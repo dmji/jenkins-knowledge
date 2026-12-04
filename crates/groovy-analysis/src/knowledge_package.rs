@@ -103,8 +103,14 @@ impl KnowledgePackageIndex {
                 && (symbol["name"].as_str() == Some(name)
                     || symbol["namespace"].as_str() == Some(name)
                     || symbol["qualifiedName"].as_str() == Some(name)
-                    || symbol["provenance"].as_array().into_iter().flatten().filter_map(Value::as_str)
-                        .any(|location| location == name || location.split(':').next() == Some(name)))
+                    || symbol["provenance"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .any(|location| {
+                            location == name || location.split(':').next() == Some(name)
+                        }))
         })
     }
 
