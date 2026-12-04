@@ -299,8 +299,7 @@ mod tests {
 
     #[test]
     fn retains_catalog_evidence_and_availability() {
-        let runtime = fixture_runtime();
-        let index = KnowledgePackageIndex::from_runtime(&runtime);
+        let index = fixture_index();
         let symbol = index.symbols_named("sh").into_iter().next().unwrap();
         assert_eq!(symbol["confidence"].as_str(), Some("verified"));
         assert_eq!(symbol["availability"]["status"].as_str(), Some("available"));
