@@ -233,6 +233,11 @@ impl KnowledgePackageIndex {
                         .declaring_type
                         .strip_prefix("Shared Library:")
                         .and_then(|value| value.split(':').next())
+                        .is_some_and(|id| symbol["sourceId"].as_str() == Some(id))
+                    || member
+                        .declaring_type
+                        .strip_prefix("Jenkins Knowledge:")
+                        .and_then(|value| value.split(':').next())
                         .is_some_and(|id| symbol["sourceId"].as_str() == Some(id)))
         })
     }
@@ -469,8 +474,10 @@ impl KnowledgePackageIndex {
             .unwrap_or_else(|| {
                 if catalog_kind == "step" || catalog_kind == "declarative-directive" {
                     format!("Jenkins Pipeline DSL:{source_id}")
-                } else {
+                } else if source_kind == "shared-library" {
                     format!("Shared Library:{source_id}:{source_name}")
+                } else {
+                    format!("Jenkins Knowledge:{source_id}:{source_name}")
                 }
             });
         let parameters: Vec<Parameter> = symbol["parameters"]
