@@ -2105,6 +2105,10 @@ impl WorkspaceIndex {
         self.knowledge_package.as_ref()
     }
 
+    pub fn clear_knowledge_package(&mut self) {
+        self.knowledge_package = None;
+    }
+
     pub fn external_members_at(&self, source: &str, byte_offset: usize) -> Vec<ExternalMember> {
         let Ok(document) = GroovyDocument::new(source, PositionEncoding::Utf16) else {
             return Vec::new();
