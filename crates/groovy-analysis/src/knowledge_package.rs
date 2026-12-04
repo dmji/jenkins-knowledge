@@ -386,7 +386,10 @@ impl KnowledgePackageIndex {
                     Some("record") => ExternalTypeKind::Record,
                     _ => ExternalTypeKind::Class,
                 },
-                super_class: class["superClass"].as_str().map(str::to_owned).or(declared_super),
+                super_class: class["superClass"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .or(declared_super),
                 interfaces,
                 type_parameters: class["typeParameters"]
                     .as_array()
@@ -401,10 +404,7 @@ impl KnowledgePackageIndex {
                 .entry(name.to_owned())
                 .or_default()
                 .push(ty.clone());
-            self.types
-                .entry(qualified_name)
-                .or_default()
-                .push(ty);
+            self.types.entry(qualified_name).or_default().push(ty);
         }
     }
 
