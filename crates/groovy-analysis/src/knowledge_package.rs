@@ -177,6 +177,7 @@ impl KnowledgePackageIndex {
         if kind == "method"
             && !member.declaring_type.starts_with("Jenkins Pipeline DSL")
             && !member.declaring_type.starts_with("Shared Library:")
+            && !member.declaring_type.starts_with("Jenkins Knowledge:")
         {
             return true;
         }
