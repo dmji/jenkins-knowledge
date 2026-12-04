@@ -3280,4 +3280,33 @@ mod tests {
     }
 
 
+    #[test]
+    fn knowledge_package_drives_shared_library_semantics_and_source_definition() {
+        let (runtime, package) = fixture_runtime_with_shared_source();
+        let uri = "file:///workspace/Jenkinsfile";
+        let source = "deployApp('staging', [:])";
+        let mut index = WorkspaceIndex::default();
+        index.set_knowledge_package(KnowledgePackageIndex::from_runtime(&runtime));
+        index.update_source(uri, source, PositionEncoding::Utf16).unwrap();
+
+        let completion = groovy_completion(&index, uri, source, 0, 0);
+        assert!(completion["items"].as_array().unwrap().iter()
+            .any(|item| item["label"] == "deployApp"));
+
+        let hover = groovy_hover(&index, uri, source, 0, 2);
+        let hover_text = hover["contents"]["value"].as_str().unwrap();
+        assert!(hover_text.contains("Jenkins Knowledge method"));
+        assert!(hover_text.contains("verified"));
+        assert!(hover_text.contains("vars/deployApp.groovy"));
+
+        let definition = groovy_definition(&index, uri, source, 0, 2);
+        let definition_uri = definition[0]["uri"].as_str().unwrap();
+        assert!(definition_uri.ends_with("/sources/platform-lib/vars/deployApp.groovy"));
+
+        let signature = groovy_signature_help(&index, source, 0, 20);
+        assert!(signature["signatures"].as_array().is_some_and(|items| items.len() >= 2));
+
+        fs::remove_dir_all(package).unwrap();
+    }
+
 }
