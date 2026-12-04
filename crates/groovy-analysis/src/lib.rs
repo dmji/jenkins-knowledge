@@ -1259,7 +1259,10 @@ impl Builder<'_> {
                         })
                     }
                     (Some(provider), None, _) => Some(provider.resolve_unqualified(
-                        &name, kind, argument_count, &argument_types,
+                        &name,
+                        kind,
+                        argument_count,
+                        &argument_types,
                     )),
                     _ => None,
                 };
