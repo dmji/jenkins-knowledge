@@ -10,6 +10,7 @@ use std::collections::HashMap;
 pub struct KnowledgePackageIndex {
     profile: String,
     types: HashMap<String, Vec<ExternalType>>,
+    unqualified: HashMap<String, Vec<ExternalMember>>,
     symbols: Vec<Value>,
     sources: HashMap<String, Value>,
     source_paths: HashMap<(String, String), String>,
@@ -30,11 +31,13 @@ impl KnowledgePackageIndex {
         let mut index = Self {
             profile: runtime.profile().to_owned(),
             types: HashMap::new(),
+            unqualified: HashMap::new(),
             symbols,
             sources,
             source_paths,
         };
         index.build_types();
+        index.build_unqualified();
         index
     }
 
@@ -77,15 +80,7 @@ impl KnowledgePackageIndex {
 
     /// Unqualified Pipeline steps, globals and catalog methods for semantic resolution.
     pub fn unqualified_members(&self) -> Vec<ExternalMember> {
-        let mut members = self.symbols.iter().filter_map(|symbol| {
-            let kind = symbol["kind"].as_str()?;
-            if !matches!(kind, "step" | "global-variable" | "declarative-directive")
-                && !(kind == "method" && symbol["namespace"].is_null() && symbol["declaringClass"].is_null()) {
-                return None;
-            }
-            if symbol["availability"]["status"] == "unavailable" { return None; }
-            self.member_from_symbol(symbol, None)
-        }).collect::<Vec<_>>();
+        let mut members = self.unqualified.values().flatten().cloned().collect::<Vec<_>>();
         members.sort_by(|left, right| left.name.cmp(&right.name)
             .then_with(|| left.signature.cmp(&right.signature))
             .then_with(|| left.declaring_type.cmp(&right.declaring_type)));
@@ -149,12 +144,33 @@ impl KnowledgePackageIndex {
         let mut index = Self {
             profile: profile.to_owned(),
             types: HashMap::new(),
+            unqualified: HashMap::new(),
             symbols: catalog["symbols"].as_array().cloned().unwrap_or_default(),
             sources,
             source_paths: HashMap::new(),
         };
         index.build_types();
+        index.build_unqualified();
         index
+    }
+
+    fn build_unqualified(&mut self) {
+        let symbols = self.symbols.clone();
+        for symbol in &symbols {
+            let kind = symbol["kind"].as_str().unwrap_or_default();
+            if !matches!(kind, "step" | "global-variable" | "declarative-directive")
+                && !(kind == "method" && symbol["namespace"].is_null() && symbol["declaringClass"].is_null()) {
+                continue;
+            }
+            if symbol["availability"]["status"] == "unavailable" { continue; }
+            if let Some(member) = self.member_from_symbol(symbol, None) {
+                self.unqualified.entry(member.name.clone()).or_default().push(member);
+            }
+        }
+        for members in self.unqualified.values_mut() {
+            members.sort_by(|left, right| left.signature.cmp(&right.signature)
+                .then_with(|| left.declaring_type.cmp(&right.declaring_type)));
+        }
     }
 
     fn build_types(&mut self) {
@@ -272,9 +288,7 @@ impl TypeProvider for KnowledgePackageIndex {
         _argument_count: Option<usize>,
         _argument_types: &[Option<String>],
     ) -> MemberResolution {
-        let members = self.unqualified_members().into_iter()
-            .filter(|member| member.name == name)
-            .collect::<Vec<_>>();
+        let members = self.unqualified.get(name).cloned().unwrap_or_default();
         match members.len() {
             0 => MemberResolution::Unknown,
             _ => MemberResolution::Resolved(members),
