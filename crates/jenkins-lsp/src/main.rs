@@ -1243,15 +1243,14 @@ fn groovy_hover_with_knowledge(
         | groovy_analysis::MemberResolution::Ambiguous(members),
     ) = &reference.external_resolution {
         if include_knowledge_symbols {
-            if include_knowledge_symbols {
-                if let (Some(member), Some(knowledge)) = (members.first(), index.knowledge_package()) {
-            let (_, contexts, kinds) = completion_context(text, line, character);
-            if knowledge.member_allowed_in_context(member, &contexts, &kinds) {
-                if let Some(symbol) = knowledge.metadata_for_member(member) {
-                    return json!({"contents":{"kind":"markdown","value":knowledge_symbol_markdown(symbol, knowledge.profile(), knowledge.source_name_for_symbol(symbol["id"].as_str().unwrap_or_default()))}});
+            if let (Some(member), Some(knowledge)) = (members.first(), index.knowledge_package()) {
+                let (_, contexts, kinds) = completion_context(text, line, character);
+                if knowledge.member_allowed_in_context(member, &contexts, &kinds) {
+                    if let Some(symbol) = knowledge.metadata_for_member(member) {
+                        return json!({"contents":{"kind":"markdown","value":knowledge_symbol_markdown(symbol, knowledge.profile(), knowledge.source_name_for_symbol(symbol["id"].as_str().unwrap_or_default()))}});
+                    }
                 }
             }
-        }
         }
         if !members.is_empty()
             && index.java_classpath().types().any(|ty| ty.qualified_name == members[0].declaring_type)
@@ -1260,7 +1259,7 @@ fn groovy_hover_with_knowledge(
                 member.signature.as_deref().unwrap_or(&member.name)
             }).collect::<Vec<_>>().join("\n\n");
             return json!({"contents":{"kind":"markdown","value":format!(
-                "**Java classpath member**\n\nDeclared in: `{}`\n\n{}",
+                "**Java classpath member**\n\nDeclared in: {}\n\n{}",
                 members[0].declaring_type, signatures
             )}});
         }
@@ -1275,7 +1274,7 @@ fn groovy_hover_with_knowledge(
             .collect::<Vec<_>>()
             .join("\n\n");
         return json!({"contents":{"kind":"markdown","value":format!(
-            "**Ambiguous Groovy call** `{}`\n\nMultiple overloads match the available static information:\n\n{}\n\nDynamic dispatch is not inferred.",
+            "**Ambiguous Groovy call** {}\n\nMultiple overloads match the available static information:\n\n{}\n\nDynamic dispatch is not inferred.",
             reference.name, candidates
         )}});
     }
@@ -1388,22 +1387,22 @@ fn groovy_definition_with_knowledge(
         if let Some(
             groovy_analysis::MemberResolution::Resolved(members)
             | groovy_analysis::MemberResolution::Ambiguous(members),
-        ) = &reference.external_resolution
-        {
-            if let (Some(member), Some(knowledge)) = (members.first(), index.knowledge_package()) {
-                let (_, contexts, kinds) = completion_context(text, line, character);
-                if knowledge.member_allowed_in_context(member, &contexts, &kinds) {
-                    if let Some((path, _, line)) = knowledge.source_for_member(member) {
-                    if let Ok(uri) = url::Url::from_file_path(PathBuf::from(path)) {
-                        let line = line.unwrap_or(1).saturating_sub(1) as u32;
-                        return json!([{"uri":uri.to_string(),"range":{
-                            "start":{"line":line,"character":0},
-                            "end":{"line":line,"character":0}
-                        }}]);
-                    }
+        ) = &reference.external_resolution {
+            if include_knowledge_symbols {
+                if let (Some(member), Some(knowledge)) = (members.first(), index.knowledge_package()) {
+                    let (_, contexts, kinds) = completion_context(text, line, character);
+                    if knowledge.member_allowed_in_context(member, &contexts, &kinds) {
+                        if let Some((path, _, line)) = knowledge.source_for_member(member) {
+                            if let Ok(uri) = url::Url::from_file_path(PathBuf::from(path)) {
+                                let line = line.unwrap_or(1).saturating_sub(1) as u32;
+                                return json!([{"uri":uri.to_string(),"range":{
+                                    "start":{"line":line,"character":0},
+                                    "end":{"line":line,"character":0}
+                                }}]);
+                            }
+                        }
                     }
                 }
-            }
             }
             let mut locations = members.iter().filter_map(|member| {
                 let (path, line) = index.java_classpath().materialize_definition_stub(
