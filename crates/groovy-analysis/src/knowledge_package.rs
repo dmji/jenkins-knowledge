@@ -92,6 +92,36 @@ impl KnowledgePackageIndex {
         members
     }
 
+    pub fn member_allowed_in_context(
+        &self,
+        member: &ExternalMember,
+        contexts: &[String],
+        kinds: &[String],
+    ) -> bool {
+        let Some(symbol) = self.metadata_for_member(member) else { return true; };
+        let kind = symbol["kind"].as_str().unwrap_or_default();
+        if !kinds.is_empty() && !kinds.iter().any(|candidate| candidate == kind) {
+            if !(kind == "step" && kinds.iter().any(|candidate| candidate == "step")) {
+                return false;
+            }
+        }
+        let declared = symbol["contexts"].as_array().into_iter().flatten()
+            .filter_map(Value::as_str).collect::<Vec<_>>();
+        if declared.is_empty() || contexts.is_empty() { return true; }
+        declared.iter().any(|context| contexts.iter().any(|current| current == context))
+            || (kind == "step" && contexts.iter().any(|context| context == "scripted"))
+    }
+
+    pub fn unqualified_members_for_context(
+        &self,
+        contexts: &[String],
+        kinds: &[String],
+    ) -> Vec<ExternalMember> {
+        self.unqualified_members().into_iter()
+            .filter(|member| self.member_allowed_in_context(member, contexts, kinds))
+            .collect()
+    }
+
     pub fn metadata_for_member(&self, member: &ExternalMember) -> Option<&Value> {
         self.symbols.iter().find(|symbol| {
             symbol["name"].as_str() == Some(member.name.as_str())
