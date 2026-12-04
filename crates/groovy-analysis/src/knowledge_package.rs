@@ -268,7 +268,7 @@ impl KnowledgePackageIndex {
         } else {
             format!("Shared Library:{source_id}:{source_name}")
         });
-        let parameters = symbol["parameters"].as_array().into_iter().flatten().map(|parameter| Parameter {
+        let parameters: Vec<Parameter> = symbol["parameters"].as_array().into_iter().flatten().map(|parameter| Parameter {
             name: parameter["name"].as_str().unwrap_or("arg").to_owned(),
             type_name: parameter["type"].as_str().or_else(|| parameter["genericType"].as_str()).map(str::to_owned),
             required: parameter["required"].as_bool().unwrap_or(false),
