@@ -287,6 +287,7 @@ impl KnowledgePackageIndex {
         self.source_for_symbol(symbol["id"].as_str()?)
     }
 
+    #[cfg(test)]
     fn from_catalog(profile: &str, catalog: Value) -> Self {
         let sources = catalog["sources"]
             .as_array()
