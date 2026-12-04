@@ -166,7 +166,7 @@ fn parse_class(bytes:&[u8])->Result<(ExternalType,HashMap<String,Vec<String>>),S
     Ok((ExternalType{qualified_name:name,kind,super_class:superclass,interfaces,type_parameters,members},annotations))
 }
 fn cp_utf8(cp:&[Cp],i:u16)->Result<&str,String>{match cp.get(i as usize){Some(Cp::Utf8(s))=>Ok(s),_=>Err(format!("invalid UTF8 constant-pool reference {i}"))}}
-fn class_name(cp:&[Cp],i:u16)->Result<String,String>{match cp.get(i as usize){Some(Cp::Class(n))=>Ok(cp_utf8(cp,*n)?.replace('/','.')),_=>Err(format!("invalid class constant-pool reference {i}"))}}
+fn class_name(cp:&[Cp],i:u16)->Result<String,String>{match cp.get(i as usize){Some(Cp::Class(n))=>Ok(cp_utf8(cp,*n)?.replace('/', "."))),_=>Err(format!("invalid class constant-pool reference {i}"))}}
 fn parse_member(r:&mut Reader<'_>,cp:&[Cp],owner:&str,method:bool)->Result<(Option<ExternalMember>,Vec<String>),String>{
     let access=r.u2()?;let name=cp_utf8(cp,r.u2()?)?.to_owned();let desc=cp_utf8(cp,r.u2()?)?.to_owned();let mut sig=None;let annotations=parse_attributes(r,cp,&mut sig)?;
     let visibility=if access&1!=0{MemberVisibility::Public}else if access&4!=0{MemberVisibility::Protected}else if access&2!=0{MemberVisibility::Private}else{MemberVisibility::Package};
@@ -337,7 +337,7 @@ fn parse_method_descriptor(s:&str)->Result<(Vec<Parameter>,Option<String>),Strin
 fn parse_field_descriptor(s:&str)->Result<String,String>{let mut i=0;let ty=descriptor_at(s.as_bytes(),&mut i)?;if i!=s.len(){return Err("invalid field descriptor".into());}Ok(ty)}
 fn descriptor_at(b:&[u8],i:&mut usize)->Result<String,String>{let mut arrays=0;while b.get(*i)==Some(&b'['){arrays+=1;*i+=1;}let c=*b.get(*i).ok_or("truncated descriptor")?;*i+=1;let base=match c{
     b'B'=>"byte".into(),b'C'=>"char".into(),b'D'=>"double".into(),b'F'=>"float".into(),b'I'=>"int".into(),b'J'=>"long".into(),b'S'=>"short".into(),b'Z'=>"boolean".into(),b'V'=>"void".into(),
-    b'L'=>{let start=*i;while b.get(*i).is_some_and(|c|*c!=b';'){*i+=1;}if b.get(*i)!=Some(&b';'){return Err("unterminated object descriptor".into());}let s=std::str::from_utf8(&b[start..*i]).map_err(|_|"invalid descriptor UTF8")?.replace('/','.');*i+=1;s},
+    b'L'=>{let start=*i;while b.get(*i).is_some_and(|c|*c!=b';'){*i+=1;}if b.get(*i)!=Some(&b';'){return Err("unterminated object descriptor".into());}let s=std::str::from_utf8(&b[start..*i]).map_err(|_|"invalid descriptor UTF8")?.replace('/', "."));*i+=1;s},
     _=>return Err("unknown descriptor type".into()),};Ok(format!("{}{}",base,"[]".repeat(arrays)))}
 fn descriptor_type(s:&str)->String{parse_field_descriptor(s).unwrap_or_else(|_|s.to_owned())}
 
