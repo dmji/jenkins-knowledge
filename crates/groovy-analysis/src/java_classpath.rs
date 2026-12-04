@@ -117,7 +117,7 @@ fn read_zip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
         if data_end>bytes.len(){return Err(format!("truncated ZIP data: {name}"));}
         let data=match method{
             0=>bytes[data_start..data_end].to_vec(),
-            8=>{let mut decoder=DeflateDecoder::new(&bytes[data_start..data_end]);let mut output=Vec::with_capacity(uncompressed.min(1024*1024));decoder.take((MAX_ENTRY_BYTES+1) as u64).read_to_end(&mut output).map_err(|e|format!("invalid deflate stream in {name}: {e}"))?;output},
+            8=>{let decoder=DeflateDecoder::new(&bytes[data_start..data_end]);let mut output=Vec::with_capacity(uncompressed.min(1024*1024));decoder.take((MAX_ENTRY_BYTES+1) as u64).read_to_end(&mut output).map_err(|e|format!("invalid deflate stream in {name}: {e}"))?;output},
             _=>return Err(format!("unsupported ZIP compression method {method}: {name}")),
         };
         if data.len()!=uncompressed{return Err(format!("uncompressed size mismatch: {name}"));}
