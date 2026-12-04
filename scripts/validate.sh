@@ -66,7 +66,7 @@ rm -f "$format_fixture"
 format_fixture=""
 lock_snapshot="$(mktemp "${TMPDIR:-/tmp}/cargo-lock-before-XXXXXX")"
 cp Cargo.lock "$lock_snapshot"
-if cargo metadata --format-version 1 >/dev/null; then
+if cargo metadata --offline --format-version 1 >/dev/null; then
   echo "Cargo.lock changes required by offline metadata resolution:"
   diff -u "$lock_snapshot" Cargo.lock || true
 else
