@@ -742,7 +742,7 @@ fn groovy_signature_help(index: &WorkspaceIndex, text: &str, line: usize, charac
         })).collect::<Vec<_>>();
         let documentation = index.knowledge_package()
             .and_then(|knowledge| knowledge.metadata_for_member(member)
-                .map(|symbol| knowledge_symbol_markdown(symbol, knowledge.profile())))
+                .map(|symbol| knowledge_symbol_markdown(symbol, knowledge.profile(), knowledge.source_name_for_symbol(symbol["id"].as_str().unwrap_or_default()))))
             .unwrap_or_else(|| format!("Java classpath member declared in `{}`", member.declaring_type));
         json!({"label":label,"parameters":parameters,"documentation":{
             "kind":"markdown","value":documentation
@@ -1136,11 +1136,14 @@ fn indexed_symbol_for_reference(
     None
 }
 
-fn knowledge_symbol_markdown(symbol: &Value, profile: &str) -> String {
+fn knowledge_symbol_markdown(symbol: &Value, profile: &str, source_name: Option<&str>) -> String {
     let kind = symbol["kind"].as_str().unwrap_or("catalog symbol");
     let name = symbol["name"].as_str().unwrap_or("unknown");
     let signature = symbol["signature"].as_str().unwrap_or(name);
     let mut markdown = format!("**Jenkins Knowledge {kind}**\n\n`{signature}`\n\nProfile: `{profile}`");
+    if let Some(source_name) = source_name {
+        markdown.push_str(&format!("\\n\\n**Source:** {source_name}"));
+    }
     if let Some(description) = symbol["description"].as_str().filter(|value| !value.is_empty()) {
         markdown.push_str(&format!("\n\n{description}"));
     }
