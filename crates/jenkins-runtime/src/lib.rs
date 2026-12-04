@@ -272,6 +272,10 @@ impl Runtime {
     pub fn profile(&self) -> &str {
         self.manifest["profile"].as_str().unwrap_or_default()
     }
+
+    pub fn package_root(&self) -> &Path {
+        &self.package_dir
+    }
     pub fn manifest(&self) -> &Value {
         &self.manifest
     }

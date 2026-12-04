@@ -1,4 +1,4 @@
-use groovy_analysis::{index_classpath, ExternalMember, SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
+use groovy_analysis::{index_classpath, ExternalMember, KnowledgePackageIndex, SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
 use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxRange, TextPosition};
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
@@ -32,6 +32,14 @@ fn open_runtime(settings: &Value, workspace_root: Option<&Path>) -> Result<Runti
         }
     }
     Ok(runtime)
+}
+
+fn configure_knowledge_package(index: &mut WorkspaceIndex, runtime: Option<&Runtime>) {
+    if let Some(runtime) = runtime {
+        index.set_knowledge_package(KnowledgePackageIndex::from_runtime(runtime));
+    } else {
+        index.clear_knowledge_package();
+    }
 }
 
 fn java_stub_root() -> PathBuf {
@@ -708,7 +716,18 @@ fn call_context(text: &str, line: usize, character: usize) -> Option<(String, us
     Some((name, call.commas))
 }
 
+#[cfg(test)]
 fn groovy_signature_help(index: &WorkspaceIndex, text: &str, line: usize, character: usize) -> Value {
+    groovy_signature_help_with_knowledge(index, text, line, character, true)
+}
+
+fn groovy_signature_help_with_knowledge(
+    index: &WorkspaceIndex,
+    text: &str,
+    line: usize,
+    character: usize,
+    include_knowledge_symbols: bool,
+) -> Value {
     let Some((name, active_parameter)) = call_context(text, line, character) else { return Value::Null; };
     let Some(model) = semantic_model(index, "", text) else { return Value::Null; };
     let offset = position_to_byte(text, TextPosition { line: line as u32, character: character as u32 }, PositionEncoding::Utf16);
@@ -721,13 +740,26 @@ fn groovy_signature_help(index: &WorkspaceIndex, text: &str, line: usize, charac
         | Some(groovy_analysis::MemberResolution::Ambiguous(members)) => members,
         _ => return Value::Null,
     };
+    let (_, contexts, kinds) = completion_context(text, line, character);
+    let members = members.iter().filter(|member| {
+        let knowledge_member = index.knowledge_package()
+            .is_some_and(|knowledge| knowledge.metadata_for_member(member).is_some());
+        (!knowledge_member || include_knowledge_symbols)
+            && index.knowledge_package().is_none_or(|knowledge| {
+                !include_knowledge_symbols || knowledge.member_allowed_in_context(member, &contexts, &kinds)
+            })
+    }).collect::<Vec<_>>();
     let signatures = members.iter().map(|member| {
         let label = member.signature.clone().unwrap_or_else(|| member.name.clone());
         let parameters = member.parameters.iter().map(|parameter| json!({
             "label": format!("{} {}", parameter.type_name.as_deref().unwrap_or("def"), parameter.name)
         })).collect::<Vec<_>>();
+        let documentation = index.knowledge_package()
+            .and_then(|knowledge| knowledge.metadata_for_member(member)
+                .map(|symbol| knowledge_symbol_markdown(symbol, knowledge.profile(), knowledge.source_name_for_symbol(symbol["id"].as_str().unwrap_or_default()))))
+            .unwrap_or_else(|| format!("Java classpath member declared in `{}`", member.declaring_type));
         json!({"label":label,"parameters":parameters,"documentation":{
-            "kind":"markdown","value":format!("Java classpath member declared in `{}`",member.declaring_type)
+            "kind":"markdown","value":documentation
         }})
     }).collect::<Vec<_>>();
     if signatures.is_empty() { return Value::Null; }
@@ -913,7 +945,19 @@ fn external_member_symbol(member: ExternalMember) -> Symbol {
     }
 }
 
+#[cfg(test)]
 fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
+    groovy_completion_with_knowledge(index, uri, text, line, character, true)
+}
+
+fn groovy_completion_with_knowledge(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+    include_knowledge_symbols: bool,
+) -> Value {
     let Some(model) = semantic_model(index, uri, text) else {
         return json!({"isIncomplete": false, "items": []});
     };
@@ -934,6 +978,16 @@ fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
     let external_members = index.external_members_at(text, byte_offset);
     for member in external_members {
         entries.push((format!("java-classpath:{}", member.declaring_type), external_member_symbol(member)));
+    }
+    if include_knowledge_symbols {
+        if let Some(knowledge) = index.knowledge_package() {
+            let (_, contexts, kinds) = completion_context(text, line, character);
+            for member in knowledge.unqualified_members_for_context(&contexts, &kinds) {
+                if prefix.is_empty() || member.name.starts_with(&prefix) {
+                    entries.push(("knowledge-package".into(), external_member_symbol(member)));
+                }
+            }
+        }
     }
 
     let mut seen = HashSet::new();
@@ -1110,7 +1164,66 @@ fn indexed_symbol_for_reference(
     None
 }
 
+fn knowledge_symbol_markdown(symbol: &Value, profile: &str, source_name: Option<&str>) -> String {
+    let kind = symbol["kind"].as_str().unwrap_or("catalog symbol");
+    let name = symbol["name"].as_str().unwrap_or("unknown");
+    let signature = symbol["signature"].as_str().unwrap_or(name);
+    let mut markdown = format!("**Jenkins Knowledge {kind}**\n\n`{signature}`\n\nProfile: `{profile}`");
+    if let Some(source_name) = source_name {
+        markdown.push_str(&format!("\\n\\n**Source:** {source_name}"));
+    }
+    if let Some(description) = symbol["description"].as_str().filter(|value| !value.is_empty()) {
+        markdown.push_str(&format!("\n\n{description}"));
+    }
+    if let Some(confidence) = symbol["confidence"].as_str() {
+        markdown.push_str(&format!("\n\n**Confidence:** {confidence}"));
+    }
+    if let Some(status) = symbol["availability"]["status"].as_str() {
+        markdown.push_str(&format!("\n\n**Availability:** {status}"));
+        if let Some(plugins) = symbol["availability"]["pluginSourceIds"].as_array() {
+            let names = plugins.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+            if !names.is_empty() { markdown.push_str(&format!(" (plugins: {names})")); }
+        }
+    }
+    if let Some(contexts) = symbol["contexts"].as_array() {
+        let values = contexts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+        if !values.is_empty() { markdown.push_str(&format!("\n\n**Contexts:** {values}")); }
+    }
+    if let Some(constraints) = symbol["executionConstraints"].as_object() {
+        let mut values = Vec::new();
+        for key in ["cps", "sandbox"] {
+            if let Some(value) = constraints.get(key).and_then(Value::as_str) {
+                values.push(format!("{key}: {value}"));
+            }
+        }
+        if !values.is_empty() { markdown.push_str(&format!("\n\n**Execution constraints:** {}", values.join(", "))); }
+    }
+    if let Some(provenance) = symbol["provenance"].as_array() {
+        let values = provenance.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+        if !values.is_empty() { markdown.push_str(&format!("\n\n**Provenance:** {values}")); }
+    }
+    if let Some(evidence) = symbol["evidence"].as_array() {
+        let values = evidence.iter().map(|item| {
+            format!("{} ({})", item["kind"].as_str().unwrap_or("evidence"), item["confidence"].as_str().unwrap_or("unknown"))
+        }).collect::<Vec<_>>().join(", ");
+        if !values.is_empty() { markdown.push_str(&format!("\n\n**Evidence:** {values}")); }
+    }
+    markdown
+}
+
+#[cfg(test)]
 fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
+    groovy_hover_with_knowledge(index, uri, text, line, character, true)
+}
+
+fn groovy_hover_with_knowledge(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+    include_knowledge_symbols: bool,
+) -> Value {
     let Some(model) = semantic_model(index, uri, text) else { return Value::Null; };
     let byte_offset = position_to_byte(
         text,
@@ -1121,10 +1234,27 @@ fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, char
         return symbol_hover(symbol);
     }
     let Some(reference) = model.reference_at(byte_offset) else { return Value::Null; };
+    if include_knowledge_symbols && reference.kind == groovy_analysis::ReferenceKind::Type {
+        if let Some(knowledge) = index.knowledge_package() {
+            if let Some(symbol) = knowledge.metadata_for_type(&reference.name) {
+                return json!({"contents":{"kind":"markdown","value":knowledge_symbol_markdown(symbol, knowledge.profile(), knowledge.source_name_for_symbol(symbol["id"].as_str().unwrap_or_default()))}});
+            }
+        }
+    }
     if let Some(
         groovy_analysis::MemberResolution::Resolved(members)
         | groovy_analysis::MemberResolution::Ambiguous(members),
     ) = &reference.external_resolution {
+        if include_knowledge_symbols {
+            if let (Some(member), Some(knowledge)) = (members.first(), index.knowledge_package()) {
+                let (_, contexts, kinds) = completion_context(text, line, character);
+                if knowledge.member_allowed_in_context(member, &contexts, &kinds) {
+                    if let Some(symbol) = knowledge.metadata_for_member(member) {
+                        return json!({"contents":{"kind":"markdown","value":knowledge_symbol_markdown(symbol, knowledge.profile(), knowledge.source_name_for_symbol(symbol["id"].as_str().unwrap_or_default()))}});
+                    }
+                }
+            }
+        }
         if !members.is_empty()
             && index.java_classpath().types().any(|ty| ty.qualified_name == members[0].declaring_type)
         {
@@ -1132,7 +1262,7 @@ fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, char
                 member.signature.as_deref().unwrap_or(&member.name)
             }).collect::<Vec<_>>().join("\n\n");
             return json!({"contents":{"kind":"markdown","value":format!(
-                "**Java classpath member**\n\nDeclared in: `{}`\n\n{}",
+                "**Java classpath member**\n\nDeclared in: {}\n\n{}",
                 members[0].declaring_type, signatures
             )}});
         }
@@ -1147,7 +1277,7 @@ fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, char
             .collect::<Vec<_>>()
             .join("\n\n");
         return json!({"contents":{"kind":"markdown","value":format!(
-            "**Ambiguous Groovy call** `{}`\n\nMultiple overloads match the available static information:\n\n{}\n\nDynamic dispatch is not inferred.",
+            "**Ambiguous Groovy call** {}\n\nMultiple overloads match the available static information:\n\n{}\n\nDynamic dispatch is not inferred.",
             reference.name, candidates
         )}});
     }
@@ -1223,7 +1353,19 @@ fn groovy_references(
     json!(locations)
 }
 
+#[cfg(test)]
 fn groovy_definition(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
+    groovy_definition_with_knowledge(index, uri, text, line, character, true)
+}
+
+fn groovy_definition_with_knowledge(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+    include_knowledge_symbols: bool,
+) -> Value {
     let Some(model) = semantic_model(index, uri, text) else { return Value::Null; };
     let byte_offset = position_to_byte(
         text,
@@ -1233,11 +1375,39 @@ fn groovy_definition(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
     let location = if let Some(symbol) = model.declaration_at(byte_offset) {
         Some((uri.to_owned(), symbol.clone()))
     } else if let Some(reference) = model.reference_at(byte_offset) {
+        if include_knowledge_symbols && reference.kind == groovy_analysis::ReferenceKind::Type {
+            if let Some(knowledge) = index.knowledge_package() {
+                if let Some((path, _, line)) = knowledge.source_for_type(&reference.name) {
+                    if let Ok(uri) = url::Url::from_file_path(PathBuf::from(path)) {
+                        let line = line.unwrap_or(1).saturating_sub(1) as u32;
+                        return json!([{"uri":uri.to_string(),"range":{
+                            "start":{"line":line,"character":0},
+                            "end":{"line":line,"character":0}
+                        }}]);
+                    }
+                }
+            }
+        }
         if let Some(
             groovy_analysis::MemberResolution::Resolved(members)
             | groovy_analysis::MemberResolution::Ambiguous(members),
-        ) = &reference.external_resolution
-        {
+        ) = &reference.external_resolution {
+            if include_knowledge_symbols {
+                if let (Some(member), Some(knowledge)) = (members.first(), index.knowledge_package()) {
+                    let (_, contexts, kinds) = completion_context(text, line, character);
+                    if knowledge.member_allowed_in_context(member, &contexts, &kinds) {
+                        if let Some((path, _, line)) = knowledge.source_for_member(member) {
+                            if let Ok(uri) = url::Url::from_file_path(PathBuf::from(path)) {
+                                let line = line.unwrap_or(1).saturating_sub(1) as u32;
+                                return json!([{"uri":uri.to_string(),"range":{
+                                    "start":{"line":line,"character":0},
+                                    "end":{"line":line,"character":0}
+                                }}]);
+                            }
+                        }
+                    }
+                }
+            }
             let mut locations = members.iter().filter_map(|member| {
                 let (path, line) = index.java_classpath().materialize_definition_stub(
                     &java_stub_root(),
@@ -1320,7 +1490,19 @@ fn completion_for_document_with_index(
         json!({"isIncomplete": false, "items": []})
     };
     if is_groovy_document_uri(uri) {
-        merge_completion(base, groovy_completion(workspace_index, uri, text, line, character))
+        let include_knowledge_symbols =
+            is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root);
+        merge_completion(
+            base,
+            groovy_completion_with_knowledge(
+                workspace_index,
+                uri,
+                text,
+                line,
+                character,
+                include_knowledge_symbols,
+            ),
+        )
     } else {
         base
     }
@@ -1794,6 +1976,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
         Err(error) => { log(&connection, error.to_string(), 1); None }
     };
     let mut workspace_index = root.as_deref().map(index_workspace).unwrap_or_default();
+    configure_knowledge_package(&mut workspace_index, runtime.as_ref());
     configure_java_classpath(&mut workspace_index, initialization.get("initializationOptions").unwrap_or(&Value::Null), root.as_deref(), &connection);
     let mut documents: HashMap<String, String> = HashMap::new();
 
@@ -1803,6 +1986,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                 match select_runtime(settings(&request.params), &mut runtime, root.as_deref()) {
                     Ok(profile) => {
                         log(&connection, format!("Loaded Knowledge Package profile '{profile}'"), 3);
+                        configure_knowledge_package(&mut workspace_index, runtime.as_ref());
                         for (uri, text) in &documents { publish_diagnostics(&connection, uri, runtime.as_ref(), text); }
                         connection.sender.send(Message::Response(Response::new_ok(
                             request.id, json!({"status":"loaded","profile":profile})
@@ -1810,6 +1994,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     }
                     Err(error) => {
                         log(&connection, error.clone(), 1);
+                        configure_knowledge_package(&mut workspace_index, None);
                         for (uri, text) in &documents { publish_diagnostics(&connection, uri, None, text); }
                         connection.sender.send(Message::Response(Response::new_err(
                             request.id, lsp_server::ErrorCode::InvalidParams as i32, error
@@ -1875,6 +2060,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         Ok(profile) => log(&connection, format!("Loaded Knowledge Package profile '{profile}'"), 3),
                         Err(error) => log(&connection, error, 1),
                     }
+                    configure_knowledge_package(&mut workspace_index, runtime.as_ref());
                     for (uri, text) in &documents { publish_diagnostics(&connection, uri, runtime.as_ref(), text); }
                 }
                 _ => {}
@@ -2021,9 +2207,16 @@ fn handle_request(
             let jenkinsfile = is_jenkinsfile_uri(uri);
             let shared_library = !jenkinsfile && is_shared_library_document(runtime, uri, workspace_root);
             if jenkinsfile || shared_library {
-                signature_help(runtime, text, line, character, shared_library)
+                let semantic = groovy_signature_help_with_knowledge(
+                    workspace_index, text, line, character, jenkinsfile || shared_library,
+                );
+                if semantic.is_null() {
+                    signature_help(runtime, text, line, character, shared_library)
+                } else {
+                    semantic
+                }
             } else if is_groovy_document_uri(uri) {
-                groovy_signature_help(workspace_index, text, line, character)
+                groovy_signature_help_with_knowledge(workspace_index, text, line, character, false)
             } else { Value::Null }
         },
         "textDocument/hover" => {
@@ -2031,8 +2224,12 @@ fn handle_request(
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            let include_knowledge_symbols =
+                is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root);
             let semantic = if is_groovy_document_uri(uri) {
-                groovy_hover(workspace_index, uri, text, line, character)
+                groovy_hover_with_knowledge(
+                    workspace_index, uri, text, line, character, include_knowledge_symbols,
+                )
             } else {
                 Value::Null
             };
@@ -2070,8 +2267,12 @@ fn handle_request(
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            let include_knowledge_symbols =
+                is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root);
             let semantic = if is_groovy_document_uri(uri) {
-                groovy_definition(workspace_index, uri, text, line, character)
+                groovy_definition_with_knowledge(
+                    workspace_index, uri, text, line, character, include_knowledge_symbols,
+                )
             } else {
                 Value::Null
             };
@@ -3158,5 +3359,34 @@ mod tests {
         assert!(diagnostics.iter().any(|item| item["range"]["start"]["line"] == 1));
     }
 
+
+    #[test]
+    fn knowledge_package_drives_shared_library_semantics_and_source_definition() {
+        let (runtime, package) = fixture_runtime_with_shared_source();
+        let uri = "file:///workspace/Jenkinsfile";
+        let source = "deployApp('staging', [:])";
+        let mut index = WorkspaceIndex::default();
+        index.set_knowledge_package(KnowledgePackageIndex::from_runtime(&runtime));
+        index.update_source(uri, source, PositionEncoding::Utf16).unwrap();
+
+        let completion = groovy_completion(&index, uri, source, 0, 0);
+        assert!(completion["items"].as_array().unwrap().iter()
+            .any(|item| item["label"] == "deployApp"));
+
+        let hover = groovy_hover(&index, uri, source, 0, 2);
+        let hover_text = hover["contents"]["value"].as_str().unwrap();
+        assert!(hover_text.contains("Jenkins Knowledge method"), "unexpected hover: {hover_text}");
+        assert!(hover_text.contains("verified"));
+        assert!(hover_text.contains("vars/deployApp.groovy"));
+
+        let definition = groovy_definition(&index, uri, source, 0, 2);
+        let definition_uri = definition[0]["uri"].as_str().unwrap();
+        assert!(definition_uri.ends_with("/sources/platform-lib/vars/deployApp.groovy"));
+
+        let signature = groovy_signature_help(&index, source, 0, 20);
+        assert!(signature["signatures"].as_array().is_some_and(|items| !items.is_empty()));
+
+        fs::remove_dir_all(package).unwrap();
+    }
 
 }

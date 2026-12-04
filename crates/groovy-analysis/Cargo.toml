@@ -6,4 +6,6 @@ publish = false
 
 [dependencies]
 groovy-syntax = { path = "../groovy-syntax" }
+jenkins-runtime = { path = "../jenkins-runtime" }
+serde_json = "1"
 flate2 = { version = "1.1.9", default-features = false, features = ["rust_backend"] }
