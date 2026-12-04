@@ -716,6 +716,7 @@ fn call_context(text: &str, line: usize, character: usize) -> Option<(String, us
     Some((name, call.commas))
 }
 
+#[cfg(test)]
 fn groovy_signature_help(index: &WorkspaceIndex, text: &str, line: usize, character: usize) -> Value {
     groovy_signature_help_with_knowledge(index, text, line, character, true)
 }
@@ -944,6 +945,7 @@ fn external_member_symbol(member: ExternalMember) -> Symbol {
     }
 }
 
+#[cfg(test)]
 fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
     groovy_completion_with_knowledge(index, uri, text, line, character, true)
 }
@@ -1209,6 +1211,7 @@ fn knowledge_symbol_markdown(symbol: &Value, profile: &str, source_name: Option<
     markdown
 }
 
+#[cfg(test)]
 fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
     groovy_hover_with_knowledge(index, uri, text, line, character, true)
 }
@@ -1350,6 +1353,7 @@ fn groovy_references(
     json!(locations)
 }
 
+#[cfg(test)]
 fn groovy_definition(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
     groovy_definition_with_knowledge(index, uri, text, line, character, true)
 }
