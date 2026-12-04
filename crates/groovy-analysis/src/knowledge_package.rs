@@ -232,15 +232,19 @@ impl KnowledgePackageIndex {
     pub fn metadata_for_member(&self, member: &ExternalMember) -> Option<&Value> {
         self.symbols.iter().find(|symbol| {
             symbol["name"].as_str() == Some(member.name.as_str())
-                && (symbol["kind"] == "global-variable" && member.kind == SymbolKind::Method
-                    || member.signature.as_deref().is_none_or(|signature| {
+                && match member.signature.as_deref() {
+                    Some(signature) => {
                         symbol["signature"].as_str() == Some(signature)
                             || symbol["overloads"]
                                 .as_array()
                                 .into_iter()
                                 .flatten()
                                 .any(|value| value.as_str() == Some(signature))
-                    }))
+                    }
+                    None => symbol["signature"].is_null(),
+                }
+                && (symbol["kind"] != "global-variable"
+                    || member.kind == SymbolKind::Method && member.signature.is_none())
                 && (symbol["declaringClass"].as_str() == Some(member.declaring_type.as_str())
                     || symbol["namespace"].as_str() == Some(member.declaring_type.as_str())
                     || member
