@@ -895,7 +895,6 @@ dependencies = [
  "lsp-server",
  "serde_json",
  "sha2",
- "url",
 ]
 
 [[package]]
