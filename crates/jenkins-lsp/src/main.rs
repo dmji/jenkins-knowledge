@@ -1244,7 +1244,7 @@ fn groovy_definition(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
                     &member.declaring_type,
                     &member.name,
                 ).ok()??;
-                let uri = url::Url::from_file_path(path).ok()?.to_string();
+                let uri = url::Url::from_file_path(&path).ok()?.to_string();
                 Some(json!({
                     "uri": uri,
                     "range": {
