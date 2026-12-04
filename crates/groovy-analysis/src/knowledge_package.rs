@@ -49,6 +49,20 @@ impl KnowledgePackageIndex {
         self.symbols.iter().find(|symbol| symbol["id"].as_str() == Some(id)).cloned()
     }
 
+    pub fn metadata_for_type(&self, name: &str) -> Option<&Value> {
+        self.symbols.iter().find(|symbol| {
+            symbol["kind"] == "class"
+                && (symbol["name"].as_str() == Some(name)
+                    || symbol["namespace"].as_str() == Some(name)
+                    || symbol["qualifiedName"].as_str() == Some(name))
+        })
+    }
+
+    pub fn source_for_type(&self, name: &str) -> Option<(String, String, Option<usize>)> {
+        let symbol = self.metadata_for_type(name)?;
+        self.source_for_symbol(symbol["id"].as_str()?)
+    }
+
     pub fn source_for_symbol(&self, id: &str) -> Option<(String, String, Option<usize>)> {
         let symbol = self.symbols.iter().find(|symbol| symbol["id"].as_str() == Some(id))?;
         let source_id = symbol["sourceId"].as_str()?;
