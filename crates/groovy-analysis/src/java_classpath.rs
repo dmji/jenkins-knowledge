@@ -47,7 +47,7 @@ impl JavaClasspathIndex {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
-        let (source, location) = render_java_stub(ty, path.clone());
+        let (source, location) = render_java_stub(ty);
         fs::write(&path, source).map_err(|error| error.to_string())?;
         let line = location
             .member_lines
@@ -84,7 +84,6 @@ impl JavaClasspathIndex {
 }
 #[derive(Clone, Debug)]
 struct JavaStubLocation {
-    path: PathBuf,
     type_line: u32,
     member_lines: HashMap<String, u32>,
 }
@@ -116,7 +115,7 @@ fn java_visibility(visibility: MemberVisibility) -> &'static str {
     }
 }
 
-fn render_java_stub(ty: &ExternalType, path: PathBuf) -> (String, JavaStubLocation) {
+fn render_java_stub(ty: &ExternalType) -> (String, JavaStubLocation) {
     let mut lines = Vec::new();
     if let Some((package, _)) = ty.qualified_name.rsplit_once('.') {
         lines.push(format!("package {package};"));
@@ -217,7 +216,6 @@ fn render_java_stub(ty: &ExternalType, path: PathBuf) -> (String, JavaStubLocati
     (
         lines.join("\n") + "\n",
         JavaStubLocation {
-            path,
             type_line,
             member_lines,
         },
