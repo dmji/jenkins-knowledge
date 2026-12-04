@@ -48,7 +48,14 @@ fn configure_java_classpath(
         }).collect::<Vec<_>>();
     let release = settings.get("javaTargetRelease").and_then(Value::as_u64)
         .and_then(|value| u16::try_from(value).ok()).unwrap_or(21);
-    let index = index_classpath(&paths, release);
+    let mut index = index_classpath(&paths, release);
+    let stub_root = std::env::temp_dir().join(format!(
+        "jenkins-knowledge-java-stubs-{}",
+        std::process::id()
+    ));
+    if let Err(message) = index.materialize_stubs(&stub_root) {
+        log(connection, format!("Java classpath stubs: {message}"), 2);
+    }
     for diagnostic in index.diagnostics() {
         log(connection, format!("Java classpath '{}': {}", diagnostic.path.display(), diagnostic.message), 2);
     }
@@ -1226,6 +1233,30 @@ fn groovy_definition(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
     let location = if let Some(symbol) = model.declaration_at(byte_offset) {
         Some((uri.to_owned(), symbol.clone()))
     } else if let Some(reference) = model.reference_at(byte_offset) {
+        if let Some(
+            groovy_analysis::MemberResolution::Resolved(members)
+            | groovy_analysis::MemberResolution::Ambiguous(members),
+        ) = &reference.external_resolution
+        {
+            let mut locations = members.iter().filter_map(|member| {
+                let (path, line) = index.java_classpath().definition_location(
+                    &member.declaring_type,
+                    &member.name,
+                )?;
+                let uri = url::Url::from_file_path(path).ok()?.to_string();
+                Some(json!({
+                    "uri": uri,
+                    "range": {
+                        "start": {"line": line, "character": 0},
+                        "end": {"line": line, "character": 0}
+                    }
+                }))
+            }).collect::<Vec<_>>();
+            locations.dedup();
+            if !locations.is_empty() {
+                return json!(locations);
+            }
+        }
         if reference.candidates.len() > 1 {
             return json!([]);
         }
