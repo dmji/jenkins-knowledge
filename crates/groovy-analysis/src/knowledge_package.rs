@@ -81,6 +81,11 @@ impl KnowledgePackageIndex {
             .collect()
     }
 
+    /// Whether catalog evidence explicitly marks a symbol as verified.
+    pub fn symbol_is_verified(&self, symbol: &Value) -> bool {
+        symbol["confidence"].as_str() == Some("verified")
+    }
+
     pub fn symbol_details(&self, id: &str) -> Option<Value> {
         self.symbols
             .iter()
