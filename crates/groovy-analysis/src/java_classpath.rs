@@ -290,8 +290,24 @@ fn parse_signature_type(bytes: &[u8], i: &mut usize) -> Option<String> {
                         *i += 1;
                         name.push('<'); name.push_str(&arguments.join(", ")); name.push('>');
                     }
-                    b'.' => { name.push('
-
+                    b'.' => { name.push(char::from(36)); *i += 1; }
+                    byte => { name.push(if byte == b'/' { '.' } else { byte as char }); *i += 1; }
+                }
+            }
+            Some(name)
+        }
+        b'B' => Some("byte".into()),
+        b'C' => Some("char".into()),
+        b'D' => Some("double".into()),
+        b'F' => Some("float".into()),
+        b'I' => Some("int".into()),
+        b'J' => Some("long".into()),
+        b'S' => Some("short".into()),
+        b'Z' => Some("boolean".into()),
+        b'V' => Some("void".into()),
+        _ => None,
+    }
+}
 fn skip_signature_type(bytes: &[u8], i: &mut usize) {
     match bytes.get(*i).copied() {
         Some(b'[') => { *i += 1; skip_signature_type(bytes, i); }
