@@ -581,6 +581,21 @@ mod tests {
     }
 
     #[test]
+    fn distinguishes_callable_shared_library_globals_from_global_value_reads() {
+        let index = fixture_index();
+        assert!(matches!(
+            index.resolve_unqualified("deployApp", ReferenceKind::MethodCall, Some(1), &[]),
+            MemberResolution::Resolved(members)
+                if members.iter().any(|member| member.kind == SymbolKind::Method)
+        ));
+        assert!(matches!(
+            index.resolve_unqualified("deployApp", ReferenceKind::Variable, None, &[]),
+            MemberResolution::Resolved(members)
+                if members.iter().any(|member| member.kind == SymbolKind::Property)
+        ));
+    }
+
+    #[test]
     fn filters_unqualified_symbols_by_declared_context_and_kind() {
         let index = fixture_index();
         let pipeline = vec!["pipeline".to_owned()];
