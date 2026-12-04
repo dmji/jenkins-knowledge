@@ -95,6 +95,10 @@ impl KnowledgePackageIndex {
     ) -> bool {
         let Some(symbol) = self.metadata_for_member(member) else { return true; };
         let kind = symbol["kind"].as_str().unwrap_or_default();
+        if kind == "method" && !member.declaring_type.starts_with("Jenkins Pipeline DSL")
+            && !member.declaring_type.starts_with("Shared Library:") {
+            return true;
+        }
         if !kinds.is_empty() && !kinds.iter().any(|candidate| candidate == kind) {
             if !(kind == "step" && kinds.iter().any(|candidate| candidate == "step")) {
                 return false;
@@ -309,6 +313,20 @@ mod tests {
         let index = fixture_index();
         assert!(matches!(index.resolve_unqualified("sh", Some(1), &[]), MemberResolution::Resolved(members)
             if members.iter().any(|member| member.kind == SymbolKind::Method)));
+    }
+
+    #[test]
+    fn filters_unqualified_symbols_by_declared_context_and_kind() {
+        let index = fixture_index();
+        let pipeline = vec!["pipeline".to_owned()];
+        let scripted = vec!["pipeline".to_owned(), "scripted".to_owned()];
+        let steps = vec!["pipeline".to_owned(), "steps".to_owned()];
+        let step_kinds = vec!["step".to_owned(), "global-variable".to_owned()];
+        let directive_kinds = vec!["declarative-directive".to_owned()];
+        assert!(!index.unqualified_members_for_context(&pipeline, &step_kinds).iter().any(|member| member.name == "sh"));
+        assert!(index.unqualified_members_for_context(&scripted, &step_kinds).iter().any(|member| member.name == "sh"));
+        assert!(index.unqualified_members_for_context(&steps, &step_kinds).iter().any(|member| member.name == "sh"));
+        assert!(index.unqualified_members_for_context(&pipeline, &directive_kinds).iter().any(|member| member.name == "agent"));
     }
 
     #[test]
