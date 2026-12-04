@@ -55,7 +55,7 @@ fn configure_java_classpath(
         }).collect::<Vec<_>>();
     let release = settings.get("javaTargetRelease").and_then(Value::as_u64)
         .and_then(|value| u16::try_from(value).ok()).unwrap_or(21);
-    let mut index = index_classpath(&paths, release);
+    let index = index_classpath(&paths, release);
     for diagnostic in index.diagnostics() {
         log(connection, format!("Java classpath '{}': {}", diagnostic.path.display(), diagnostic.message), 2);
     }
