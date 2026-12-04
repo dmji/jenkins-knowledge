@@ -26,45 +26,33 @@ pub struct JavaClasspathIndex {
     types: HashMap<String, ExternalType>,
     annotations: HashMap<String, Vec<String>>,
     diagnostics: Vec<ClasspathDiagnostic>,
-    stub_locations: HashMap<String, JavaStubLocation>,
 }
 impl JavaClasspathIndex {
-    /// Writes lightweight Java source stubs for IDE navigation. The stubs contain declarations only.
-    pub fn materialize_stubs(&mut self, root: &Path) -> Result<(), String> {
-        fs::create_dir_all(root).map_err(|error| error.to_string())?;
-        let mut locations = HashMap::new();
-        for ty in self.types.values() {
-            let mut relative = PathBuf::new();
-            for segment in ty.qualified_name.split('.') {
-                relative.push(sanitize_path_segment(segment));
-            }
-            relative.set_extension("java");
-            let path = root.join(relative);
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-            }
-            let (source, location) = render_java_stub(ty, path.clone());
-            fs::write(&path, source).map_err(|error| error.to_string())?;
-            locations.insert(ty.qualified_name.clone(), location);
-        }
-        self.stub_locations = locations;
-        Ok(())
-    }
-
-    /// Returns the generated source path and zero-based line for a class or member.
-    pub fn definition_location(
+    /// Materializes a declaration-only Java source file for one requested definition.
+    pub fn materialize_definition_stub(
         &self,
+        root: &Path,
         declaring_type: &str,
         member_name: &str,
-    ) -> Option<(&Path, u32)> {
-        let location = self.stub_locations.get(declaring_type)?;
-        let line = location
-            .member_lines
-            .get(member_name)
-            .copied()
-            .unwrap_or(location.type_line);
-        Some((location.path.as_path(), line))
+    ) -> Result<Option<(PathBuf, u32)>, String> {
+        let Some(ty) = self.types.get(declaring_type) else {
+            return Ok(None);
+        };
+        let mut relative = PathBuf::new();
+        for segment in ty.qualified_name.split('.') {
+            relative.push(sanitize_path_segment(segment));
+        }
+        relative.set_extension("java");
+        let path = root.join(relative);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        let (source, location) = render_java_stub(ty, path.clone());
+        fs::write(&path, source).map_err(|error| error.to_string())?;
+        let line = location.member_lines.get(member_name).copied().unwrap_or(location.type_line);
+        Ok(Some((path, line)))
     }
+
     pub fn diagnostics(&self) -> &[ClasspathDiagnostic] {
         &self.diagnostics
     }
