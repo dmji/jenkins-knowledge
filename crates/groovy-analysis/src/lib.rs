@@ -1884,9 +1884,9 @@ fn filter_external_call(
     let Some(argument_count) = argument_count else {
         return resolution;
     };
+    let ambiguous = matches!(&resolution, MemberResolution::Ambiguous(_));
     match resolution {
         MemberResolution::Resolved(members) | MemberResolution::Ambiguous(members) => {
-            let ambiguous = matches!(&resolution, MemberResolution::Ambiguous(_));
             let candidates = members
                 .into_iter()
                 .filter(|member| {
