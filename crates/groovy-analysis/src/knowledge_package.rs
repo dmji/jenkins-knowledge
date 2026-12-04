@@ -531,10 +531,29 @@ impl TypeProvider for KnowledgePackageIndex {
     fn resolve_unqualified(
         &self,
         name: &str,
+        kind: ReferenceKind,
         _argument_count: Option<usize>,
         _argument_types: &[Option<String>],
     ) -> MemberResolution {
         let members = self.unqualified.get(name).cloned().unwrap_or_default();
+        let members = match kind {
+            ReferenceKind::MethodCall => members
+                .into_iter()
+                .filter(|member| member.kind.is_callable())
+                .collect::<Vec<_>>(),
+            ReferenceKind::Variable => members
+                .into_iter()
+                .filter(|member| {
+                    self.metadata_for_member(member)
+                        .is_some_and(|symbol| symbol["kind"] == "global-variable")
+                })
+                .map(|mut member| {
+                    member.kind = SymbolKind::Property;
+                    member
+                })
+                .collect::<Vec<_>>(),
+            ReferenceKind::Type => Vec::new(),
+        };
         match members.len() {
             0 => MemberResolution::Unknown,
             _ => MemberResolution::Resolved(members),
@@ -556,7 +575,7 @@ mod tests {
     fn catalog_pipeline_steps_and_globals_are_unqualified_symbols() {
         let index = fixture_index();
         assert!(
-            matches!(index.resolve_unqualified("sh", Some(1), &[]), MemberResolution::Resolved(members)
+            matches!(index.resolve_unqualified("sh", ReferenceKind::MethodCall, Some(1), &[]), MemberResolution::Resolved(members)
             if members.iter().any(|member| member.kind == SymbolKind::Method))
         );
     }
