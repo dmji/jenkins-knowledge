@@ -1,4 +1,4 @@
-use groovy_analysis::{index_classpath, ExternalMember, SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
+use groovy_analysis::{index_classpath, ExternalMember, KnowledgePackageIndex, SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
 use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxRange, TextPosition};
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
@@ -32,6 +32,14 @@ fn open_runtime(settings: &Value, workspace_root: Option<&Path>) -> Result<Runti
         }
     }
     Ok(runtime)
+}
+
+fn configure_knowledge_package(index: &mut WorkspaceIndex, runtime: Option<&Runtime>) {
+    if let Some(runtime) = runtime {
+        index.set_knowledge_package(KnowledgePackageIndex::from_runtime(runtime));
+    } else {
+        index.clear_knowledge_package();
+    }
 }
 
 fn java_stub_root() -> PathBuf {
@@ -935,6 +943,13 @@ fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
     for member in external_members {
         entries.push((format!("java-classpath:{}", member.declaring_type), external_member_symbol(member)));
     }
+    if let Some(knowledge) = index.knowledge_package() {
+        for member in knowledge.unqualified_members() {
+            if prefix.is_empty() || member.name.starts_with(&prefix) {
+                entries.push(("knowledge-package".into(), external_member_symbol(member)));
+            }
+        }
+    }
 
     let mut seen = HashSet::new();
     entries.retain(|(_, symbol)| {
@@ -1110,6 +1125,50 @@ fn indexed_symbol_for_reference(
     None
 }
 
+fn knowledge_symbol_markdown(symbol: &Value, profile: &str) -> String {
+    let kind = symbol["kind"].as_str().unwrap_or("catalog symbol");
+    let name = symbol["name"].as_str().unwrap_or("unknown");
+    let signature = symbol["signature"].as_str().unwrap_or(name);
+    let mut markdown = format!("**Jenkins Knowledge {kind}**\n\n`{signature}`\n\nProfile: `{profile}`");
+    if let Some(description) = symbol["description"].as_str().filter(|value| !value.is_empty()) {
+        markdown.push_str(&format!("\n\n{description}"));
+    }
+    if let Some(confidence) = symbol["confidence"].as_str() {
+        markdown.push_str(&format!("\n\n**Confidence:** {confidence}"));
+    }
+    if let Some(status) = symbol["availability"]["status"].as_str() {
+        markdown.push_str(&format!("\n\n**Availability:** {status}"));
+        if let Some(plugins) = symbol["availability"]["pluginSourceIds"].as_array() {
+            let names = plugins.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+            if !names.is_empty() { markdown.push_str(&format!(" (plugins: {names})")); }
+        }
+    }
+    if let Some(contexts) = symbol["contexts"].as_array() {
+        let values = contexts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+        if !values.is_empty() { markdown.push_str(&format!("\n\n**Contexts:** {values}")); }
+    }
+    if let Some(constraints) = symbol["executionConstraints"].as_object() {
+        let mut values = Vec::new();
+        for key in ["cps", "sandbox"] {
+            if let Some(value) = constraints.get(key).and_then(Value::as_str) {
+                values.push(format!("{key}: {value}"));
+            }
+        }
+        if !values.is_empty() { markdown.push_str(&format!("\n\n**Execution constraints:** {}", values.join(", "))); }
+    }
+    if let Some(provenance) = symbol["provenance"].as_array() {
+        let values = provenance.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+        if !values.is_empty() { markdown.push_str(&format!("\n\n**Provenance:** {values}")); }
+    }
+    if let Some(evidence) = symbol["evidence"].as_array() {
+        let values = evidence.iter().map(|item| {
+            format!("{} ({})", item["kind"].as_str().unwrap_or("evidence"), item["confidence"].as_str().unwrap_or("unknown"))
+        }).collect::<Vec<_>>().join(", ");
+        if !values.is_empty() { markdown.push_str(&format!("\n\n**Evidence:** {values}")); }
+    }
+    markdown
+}
+
 fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, character: usize) -> Value {
     let Some(model) = semantic_model(index, uri, text) else { return Value::Null; };
     let byte_offset = position_to_byte(
@@ -1125,6 +1184,11 @@ fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, char
         groovy_analysis::MemberResolution::Resolved(members)
         | groovy_analysis::MemberResolution::Ambiguous(members),
     ) = &reference.external_resolution {
+        if let (Some(member), Some(knowledge)) = (members.first(), index.knowledge_package()) {
+            if let Some(symbol) = knowledge.metadata_for_member(member) {
+                return json!({"contents":{"kind":"markdown","value":knowledge_symbol_markdown(symbol, knowledge.profile())}});
+            }
+        }
         if !members.is_empty()
             && index.java_classpath().types().any(|ty| ty.qualified_name == members[0].declaring_type)
         {
@@ -1238,6 +1302,17 @@ fn groovy_definition(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
             | groovy_analysis::MemberResolution::Ambiguous(members),
         ) = &reference.external_resolution
         {
+            if let (Some(member), Some(knowledge)) = (members.first(), index.knowledge_package()) {
+                if let Some((path, _, line)) = knowledge.source_for_member(member) {
+                    if let Ok(uri) = url::Url::from_file_path(PathBuf::from(path)) {
+                        let line = line.unwrap_or(1).saturating_sub(1) as u32;
+                        return json!([{"uri":uri.to_string(),"range":{
+                            "start":{"line":line,"character":0},
+                            "end":{"line":line,"character":0}
+                        }}]);
+                    }
+                }
+            }
             let mut locations = members.iter().filter_map(|member| {
                 let (path, line) = index.java_classpath().materialize_definition_stub(
                     &java_stub_root(),
@@ -1794,6 +1869,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
         Err(error) => { log(&connection, error.to_string(), 1); None }
     };
     let mut workspace_index = root.as_deref().map(index_workspace).unwrap_or_default();
+    configure_knowledge_package(&mut workspace_index, runtime.as_ref());
     configure_java_classpath(&mut workspace_index, initialization.get("initializationOptions").unwrap_or(&Value::Null), root.as_deref(), &connection);
     let mut documents: HashMap<String, String> = HashMap::new();
 
@@ -1803,6 +1879,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                 match select_runtime(settings(&request.params), &mut runtime, root.as_deref()) {
                     Ok(profile) => {
                         log(&connection, format!("Loaded Knowledge Package profile '{profile}'"), 3);
+                        configure_knowledge_package(&mut workspace_index, runtime.as_ref());
                         for (uri, text) in &documents { publish_diagnostics(&connection, uri, runtime.as_ref(), text); }
                         connection.sender.send(Message::Response(Response::new_ok(
                             request.id, json!({"status":"loaded","profile":profile})
@@ -1810,6 +1887,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     }
                     Err(error) => {
                         log(&connection, error.clone(), 1);
+                        configure_knowledge_package(&mut workspace_index, None);
                         for (uri, text) in &documents { publish_diagnostics(&connection, uri, None, text); }
                         connection.sender.send(Message::Response(Response::new_err(
                             request.id, lsp_server::ErrorCode::InvalidParams as i32, error
@@ -1875,6 +1953,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         Ok(profile) => log(&connection, format!("Loaded Knowledge Package profile '{profile}'"), 3),
                         Err(error) => log(&connection, error, 1),
                     }
+                    configure_knowledge_package(&mut workspace_index, runtime.as_ref());
                     for (uri, text) in &documents { publish_diagnostics(&connection, uri, runtime.as_ref(), text); }
                 }
                 _ => {}
