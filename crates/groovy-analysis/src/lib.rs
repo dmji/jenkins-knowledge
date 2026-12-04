@@ -9,7 +9,9 @@ use std::collections::{HashMap, HashSet};
 use groovy_syntax::{GroovyDocument, PositionEncoding, SyntaxNode, SyntaxRange};
 
 pub mod java_classpath;
+pub mod knowledge_package;
 pub use java_classpath::{index_classpath, ClasspathDiagnostic, JavaClasspathIndex};
+pub use knowledge_package::KnowledgePackageIndex;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum SymbolKind {
@@ -123,6 +125,15 @@ pub struct ExternalType {
 
 pub trait TypeProvider {
     fn find_type(&self, name: &str) -> Vec<ExternalType>;
+
+    fn resolve_unqualified(
+        &self,
+        _name: &str,
+        _argument_count: Option<usize>,
+        _argument_types: &[Option<String>],
+    ) -> MemberResolution {
+        MemberResolution::Unknown
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1246,6 +1257,9 @@ impl Builder<'_> {
                             resolution
                         })
                     }
+                    (Some(provider), None, _) => Some(provider.resolve_unqualified(
+                        &name, argument_count, &argument_types,
+                    )),
                     _ => None,
                 };
                 (receiver_type, resolution)
@@ -2067,6 +2081,7 @@ pub struct IndexedSymbol {
 #[derive(Default)]
 pub struct WorkspaceIndex {
     java_classpath: JavaClasspathIndex,
+    knowledge_package: Option<KnowledgePackageIndex>,
     documents: HashMap<String, SemanticModel>,
     classes_by_name: HashMap<String, Vec<IndexedSymbol>>,
     classes_by_qualified_name: HashMap<String, Vec<IndexedSymbol>>,
@@ -2082,6 +2097,14 @@ impl WorkspaceIndex {
         &self.java_classpath
     }
 
+    pub fn set_knowledge_package(&mut self, index: KnowledgePackageIndex) {
+        self.knowledge_package = Some(index);
+    }
+
+    pub fn knowledge_package(&self) -> Option<&KnowledgePackageIndex> {
+        self.knowledge_package.as_ref()
+    }
+
     pub fn external_members_at(&self, source: &str, byte_offset: usize) -> Vec<ExternalMember> {
         let Ok(document) = GroovyDocument::new(source, PositionEncoding::Utf16) else {
             return Vec::new();
@@ -2095,6 +2118,7 @@ impl WorkspaceIndex {
     {
         let mut index = Self {
             java_classpath: JavaClasspathIndex::default(),
+            knowledge_package: None,
             documents: documents.into_iter().collect(),
             classes_by_name: HashMap::new(),
             classes_by_qualified_name: HashMap::new(),
@@ -2295,7 +2319,21 @@ impl TypeProvider for WorkspaceIndex {
             })
             .collect::<Vec<_>>();
         types.extend(self.java_classpath.find_type(name));
+        if let Some(knowledge) = &self.knowledge_package {
+            types.extend(knowledge.find_type(name));
+        }
         types
+    }
+
+    fn resolve_unqualified(
+        &self,
+        name: &str,
+        argument_count: Option<usize>,
+        argument_types: &[Option<String>],
+    ) -> MemberResolution {
+        self.knowledge_package.as_ref().map_or(MemberResolution::Unknown, |knowledge| {
+            knowledge.resolve_unqualified(name, argument_count, argument_types)
+        })
     }
 }
 
