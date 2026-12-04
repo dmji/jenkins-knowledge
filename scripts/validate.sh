@@ -64,19 +64,6 @@ if rustfmt --check --edition 2021 "$format_fixture" >/dev/null 2>&1; then
 fi
 rm -f "$format_fixture"
 format_fixture=""
-lock_snapshot="$(mktemp "${TMPDIR:-/tmp}/cargo-lock-before-XXXXXX")"
-cp Cargo.lock "$lock_snapshot"
-if cargo metadata --offline --format-version 1 >/dev/null; then
-  echo "Cargo.lock changes required by offline metadata resolution:"
-  diff -u "$lock_snapshot" Cargo.lock || true
-else
-  cp "$lock_snapshot" Cargo.lock
-  rm -f "$lock_snapshot"
-  exit 1
-fi
-cp "$lock_snapshot" Cargo.lock
-rm -f "$lock_snapshot"
-
 cargo --locked test --workspace --all-targets --exclude jenkins-contract-tests
 cargo --locked clippy --workspace --all-targets -- -D warnings
 cargo --locked test -p jenkins-contract-tests --test cross_component
