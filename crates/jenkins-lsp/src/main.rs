@@ -2137,7 +2137,12 @@ fn handle_request(
             let jenkinsfile = is_jenkinsfile_uri(uri);
             let shared_library = !jenkinsfile && is_shared_library_document(runtime, uri, workspace_root);
             if jenkinsfile || shared_library {
-                signature_help(runtime, text, line, character, shared_library)
+                let semantic = groovy_signature_help(workspace_index, text, line, character);
+                if semantic.is_null() {
+                    signature_help(runtime, text, line, character, shared_library)
+                } else {
+                    semantic
+                }
             } else if is_groovy_document_uri(uri) {
                 groovy_signature_help(workspace_index, text, line, character)
             } else { Value::Null }
