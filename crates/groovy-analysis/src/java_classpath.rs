@@ -49,7 +49,11 @@ impl JavaClasspathIndex {
         }
         let (source, location) = render_java_stub(ty, path.clone());
         fs::write(&path, source).map_err(|error| error.to_string())?;
-        let line = location.member_lines.get(member_name).copied().unwrap_or(location.type_line);
+        let line = location
+            .member_lines
+            .get(member_name)
+            .copied()
+            .unwrap_or(location.type_line);
         Ok(Some((path, line)))
     }
 
@@ -96,7 +100,11 @@ fn sanitize_path_segment(value: &str) -> String {
             }
         })
         .collect::<String>();
-    if sanitized.is_empty() { "_".to_owned() } else { sanitized }
+    if sanitized.is_empty() {
+        "_".to_owned()
+    } else {
+        sanitized
+    }
 }
 
 fn java_visibility(visibility: MemberVisibility) -> &'static str {
@@ -114,7 +122,11 @@ fn render_java_stub(ty: &ExternalType, path: PathBuf) -> (String, JavaStubLocati
         lines.push(format!("package {package};"));
         lines.push(String::new());
     }
-    let simple_name = ty.qualified_name.rsplit('.').next().unwrap_or(&ty.qualified_name);
+    let simple_name = ty
+        .qualified_name
+        .rsplit('.')
+        .next()
+        .unwrap_or(&ty.qualified_name);
     let generic_parameters = if ty.type_parameters.is_empty() {
         String::new()
     } else {
@@ -128,12 +140,25 @@ fn render_java_stub(ty: &ExternalType, path: PathBuf) -> (String, JavaStubLocati
     };
     let mut declaration = format!("public {declaration_kind} {simple_name}{generic_parameters}");
     if matches!(ty.kind, ExternalTypeKind::Class | ExternalTypeKind::Record) {
-        if let Some(parent) = ty.super_class.as_deref().filter(|parent| *parent != "java.lang.Object") {
+        if let Some(parent) = ty
+            .super_class
+            .as_deref()
+            .filter(|parent| *parent != "java.lang.Object")
+        {
             declaration.push_str(&format!(" extends {parent}"));
         }
     }
     if !ty.interfaces.is_empty() {
-        declaration.push_str(if matches!(ty.kind, ExternalTypeKind::Interface | ExternalTypeKind::Trait) { " extends " } else { " implements " });
+        declaration.push_str(
+            if matches!(
+                ty.kind,
+                ExternalTypeKind::Interface | ExternalTypeKind::Trait
+            ) {
+                " extends "
+            } else {
+                " implements "
+            },
+        );
         declaration.push_str(&ty.interfaces.join(", "));
     }
     let type_line = lines.len() as u32;
@@ -146,13 +171,18 @@ fn render_java_stub(ty: &ExternalType, path: PathBuf) -> (String, JavaStubLocati
         let line = lines.len() as u32;
         let access = java_visibility(member.visibility);
         let static_modifier = if member.is_static { "static " } else { "" };
-        let parameters = member.parameters.iter().map(|parameter| {
-            format!(
-                "{} {}",
-                parameter.type_name.as_deref().unwrap_or("java.lang.Object"),
-                sanitize_path_segment(&parameter.name)
-            )
-        }).collect::<Vec<_>>().join(", ");
+        let parameters = member
+            .parameters
+            .iter()
+            .map(|parameter| {
+                format!(
+                    "{} {}",
+                    parameter.type_name.as_deref().unwrap_or("java.lang.Object"),
+                    sanitize_path_segment(&parameter.name)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
         let source_line = match member.kind {
             SymbolKind::Field | SymbolKind::Property => format!(
                 "    {access}{static_modifier}{} {};",
@@ -162,10 +192,21 @@ fn render_java_stub(ty: &ExternalType, path: PathBuf) -> (String, JavaStubLocati
             SymbolKind::Constructor => format!("    {access}{}({parameters}) {{}}", simple_name),
             _ => {
                 let return_type = member.type_name.as_deref().unwrap_or("void");
-                if matches!(ty.kind, ExternalTypeKind::Interface | ExternalTypeKind::Trait | ExternalTypeKind::Annotation) {
-                    format!("    {access}{static_modifier}{return_type} {}({parameters});", member.name)
+                if matches!(
+                    ty.kind,
+                    ExternalTypeKind::Interface
+                        | ExternalTypeKind::Trait
+                        | ExternalTypeKind::Annotation
+                ) {
+                    format!(
+                        "    {access}{static_modifier}{return_type} {}({parameters});",
+                        member.name
+                    )
                 } else {
-                    format!("    {access}{static_modifier}{return_type} {}({parameters}) {{}}", member.name)
+                    format!(
+                        "    {access}{static_modifier}{return_type} {}({parameters}) {{}}",
+                        member.name
+                    )
                 }
             }
         };
@@ -173,7 +214,14 @@ fn render_java_stub(ty: &ExternalType, path: PathBuf) -> (String, JavaStubLocati
         lines.push(source_line);
     }
     lines.push("}".to_owned());
-    (lines.join("\n") + "\n", JavaStubLocation { path, type_line, member_lines })
+    (
+        lines.join("\n") + "\n",
+        JavaStubLocation {
+            path,
+            type_line,
+            member_lines,
+        },
+    )
 }
 
 impl TypeProvider for JavaClasspathIndex {
@@ -1164,7 +1212,14 @@ mod tests {
         let index = index_classpath(&[class_path], 21);
         let ty = index.find_type("demo.Widget");
         assert_eq!(ty.len(), 1);
-        assert_eq!(ty[0].members.iter().filter(|member| member.name == "run").count(), 2);
+        assert_eq!(
+            ty[0]
+                .members
+                .iter()
+                .filter(|member| member.name == "run")
+                .count(),
+            2
+        );
 
         let stub_root = root.join("stubs");
         let (stub_path, line) = index
