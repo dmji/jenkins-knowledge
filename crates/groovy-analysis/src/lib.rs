@@ -129,6 +129,7 @@ pub trait TypeProvider {
     fn resolve_unqualified(
         &self,
         _name: &str,
+        _kind: ReferenceKind,
         _argument_count: Option<usize>,
         _argument_types: &[Option<String>],
     ) -> MemberResolution {
@@ -1257,9 +1258,9 @@ impl Builder<'_> {
                             resolution
                         })
                     }
-                    (Some(provider), None, _) => {
-                        Some(provider.resolve_unqualified(&name, argument_count, &argument_types))
-                    }
+                    (Some(provider), None, _) => Some(provider.resolve_unqualified(
+                        &name, kind, argument_count, &argument_types,
+                    )),
                     _ => None,
                 };
                 (receiver_type, resolution)
@@ -2337,13 +2338,14 @@ impl TypeProvider for WorkspaceIndex {
     fn resolve_unqualified(
         &self,
         name: &str,
+        kind: ReferenceKind,
         argument_count: Option<usize>,
         argument_types: &[Option<String>],
     ) -> MemberResolution {
         self.knowledge_package
             .as_ref()
             .map_or(MemberResolution::Unknown, |knowledge| {
-                knowledge.resolve_unqualified(name, argument_count, argument_types)
+                knowledge.resolve_unqualified(name, kind, argument_count, argument_types)
             })
     }
 }
