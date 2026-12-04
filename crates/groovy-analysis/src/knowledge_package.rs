@@ -192,10 +192,16 @@ impl KnowledgePackageIndex {
         {
             return true;
         }
-        if !kinds.is_empty() && !kinds.iter().any(|candidate| candidate == kind) {
-            if !(kind == "step" && kinds.iter().any(|candidate| candidate == "step")) {
-                return false;
-            }
+        let unqualified_library_method = kind == "method"
+            && (member.declaring_type.starts_with("Shared Library:")
+                || member.declaring_type.starts_with("Jenkins Knowledge:"));
+        if !kinds.is_empty()
+            && !kinds.iter().any(|candidate| candidate == kind)
+            && !(kind == "step" && kinds.iter().any(|candidate| candidate == "step"))
+            && !(unqualified_library_method
+                && kinds.iter().any(|candidate| candidate == "global-variable"))
+        {
+            return false;
         }
         let declared = symbol["contexts"]
             .as_array()
