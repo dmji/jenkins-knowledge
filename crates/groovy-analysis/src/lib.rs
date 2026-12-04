@@ -1885,12 +1885,8 @@ fn filter_external_call(
         return resolution;
     };
     match resolution {
-        resolution @ (MemberResolution::Resolved(_) | MemberResolution::Ambiguous(_)) => {
-            let ambiguous = matches!(resolution, MemberResolution::Ambiguous(_));
-            let members = match resolution {
-                MemberResolution::Resolved(members) | MemberResolution::Ambiguous(members) => members,
-                MemberResolution::Unknown => unreachable!(),
-            };
+        MemberResolution::Resolved(members) | MemberResolution::Ambiguous(members) => {
+            let ambiguous = matches!(&resolution, MemberResolution::Ambiguous(_));
             let candidates = members
                 .into_iter()
                 .filter(|member| {
