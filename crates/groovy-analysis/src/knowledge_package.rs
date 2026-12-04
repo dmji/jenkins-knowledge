@@ -210,6 +210,16 @@ impl KnowledgePackageIndex {
                 }
                 self.member_from_symbol(&property, Some(&qualified_name))
             })).collect::<Vec<_>>();
+            let declaration = class["signature"].as_str().unwrap_or_default();
+            let declared_super = declaration.split_once("extends ").map(|(_, rest)| {
+                rest.split(" implements ").next().unwrap_or(rest).trim().to_owned()
+            }).filter(|name| !name.is_empty());
+            let declared_interfaces = declaration.split_once("implements ").map(|(_, rest)| {
+                rest.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect::<Vec<_>>()
+            }).unwrap_or_default();
+            let interfaces = class["interfaces"].as_array().map(|items| {
+                items.iter().filter_map(Value::as_str).map(str::to_owned).collect()
+            }).unwrap_or(declared_interfaces);
             let ty = ExternalType {
                 qualified_name: qualified_name.clone(),
                 kind: match class["typeKind"].as_str() {
@@ -219,8 +229,8 @@ impl KnowledgePackageIndex {
                     Some("record") => ExternalTypeKind::Record,
                     _ => ExternalTypeKind::Class,
                 },
-                super_class: class["superClass"].as_str().map(str::to_owned),
-                interfaces: class["interfaces"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
+                super_class: class["superClass"].as_str().map(str::to_owned).or(declared_super),
+                interfaces,
                 type_parameters: class["typeParameters"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
                 members,
             };
