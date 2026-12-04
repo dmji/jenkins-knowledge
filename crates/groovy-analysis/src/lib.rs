@@ -2362,7 +2362,8 @@ impl TypeProvider for WorkspaceIndex {
     fn classify_members(&self, members: Vec<ExternalMember>) -> MemberResolution {
         if self.knowledge_package.as_ref().is_some_and(|knowledge| {
             members.iter().any(|member| {
-                knowledge.metadata_for_member(member)
+                knowledge
+                    .metadata_for_member(member)
                     .is_some_and(|symbol| !knowledge.symbol_is_verified(symbol))
             })
         }) {
