@@ -844,6 +844,7 @@ fn descriptor_type(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flate2::write::DeflateEncoder;
     use std::io::Write;
 
     fn u16be(bytes: &mut Vec<u8>, value: u16) {
