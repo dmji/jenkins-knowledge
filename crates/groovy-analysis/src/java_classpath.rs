@@ -26,8 +26,45 @@ pub struct JavaClasspathIndex {
     types: HashMap<String, ExternalType>,
     annotations: HashMap<String, Vec<String>>,
     diagnostics: Vec<ClasspathDiagnostic>,
+    stub_locations: HashMap<String, JavaStubLocation>,
 }
 impl JavaClasspathIndex {
+    /// Writes lightweight Java source stubs for IDE navigation. The stubs contain declarations only.
+    pub fn materialize_stubs(&mut self, root: &Path) -> Result<(), String> {
+        fs::create_dir_all(root).map_err(|error| error.to_string())?;
+        let mut locations = HashMap::new();
+        for ty in self.types.values() {
+            let mut relative = PathBuf::new();
+            for segment in ty.qualified_name.split('.') {
+                relative.push(sanitize_path_segment(segment));
+            }
+            relative.set_extension("java");
+            let path = root.join(relative);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+            }
+            let (source, location) = render_java_stub(ty, path.clone());
+            fs::write(&path, source).map_err(|error| error.to_string())?;
+            locations.insert(ty.qualified_name.clone(), location);
+        }
+        self.stub_locations = locations;
+        Ok(())
+    }
+
+    /// Returns the generated source path and zero-based line for a class or member.
+    pub fn definition_location(
+        &self,
+        declaring_type: &str,
+        member_name: &str,
+    ) -> Option<(&Path, u32)> {
+        let location = self.stub_locations.get(declaring_type)?;
+        let line = location
+            .member_lines
+            .get(member_name)
+            .copied()
+            .unwrap_or(location.type_line);
+        Some((location.path.as_path(), line))
+    }
     pub fn diagnostics(&self) -> &[ClasspathDiagnostic] {
         &self.diagnostics
     }
@@ -53,6 +90,104 @@ impl JavaClasspathIndex {
         }
     }
 }
+#[derive(Clone, Debug)]
+struct JavaStubLocation {
+    path: PathBuf,
+    type_line: u32,
+    member_lines: HashMap<String, u32>,
+}
+
+fn sanitize_path_segment(value: &str) -> String {
+    let sanitized = value
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '_' | '$') {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>();
+    if sanitized.is_empty() { "_".to_owned() } else { sanitized }
+}
+
+fn java_visibility(visibility: MemberVisibility) -> &'static str {
+    match visibility {
+        MemberVisibility::Public => "public ",
+        MemberVisibility::Protected => "protected ",
+        MemberVisibility::Private => "private ",
+        MemberVisibility::Package => "",
+    }
+}
+
+fn render_java_stub(ty: &ExternalType, path: PathBuf) -> (String, JavaStubLocation) {
+    let mut lines = Vec::new();
+    if let Some((package, _)) = ty.qualified_name.rsplit_once('.') {
+        lines.push(format!("package {package};"));
+        lines.push(String::new());
+    }
+    let simple_name = ty.qualified_name.rsplit('.').next().unwrap_or(&ty.qualified_name);
+    let generic_parameters = if ty.type_parameters.is_empty() {
+        String::new()
+    } else {
+        format!("<{}>", ty.type_parameters.join(", "))
+    };
+    let declaration_kind = match ty.kind {
+        ExternalTypeKind::Interface => "interface",
+        ExternalTypeKind::Annotation => "@interface",
+        ExternalTypeKind::Enum => "enum",
+        ExternalTypeKind::Class | ExternalTypeKind::Record => "class",
+    };
+    let mut declaration = format!("public {declaration_kind} {simple_name}{generic_parameters}");
+    if matches!(ty.kind, ExternalTypeKind::Class | ExternalTypeKind::Record) {
+        if let Some(parent) = ty.super_class.as_deref().filter(|parent| *parent != "java.lang.Object") {
+            declaration.push_str(&format!(" extends {parent}"));
+        }
+    }
+    if !ty.interfaces.is_empty() {
+        declaration.push_str(if ty.kind == ExternalTypeKind::Interface { " extends " } else { " implements " });
+        declaration.push_str(&ty.interfaces.join(", "));
+    }
+    let type_line = lines.len() as u32;
+    lines.push(format!("{declaration} {{"));
+    if ty.kind == ExternalTypeKind::Enum {
+        lines.push("    ;".to_owned());
+    }
+    let mut member_lines = HashMap::new();
+    for member in &ty.members {
+        let line = lines.len() as u32;
+        let access = java_visibility(member.visibility);
+        let static_modifier = if member.is_static { "static " } else { "" };
+        let parameters = member.parameters.iter().map(|parameter| {
+            format!(
+                "{} {}",
+                parameter.type_name.as_deref().unwrap_or("java.lang.Object"),
+                sanitize_path_segment(&parameter.name)
+            )
+        }).collect::<Vec<_>>().join(", ");
+        let source_line = match member.kind {
+            SymbolKind::Field | SymbolKind::Property => format!(
+                "    {access}{static_modifier}{} {};",
+                member.type_name.as_deref().unwrap_or("java.lang.Object"),
+                member.name
+            ),
+            SymbolKind::Constructor => format!("    {access}{}({parameters}) {{}}", simple_name),
+            _ => {
+                let return_type = member.type_name.as_deref().unwrap_or("void");
+                if matches!(ty.kind, ExternalTypeKind::Interface | ExternalTypeKind::Annotation) {
+                    format!("    {access}{static_modifier}{return_type} {}({parameters});", member.name)
+                } else {
+                    format!("    {access}{static_modifier}{return_type} {}({parameters}) {{}}", member.name)
+                }
+            }
+        };
+        member_lines.entry(member.name.clone()).or_insert(line);
+        lines.push(source_line);
+    }
+    lines.push("}".to_owned());
+    (lines.join("\n") + "\n", JavaStubLocation { path, type_line, member_lines })
+}
+
 impl TypeProvider for JavaClasspathIndex {
     fn find_type(&self, name: &str) -> Vec<ExternalType> {
         if let Some(ty) = self.types.get(name) {
