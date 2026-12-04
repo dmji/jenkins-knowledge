@@ -583,6 +583,15 @@ mod tests {
     }
 
     #[test]
+    fn indexes_catalog_classes_by_simple_and_provenance_names() {
+        let index = fixture_index();
+        let qualified = "org.jenkinsci.plugins.workflow.steps.durable_task.ShellStep";
+        assert_eq!(index.find_type("ShellStep").len(), 1);
+        assert_eq!(index.find_type(qualified).len(), 1);
+        assert!(index.metadata_for_type(qualified).is_some());
+    }
+
+    #[test]
     fn catalog_pipeline_steps_and_globals_are_unqualified_symbols() {
         let index = fixture_index();
         assert!(
