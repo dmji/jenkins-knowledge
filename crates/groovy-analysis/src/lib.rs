@@ -135,6 +135,10 @@ pub trait TypeProvider {
     ) -> MemberResolution {
         MemberResolution::Unknown
     }
+
+    fn classify_members(&self, members: Vec<ExternalMember>) -> MemberResolution {
+        MemberResolution::Resolved(members)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -240,10 +244,10 @@ pub fn resolve_members(
                     .cmp(&right.signature)
                     .then_with(|| left.declaring_type.cmp(&right.declaring_type))
             });
-            return if ambiguous_callables || found.len() > 1 {
+            return if ambiguous_callables {
                 MemberResolution::Ambiguous(found)
             } else {
-                MemberResolution::Resolved(found)
+                provider.classify_members(found)
             };
         }
 
@@ -280,7 +284,7 @@ pub fn resolve_members(
     if ambiguous_callables || ambiguous_parent {
         MemberResolution::Ambiguous(inherited_callables)
     } else {
-        MemberResolution::Resolved(inherited_callables)
+        provider.classify_members(inherited_callables)
     }
 }
 
@@ -1401,7 +1405,7 @@ impl Builder<'_> {
             })
             .unwrap_or_default();
         let resolution = filter_external_call(
-            MemberResolution::Resolved(constructors),
+            provider.classify_members(constructors),
             Some(argument_count),
             &argument_types,
         );
@@ -1881,7 +1885,12 @@ fn filter_external_call(
         return resolution;
     };
     match resolution {
-        MemberResolution::Resolved(members) | MemberResolution::Ambiguous(members) => {
+        resolution @ (MemberResolution::Resolved(_) | MemberResolution::Ambiguous(_)) => {
+            let ambiguous = matches!(resolution, MemberResolution::Ambiguous(_));
+            let members = match resolution {
+                MemberResolution::Resolved(members) | MemberResolution::Ambiguous(members) => members,
+                MemberResolution::Unknown => unreachable!(),
+            };
             let candidates = members
                 .into_iter()
                 .filter(|member| {
@@ -1891,6 +1900,8 @@ fn filter_external_call(
                 .collect::<Vec<_>>();
             if candidates.is_empty() {
                 MemberResolution::Unknown
+            } else if ambiguous {
+                MemberResolution::Ambiguous(candidates)
             } else {
                 MemberResolution::Resolved(candidates)
             }
@@ -2350,6 +2361,19 @@ impl TypeProvider for WorkspaceIndex {
             .map_or(MemberResolution::Unknown, |knowledge| {
                 knowledge.resolve_unqualified(name, kind, argument_count, argument_types)
             })
+    }
+
+    fn classify_members(&self, members: Vec<ExternalMember>) -> MemberResolution {
+        if self.knowledge_package.as_ref().is_some_and(|knowledge| {
+            members.iter().any(|member| {
+                knowledge.metadata_for_member(member)
+                    .is_some_and(|symbol| !knowledge.symbol_is_verified(symbol))
+            })
+        }) {
+            MemberResolution::Ambiguous(members)
+        } else {
+            MemberResolution::Resolved(members)
+        }
     }
 }
 
