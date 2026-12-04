@@ -34,6 +34,13 @@ fn open_runtime(settings: &Value, workspace_root: Option<&Path>) -> Result<Runti
     Ok(runtime)
 }
 
+fn java_stub_root() -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "jenkins-knowledge-java-stubs-{}",
+        std::process::id()
+    ))
+}
+
 fn configure_java_classpath(
     workspace_index: &mut WorkspaceIndex,
     settings: &Value,
@@ -49,13 +56,6 @@ fn configure_java_classpath(
     let release = settings.get("javaTargetRelease").and_then(Value::as_u64)
         .and_then(|value| u16::try_from(value).ok()).unwrap_or(21);
     let mut index = index_classpath(&paths, release);
-    let stub_root = std::env::temp_dir().join(format!(
-        "jenkins-knowledge-java-stubs-{}",
-        std::process::id()
-    ));
-    if let Err(message) = index.materialize_stubs(&stub_root) {
-        log(connection, format!("Java classpath stubs: {message}"), 2);
-    }
     for diagnostic in index.diagnostics() {
         log(connection, format!("Java classpath '{}': {}", diagnostic.path.display(), diagnostic.message), 2);
     }
@@ -1239,10 +1239,11 @@ fn groovy_definition(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
         ) = &reference.external_resolution
         {
             let mut locations = members.iter().filter_map(|member| {
-                let (path, line) = index.java_classpath().definition_location(
+                let (path, line) = index.java_classpath().materialize_definition_stub(
+                    &java_stub_root(),
                     &member.declaring_type,
                     &member.name,
-                )?;
+                ).ok()??;
                 let uri = url::Url::from_file_path(path).ok()?.to_string();
                 Some(json!({
                     "uri": uri,
