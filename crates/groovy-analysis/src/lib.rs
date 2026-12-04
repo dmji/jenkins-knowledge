@@ -1280,6 +1280,11 @@ impl Builder<'_> {
                 )
             };
             let resolved_symbol = (candidates.len() == 1).then(|| candidates[0]);
+            let external_resolution = if candidates.is_empty() {
+                external_resolution
+            } else {
+                None
+            };
             self.model.references.push(Reference {
                 name,
                 kind,
