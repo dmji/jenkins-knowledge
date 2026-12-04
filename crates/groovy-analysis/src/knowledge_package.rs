@@ -92,6 +92,11 @@ impl KnowledgePackageIndex {
         })
     }
 
+    pub fn source_for_member(&self, member: &ExternalMember) -> Option<(String, String, Option<usize>)> {
+        let symbol = self.metadata_for_member(member)?;
+        self.source_for_symbol(symbol["id"].as_str()?)
+    }
+
     fn from_catalog(profile: &str, catalog: Value) -> Self {
         let sources = catalog["sources"].as_array().into_iter().flatten().filter_map(|source| {
             source["id"].as_str().map(|id| (id.to_owned(), source.clone()))
