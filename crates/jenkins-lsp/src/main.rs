@@ -734,8 +734,12 @@ fn groovy_signature_help(index: &WorkspaceIndex, text: &str, line: usize, charac
         let parameters = member.parameters.iter().map(|parameter| json!({
             "label": format!("{} {}", parameter.type_name.as_deref().unwrap_or("def"), parameter.name)
         })).collect::<Vec<_>>();
+        let documentation = index.knowledge_package()
+            .and_then(|knowledge| knowledge.metadata_for_member(member)
+                .map(|symbol| knowledge_symbol_markdown(symbol, knowledge.profile())))
+            .unwrap_or_else(|| format!("Java classpath member declared in `{}`", member.declaring_type));
         json!({"label":label,"parameters":parameters,"documentation":{
-            "kind":"markdown","value":format!("Java classpath member declared in `{}`",member.declaring_type)
+            "kind":"markdown","value":documentation
         }})
     }).collect::<Vec<_>>();
     if signatures.is_empty() { return Value::Null; }
@@ -1180,6 +1184,13 @@ fn groovy_hover(index: &WorkspaceIndex, uri: &str, text: &str, line: usize, char
         return symbol_hover(symbol);
     }
     let Some(reference) = model.reference_at(byte_offset) else { return Value::Null; };
+    if reference.kind == groovy_analysis::ReferenceKind::Type {
+        if let Some(knowledge) = index.knowledge_package() {
+            if let Some(symbol) = knowledge.metadata_for_type(&reference.name) {
+                return json!({"contents":{"kind":"markdown","value":knowledge_symbol_markdown(symbol, knowledge.profile())}});
+            }
+        }
+    }
     if let Some(
         groovy_analysis::MemberResolution::Resolved(members)
         | groovy_analysis::MemberResolution::Ambiguous(members),
@@ -1297,6 +1308,19 @@ fn groovy_definition(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
     let location = if let Some(symbol) = model.declaration_at(byte_offset) {
         Some((uri.to_owned(), symbol.clone()))
     } else if let Some(reference) = model.reference_at(byte_offset) {
+        if reference.kind == groovy_analysis::ReferenceKind::Type {
+            if let Some(knowledge) = index.knowledge_package() {
+                if let Some((path, _, line)) = knowledge.source_for_type(&reference.name) {
+                    if let Ok(uri) = url::Url::from_file_path(PathBuf::from(path)) {
+                        let line = line.unwrap_or(1).saturating_sub(1) as u32;
+                        return json!([{"uri":uri.to_string(),"range":{
+                            "start":{"line":line,"character":0},
+                            "end":{"line":line,"character":0}
+                        }}]);
+                    }
+                }
+            }
+        }
         if let Some(
             groovy_analysis::MemberResolution::Resolved(members)
             | groovy_analysis::MemberResolution::Ambiguous(members),
