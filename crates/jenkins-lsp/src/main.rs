@@ -52,14 +52,18 @@ fn java_stub_root() -> PathBuf {
 fn configure_java_classpath(
     workspace_index: &mut WorkspaceIndex,
     settings: &Value,
-    workspace_root: Option<&Path>,
+    workspace_roots: &[PathBuf],
     connection: &Connection,
 ) {
     let paths = settings.get("javaClasspath").and_then(Value::as_array)
         .into_iter().flatten().filter_map(Value::as_str)
-        .map(|path| {
+        .flat_map(|path| {
             let path = PathBuf::from(path);
-            if path.is_absolute() { path } else { workspace_root.map_or(path.clone(), |root| root.join(path)) }
+            if path.is_absolute() || workspace_roots.is_empty() {
+                vec![path]
+            } else {
+                workspace_roots.iter().map(|root| root.join(&path)).collect()
+            }
         }).collect::<Vec<_>>();
     let release = settings.get("javaTargetRelease").and_then(Value::as_u64)
         .and_then(|value| u16::try_from(value).ok()).unwrap_or(21);
@@ -2097,7 +2101,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
     );
     let mut workspace_index = WorkspaceIndex::default();
     configure_knowledge_package(&mut workspace_index, runtime.as_ref());
-    configure_java_classpath(&mut workspace_index, initialization.get("initializationOptions").unwrap_or(&Value::Null), root.as_deref(), &connection);
+    configure_java_classpath(&mut workspace_index, initialization.get("initializationOptions").unwrap_or(&Value::Null), &roots, &connection);
     let mut documents: HashMap<String, String> = HashMap::new();
 
     while let Ok(message) = connection.receiver.recv() {
@@ -2203,7 +2207,8 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     if let Ok(mut config) = indexer.config.lock() {
                         *config = WorkspaceScanConfig::from_settings(settings(&notification.params));
                     }
-                    configure_java_classpath(&mut workspace_index, settings(&notification.params), root.as_deref(), &connection);
+                    let active_roots = indexer.roots.lock().map(|roots| roots.clone()).unwrap_or_default();
+                    configure_java_classpath(&mut workspace_index, settings(&notification.params), &active_roots, &connection);
                     match select_runtime(settings(&notification.params), &mut runtime, root.as_deref()) {
                         Ok(profile) => log(&connection, format!("Loaded Knowledge Package profile '{profile}'"), 3),
                         Err(error) => log(&connection, error, 1),
