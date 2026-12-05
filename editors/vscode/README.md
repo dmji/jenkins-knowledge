@@ -33,6 +33,7 @@ Set the following workspace settings:
   "jenkinsKnowledge.serverPath": "target/release/jenkins-lsp",
   "jenkinsKnowledge.packagePath": "target/fixture-package",
   "jenkinsKnowledge.profile": "fixture",
+  "jenkinsKnowledge.groovyVersion": "2.4.21",
   "files.associations": {
     "Jenkinsfile": "groovy",
     "*.jenkinsfile": "groovy"
@@ -46,7 +47,7 @@ Build the package before starting VS Code:
 cargo run --manifest-path crates/knowledge-builder/Cargo.toml -- build profiles/fixture.yml target/fixture-package
 ```
 
-The package path is resolved relative to the workspace. The Rust server validates the package using Runtime and rejects a configured profile mismatch. Changing `jenkinsKnowledge.packagePath` or `jenkinsKnowledge.profile` reloads a different local package selection; it does not run Builder, contact Jenkins or remote Git, or refresh the package contents. The LSP reads local `.git/config` metadata only to verify a Groovy file's repository identity. Use **Jenkins Knowledge: Reload Knowledge Package** to explicitly reload the selected local package/profile. Invalid configuration clears catalog results and diagnostics rather than retaining stale symbols.
+The package path is resolved relative to the workspace. Set `jenkinsKnowledge.groovyVersion` to the project's Groovy compatibility version; it selects the version-bounded built-in GDK metadata used for static member resolution, completion, and definition stubs. The default is `2.4.21`. The Rust server validates the package using Runtime and rejects a configured profile mismatch. Changing `jenkinsKnowledge.packagePath` or `jenkinsKnowledge.profile` reloads a different local package selection; it does not run Builder, contact Jenkins or remote Git, or refresh the package contents. The LSP reads local `.git/config` metadata only to verify a Groovy file's repository identity. Use **Jenkins Knowledge: Reload Knowledge Package** to explicitly reload the selected local package/profile. Invalid configuration clears catalog results and diagnostics rather than retaining stale symbols.
 
 ## Extension-host acceptance
 

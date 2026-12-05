@@ -1,5 +1,5 @@
 use crossbeam_channel::RecvTimeoutError;
-use groovy_analysis::{index_classpath, ExternalMember, KnowledgePackageIndex, SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
+use groovy_analysis::{index_classpath, ExternalMember, GroovyVersion, KnowledgePackageIndex, SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
 use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxNode, SyntaxRange, TextPosition};
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
@@ -56,6 +56,9 @@ fn configure_java_classpath(
     workspace_roots: &[PathBuf],
     connection: &Connection,
 ) {
+    if let Some(version) = settings.get("groovyVersion").and_then(Value::as_str).and_then(GroovyVersion::parse) {
+        workspace_index.set_groovy_version(version);
+    }
     let paths = settings.get("javaClasspath").and_then(Value::as_array)
         .into_iter().flatten().filter_map(Value::as_str)
         .flat_map(|path| {
@@ -864,7 +867,7 @@ fn groovy_signature_help_with_knowledge(
         let documentation = index.knowledge_package()
             .and_then(|knowledge| knowledge.metadata_for_member(member)
                 .map(|symbol| knowledge_symbol_markdown(symbol, knowledge.profile(), knowledge.source_name_for_symbol(symbol["id"].as_str().unwrap_or_default()))))
-            .unwrap_or_else(|| format!("Java classpath member declared in `{}`", member.declaring_type));
+            .unwrap_or_else(|| external_member_documentation(member));
         json!({"label":label,"parameters":parameters,"documentation":{
             "kind":"markdown","value":documentation
         }})
@@ -1548,6 +1551,15 @@ fn groovy_hover_with_knowledge(
                 }
             }
         }
+        if let Some(member) = members.first().filter(|member| is_gdk_extension_member(member)) {
+            let signatures = members.iter().map(|member| {
+                member.signature.as_deref().unwrap_or(&member.name)
+            }).collect::<Vec<_>>().join("\n\n");
+            return json!({"contents":{"kind":"markdown","value":format!(
+                "**Groovy GDK extension method**\n\nHelper class: {}\n\n{}\n\nResolved from the receiver-first Groovy extension metadata.",
+                member.declaring_type, signatures
+            )}});
+        }
         if !members.is_empty()
             && index.java_classpath().types().any(|ty| ty.qualified_name == members[0].declaring_type)
         {
@@ -1745,6 +1757,57 @@ fn push_reference_location(
     }
 }
 
+fn is_gdk_extension_member(member: &ExternalMember) -> bool {
+    member.declaring_type.starts_with("org.codehaus.groovy.runtime.")
+}
+
+fn external_member_documentation(member: &ExternalMember) -> String {
+    if is_gdk_extension_member(member) {
+        format!(
+            "**Groovy GDK extension method**\n\nHelper class: `{}`\n\nThis declaration is exposed as an instance method for compatible receiver types.",
+            member.declaring_type
+        )
+    } else {
+        format!("Java classpath member declared in `{}`", member.declaring_type)
+    }
+}
+
+fn resolved_members(resolution: &groovy_analysis::MemberResolution) -> Option<&[ExternalMember]> {
+    match resolution {
+        groovy_analysis::MemberResolution::Resolved(members)
+        | groovy_analysis::MemberResolution::Ambiguous(members) => Some(members),
+        groovy_analysis::MemberResolution::Unknown => None,
+    }
+}
+
+fn same_external_member(left: &ExternalMember, right: &ExternalMember) -> bool {
+    left.declaring_type == right.declaring_type
+        && left.name == right.name
+        && left.signature == right.signature
+}
+
+fn gdk_members_at(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+) -> Option<Vec<ExternalMember>> {
+    let model = semantic_model(index, uri, text)?;
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition { line: line as u32, character: character as u32 },
+        PositionEncoding::Utf16,
+    );
+    let reference = model.reference_at(byte_offset)?;
+    let members = resolved_members(reference.external_resolution.as_ref()?)?;
+    let members = members.iter()
+        .filter(|member| is_gdk_extension_member(member))
+        .cloned()
+        .collect::<Vec<_>>();
+    (!members.is_empty()).then_some(members)
+}
+
 fn groovy_references(
     index: &WorkspaceIndex,
     uri: &str,
@@ -1753,6 +1816,36 @@ fn groovy_references(
     character: usize,
     include_declaration: bool,
 ) -> Value {
+    if let Some(target_members) = gdk_members_at(index, uri, text, line, character) {
+        let mut locations = Vec::new();
+        let mut seen = HashSet::new();
+        if include_declaration {
+            for member in &target_members {
+                if let Ok(Some((path, line))) = index.materialize_gdk_definition_stub(&java_stub_root(), member) {
+                    if let Ok(uri) = url::Url::from_file_path(path) {
+                        let key = (uri.to_string(), line, 0, line, 0);
+                        if seen.insert(key) {
+                            locations.push(json!({"uri":uri.to_string(),"range":{
+                                "start":{"line":line,"character":0},
+                                "end":{"line":line,"character":0}
+                            }}));
+                        }
+                    }
+                }
+            }
+        }
+        for (document_uri, model) in index.documents() {
+            for reference in &model.references {
+                let Some(members) = reference.external_resolution.as_ref().and_then(resolved_members) else {
+                    continue;
+                };
+                if members.iter().any(|candidate| target_members.iter().any(|target| same_external_member(candidate, target))) {
+                    push_reference_location(&mut locations, &mut seen, document_uri, &reference.range);
+                }
+            }
+        }
+        return json!(locations);
+    }
     let Some(target) = groovy_symbol_target_at(index, uri, text, line, character) else {
         return json!([]);
     };
@@ -1961,11 +2054,15 @@ fn groovy_definition_with_knowledge(
                 }
             }
             let mut locations = members.iter().filter_map(|member| {
-                let (path, line) = index.java_classpath().materialize_definition_stub(
-                    &java_stub_root(),
+                let root = java_stub_root();
+                let stub = index.java_classpath().materialize_definition_stub(
+                    &root,
                     &member.declaring_type,
                     &member.name,
-                ).ok()??;
+                ).ok().flatten().or_else(|| {
+                    index.materialize_gdk_definition_stub(&root, member).ok().flatten()
+                })?;
+                let (path, line) = stub;
                 let uri = url::Url::from_file_path(&path).ok()?.to_string();
                 Some(json!({
                     "uri": uri,
@@ -3752,6 +3849,54 @@ mod tests {
             .unwrap()
             .iter()
             .any(|item| item["label"] == "call"));
+    }
+
+    #[test]
+    fn gdk_extensions_support_hover_definition_references_completion_and_signature_help() {
+        let uri = "file:///workspace/GdkConsumer.groovy";
+        let text = "List<String> names = []\ndef matches = names.findAll { it }\ndef value = 'abc'\ndef reversed = value.reverse()\n";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(uri, text, PositionEncoding::Utf16).unwrap();
+
+        let find_all_character = text.lines().nth(1).unwrap().find("findAll").unwrap() + 2;
+        let hover = groovy_hover(&index, uri, text, 1, find_all_character);
+        assert!(hover["contents"]["value"].as_str().unwrap().contains("Groovy GDK extension method"));
+        let definition = groovy_definition(&index, uri, text, 1, find_all_character);
+        assert!(definition[0]["uri"].as_str().unwrap().contains("DefaultGroovyMethods.java"));
+
+        let references = groovy_references(
+            &index,
+            uri,
+            text,
+            1,
+            find_all_character,
+            true,
+        );
+        assert_eq!(references.as_array().unwrap().len(), 2);
+
+        let completion_text = "def value = 'abc'\nvalue.re\n";
+        let completion_uri = "file:///workspace/GdkCompletion.groovy";
+        index.update_source(completion_uri, completion_text, PositionEncoding::Utf16).unwrap();
+        let completion_character = completion_text.lines().nth(1).unwrap().len();
+        let completion = groovy_completion(
+            &index,
+            completion_uri,
+            completion_text,
+            1,
+            completion_character,
+        );
+        assert!(completion["items"].as_array().unwrap().iter().any(|item| item["label"] == "reverse"));
+
+        let call_text = "File file = new File('example.txt')\nfile.getText('UTF-8')\n";
+        let signature = groovy_signature_help(
+            &index,
+            call_text,
+            1,
+            call_text.lines().nth(1).unwrap().find(')').unwrap(),
+        );
+        assert!(signature["signatures"].as_array().unwrap().iter().any(|item| {
+            item["documentation"]["value"].as_str().unwrap().contains("Groovy GDK extension method")
+        }));
     }
 
     #[test]
