@@ -2099,6 +2099,7 @@ pub struct WorkspaceIndex {
     java_classpath: JavaClasspathIndex,
     knowledge_package: Option<KnowledgePackageIndex>,
     documents: HashMap<String, SemanticModel>,
+    sources: HashMap<String, (String, PositionEncoding)>,
     classes_by_name: HashMap<String, Vec<IndexedSymbol>>,
     classes_by_qualified_name: HashMap<String, Vec<IndexedSymbol>>,
     class_entries_by_uri: HashMap<String, Vec<IndexedSymbol>>,
@@ -2140,6 +2141,7 @@ impl WorkspaceIndex {
             java_classpath: JavaClasspathIndex::default(),
             knowledge_package: None,
             documents: documents.into_iter().collect(),
+            sources: HashMap::new(),
             classes_by_name: HashMap::new(),
             classes_by_qualified_name: HashMap::new(),
             class_entries_by_uri: HashMap::new(),
@@ -2163,15 +2165,74 @@ impl WorkspaceIndex {
     ) -> Result<(), String> {
         let document = GroovyDocument::new(source, encoding)?;
         let uri = uri.into();
-        self.update(uri.clone(), SemanticModel::analyze(&document));
+        let previous_types = self.class_names_for_uri(&uri);
+        let syntax_model = SemanticModel::analyze(&document);
+        let updated_types = Self::class_names(&syntax_model);
+        let changed_types = previous_types.union(&updated_types).cloned().collect::<HashSet<_>>();
+        self.update(uri.clone(), syntax_model);
         let model = SemanticModel::analyze_with_provider(&document, self);
-        self.update(uri, model);
+        self.update(uri.clone(), model);
+        self.sources.insert(uri.clone(), (source.to_owned(), encoding));
+        self.reanalyze_dependents(&changed_types, &uri);
         Ok(())
     }
 
     pub fn remove(&mut self, uri: &str) {
+        let changed_types = self.class_names_for_uri(uri);
         self.documents.remove(uri);
+        self.sources.remove(uri);
         self.remove_class_entries(uri);
+        self.reanalyze_dependents(&changed_types, uri);
+    }
+
+    fn class_names(model: &SemanticModel) -> HashSet<String> {
+        model.symbols.iter()
+            .filter(|symbol| symbol.kind == SymbolKind::Class)
+            .flat_map(|symbol| {
+                std::iter::once(symbol.name.clone())
+                    .chain(symbol.qualified_name.iter().cloned())
+            })
+            .collect()
+    }
+
+    fn class_names_for_uri(&self, uri: &str) -> HashSet<String> {
+        self.documents.get(uri).map(Self::class_names).unwrap_or_default()
+    }
+
+    fn reanalyze_dependents(&mut self, changed_types: &HashSet<String>, changed_uri: &str) {
+        if changed_types.is_empty() { return; }
+        let affected = self.documents.iter().filter_map(|(uri, model)| {
+            if uri == changed_uri { return None; }
+            let references_changed_type = model.references.iter().any(|reference| {
+                Self::matches_changed_type(&reference.name, changed_types)
+                    || reference.receiver_type.as_deref()
+                        .is_some_and(|name| Self::matches_changed_type(name, changed_types))
+            });
+            let imports_changed_type = model.imports.iter()
+                .any(|import| Self::matches_changed_type(&import.qualified_name, changed_types));
+            let declarations_changed_type = model.type_declarations.iter().any(|declaration| {
+                declaration.super_class.as_deref()
+                    .is_some_and(|name| Self::matches_changed_type(name, changed_types))
+                    || declaration.interfaces.iter()
+                        .any(|name| Self::matches_changed_type(name, changed_types))
+            });
+            (references_changed_type || imports_changed_type || declarations_changed_type)
+                .then(|| self.sources.get(uri).map(|(source, encoding)| {
+                    (uri.clone(), source.clone(), *encoding)
+                })).flatten()
+        }).collect::<Vec<_>>();
+        for (uri, source, encoding) in affected {
+            if let Ok(document) = GroovyDocument::new(&source, encoding) {
+                let model = SemanticModel::analyze_with_provider(&document, self);
+                self.update(uri, model);
+            }
+        }
+    }
+
+    fn matches_changed_type(name: &str, changed_types: &HashSet<String>) -> bool {
+        changed_types.contains(name)
+            || name.rsplit('.').next().is_some_and(|simple| changed_types.contains(simple))
+            || changed_types.iter().any(|changed| changed.ends_with(&format!(".{name}")))
     }
 
     pub fn model(&self, uri: &str) -> Option<&SemanticModel> {
