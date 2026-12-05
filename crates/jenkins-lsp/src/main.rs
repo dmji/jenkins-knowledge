@@ -3887,12 +3887,12 @@ mod tests {
         );
         assert!(completion["items"].as_array().unwrap().iter().any(|item| item["label"] == "reverse"));
 
-        let call_text = "File file = new File('example.txt')\nfile.getText('UTF-8'\n";
+        let call_text = "File file = new File('example.txt')\nfile.getText('UTF-8')\n";
         let signature = groovy_signature_help(
             &index,
             call_text,
             1,
-            call_text.lines().nth(1).unwrap().len(),
+            call_text.lines().nth(1).unwrap().find(')').unwrap(),
         );
         assert!(signature["signatures"].as_array().unwrap().iter().any(|item| {
             item["documentation"]["value"].as_str().unwrap().contains("Groovy GDK extension method")
