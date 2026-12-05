@@ -2168,11 +2168,15 @@ impl WorkspaceIndex {
         let previous_types = self.class_names_for_uri(&uri);
         let syntax_model = SemanticModel::analyze(&document);
         let updated_types = Self::class_names(&syntax_model);
-        let changed_types = previous_types.union(&updated_types).cloned().collect::<HashSet<_>>();
+        let changed_types = previous_types
+            .union(&updated_types)
+            .cloned()
+            .collect::<HashSet<_>>();
         self.update(uri.clone(), syntax_model);
         let model = SemanticModel::analyze_with_provider(&document, self);
         self.update(uri.clone(), model);
-        self.sources.insert(uri.clone(), (source.to_owned(), encoding));
+        self.sources
+            .insert(uri.clone(), (source.to_owned(), encoding));
         self.reanalyze_dependents(&changed_types, &uri);
         Ok(())
     }
@@ -2186,41 +2190,63 @@ impl WorkspaceIndex {
     }
 
     fn class_names(model: &SemanticModel) -> HashSet<String> {
-        model.symbols.iter()
+        model
+            .symbols
+            .iter()
             .filter(|symbol| symbol.kind == SymbolKind::Class)
             .flat_map(|symbol| {
-                std::iter::once(symbol.name.clone())
-                    .chain(symbol.qualified_name.iter().cloned())
+                std::iter::once(symbol.name.clone()).chain(symbol.qualified_name.iter().cloned())
             })
             .collect()
     }
 
     fn class_names_for_uri(&self, uri: &str) -> HashSet<String> {
-        self.documents.get(uri).map(Self::class_names).unwrap_or_default()
+        self.documents
+            .get(uri)
+            .map(Self::class_names)
+            .unwrap_or_default()
     }
 
     fn reanalyze_dependents(&mut self, changed_types: &HashSet<String>, changed_uri: &str) {
-        if changed_types.is_empty() { return; }
-        let affected = self.documents.iter().filter_map(|(uri, model)| {
-            if uri == changed_uri { return None; }
-            let references_changed_type = model.references.iter().any(|reference| {
-                Self::matches_changed_type(&reference.name, changed_types)
-                    || reference.receiver_type.as_deref()
+        if changed_types.is_empty() {
+            return;
+        }
+        let affected = self
+            .documents
+            .iter()
+            .filter_map(|(uri, model)| {
+                if uri == changed_uri {
+                    return None;
+                }
+                let references_changed_type = model.references.iter().any(|reference| {
+                    Self::matches_changed_type(&reference.name, changed_types)
+                        || reference
+                            .receiver_type
+                            .as_deref()
+                            .is_some_and(|name| Self::matches_changed_type(name, changed_types))
+                });
+                let imports_changed_type = model.imports.iter().any(|import| {
+                    Self::matches_changed_type(&import.qualified_name, changed_types)
+                });
+                let declarations_changed_type = model.type_declarations.iter().any(|declaration| {
+                    declaration
+                        .super_class
+                        .as_deref()
                         .is_some_and(|name| Self::matches_changed_type(name, changed_types))
-            });
-            let imports_changed_type = model.imports.iter()
-                .any(|import| Self::matches_changed_type(&import.qualified_name, changed_types));
-            let declarations_changed_type = model.type_declarations.iter().any(|declaration| {
-                declaration.super_class.as_deref()
-                    .is_some_and(|name| Self::matches_changed_type(name, changed_types))
-                    || declaration.interfaces.iter()
-                        .any(|name| Self::matches_changed_type(name, changed_types))
-            });
-            (references_changed_type || imports_changed_type || declarations_changed_type)
-                .then(|| self.sources.get(uri).map(|(source, encoding)| {
-                    (uri.clone(), source.clone(), *encoding)
-                })).flatten()
-        }).collect::<Vec<_>>();
+                        || declaration
+                            .interfaces
+                            .iter()
+                            .any(|name| Self::matches_changed_type(name, changed_types))
+                });
+                (references_changed_type || imports_changed_type || declarations_changed_type)
+                    .then(|| {
+                        self.sources
+                            .get(uri)
+                            .map(|(source, encoding)| (uri.clone(), source.clone(), *encoding))
+                    })
+                    .flatten()
+            })
+            .collect::<Vec<_>>();
         for (uri, source, encoding) in affected {
             if let Ok(document) = GroovyDocument::new(&source, encoding) {
                 let model = SemanticModel::analyze_with_provider(&document, self);
@@ -2231,8 +2257,13 @@ impl WorkspaceIndex {
 
     fn matches_changed_type(name: &str, changed_types: &HashSet<String>) -> bool {
         changed_types.contains(name)
-            || name.rsplit('.').next().is_some_and(|simple| changed_types.contains(simple))
-            || changed_types.iter().any(|changed| changed.ends_with(&format!(".{name}")))
+            || name
+                .rsplit('.')
+                .next()
+                .is_some_and(|simple| changed_types.contains(simple))
+            || changed_types
+                .iter()
+                .any(|changed| changed.ends_with(&format!(".{name}")))
     }
 
     pub fn model(&self, uri: &str) -> Option<&SemanticModel> {
@@ -2952,34 +2983,64 @@ mod tests {
     #[test]
     fn workspace_index_reanalyzes_dependents_when_a_type_changes_or_is_removed() {
         let mut index = WorkspaceIndex::default();
-        index.update_source(
-            "file:///workspace/Service.groovy",
-            "class Service { void deploy() {} }",
-            PositionEncoding::Utf16,
-        ).unwrap();
-        index.update_source(
-            "file:///workspace/Consumer.groovy",
-            "class Consumer { void run() { Service service = new Service(); service.deploy() } }",
-            PositionEncoding::Utf16,
-        ).unwrap();
+        index
+            .update_source(
+                "file:///workspace/Service.groovy",
+                "class Service { void deploy() {} }",
+                PositionEncoding::Utf16,
+            )
+            .unwrap();
+        index
+            .update_source(
+                "file:///workspace/Consumer.groovy",
+                "class Consumer { void run() { Service service = new Service(); service.deploy() } }",
+                PositionEncoding::Utf16,
+            )
+            .unwrap();
 
-        let resolved = index.model("file:///workspace/Consumer.groovy").unwrap()
-            .references.iter().find(|reference| reference.name == "deploy").unwrap();
-        assert!(matches!(resolved.external_resolution.as_ref(), Some(MemberResolution::Resolved(_))));
+        let resolved = index
+            .model("file:///workspace/Consumer.groovy")
+            .unwrap()
+            .references
+            .iter()
+            .find(|reference| reference.name == "deploy")
+            .unwrap();
+        assert!(matches!(
+            resolved.external_resolution.as_ref(),
+            Some(MemberResolution::Resolved(_))
+        ));
 
-        index.update_source(
-            "file:///workspace/Service.groovy",
-            "class Service { void shutdown() {} }",
-            PositionEncoding::Utf16,
-        ).unwrap();
-        let updated = index.model("file:///workspace/Consumer.groovy").unwrap()
-            .references.iter().find(|reference| reference.name == "deploy").unwrap();
-        assert!(!matches!(updated.external_resolution.as_ref(), Some(MemberResolution::Resolved(_))));
+        index
+            .update_source(
+                "file:///workspace/Service.groovy",
+                "class Service { void shutdown() {} }",
+                PositionEncoding::Utf16,
+            )
+            .unwrap();
+        let updated = index
+            .model("file:///workspace/Consumer.groovy")
+            .unwrap()
+            .references
+            .iter()
+            .find(|reference| reference.name == "deploy")
+            .unwrap();
+        assert!(!matches!(
+            updated.external_resolution.as_ref(),
+            Some(MemberResolution::Resolved(_))
+        ));
 
         index.remove("file:///workspace/Service.groovy");
-        let removed = index.model("file:///workspace/Consumer.groovy").unwrap()
-            .references.iter().find(|reference| reference.name == "deploy").unwrap();
-        assert!(!matches!(removed.external_resolution.as_ref(), Some(MemberResolution::Resolved(_))));
+        let removed = index
+            .model("file:///workspace/Consumer.groovy")
+            .unwrap()
+            .references
+            .iter()
+            .find(|reference| reference.name == "deploy")
+            .unwrap();
+        assert!(!matches!(
+            removed.external_resolution.as_ref(),
+            Some(MemberResolution::Resolved(_))
+        ));
     }
 
 }
