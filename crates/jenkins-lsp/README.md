@@ -43,7 +43,7 @@ The `jenkinsKnowledge/reload` request accepts `packagePath` and optional `profil
 
 ## Workspace indexing
 
-The LSP indexes Groovy sources from every folder supplied through LSP `workspaceFolders` (with `rootUri`/`rootPath` as a single-root fallback). A background polling worker detects file additions, edits, deletions, and workspace-folder changes; changes are applied to the semantic index between LSP messages. Open editor buffers take precedence over disk snapshots and are restored from disk when closed.
+The LSP creates an isolated semantic index for each folder supplied through LSP `workspaceFolders` (with `rootUri`/`rootPath` as a single-root fallback), so declarations from one root do not leak into another. Java classpaths are resolved relative to their owning root. A background polling worker detects file additions, edits, deletions, and workspace-folder changes; changes are applied to the semantic index between LSP messages. Open editor buffers take precedence over disk snapshots and are restored from disk when closed.
 
 The default scan limits are 2,000 files, 2 MiB per file, and 64 MiB total per scan. They can be adjusted through `initializationOptions.workspaceIndex`:
 
