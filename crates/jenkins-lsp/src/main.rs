@@ -3148,6 +3148,15 @@ mod tests {
         assert_eq!(definition[0]["uri"], class_uri);
         let hover_result = groovy_hover(&index, usage_uri, usage_text, 2, type_character);
         assert!(hover_result["contents"]["value"].as_str().unwrap().contains("Groovy class"));
+
+        let class_character = class_text.lines().nth(1).unwrap().find("Foo").unwrap() + 1;
+        let references = groovy_references(&index, class_uri, class_text, 1, class_character, true);
+        assert_eq!(references.as_array().unwrap().len(), 3);
+        let rename = groovy_rename(&index, class_uri, class_text, 1, class_character, "RenamedFoo");
+        let import_and_usage = rename["changes"][usage_uri].as_array().unwrap();
+        assert_eq!(import_and_usage.len(), 2);
+        assert!(import_and_usage.iter().any(|edit| edit["range"]["start"]["line"] == 1));
+        assert!(import_and_usage.iter().any(|edit| edit["range"]["start"]["line"] == 2));
     }
 
     #[test]
