@@ -4212,7 +4212,7 @@ mod tests {
         let class_uri = "file:///workspace/Foo.groovy";
         let class_source = "package demo\nclass Foo {}\n";
         let usage_uri = "file:///workspace/Bar.groovy";
-        let usage_source = "package consumer\nimport demo.Foo as Alias\nclass Bar { Alias value }\n";
+        let usage_source = "package consumer\nimport demo.Foo as Alias\nclass Bar { Alias value; def run() { def Alias = 1; Alias } }\n";
         let mut index = WorkspaceIndex::default();
         index.update_source(class_uri, class_source, PositionEncoding::Utf16).unwrap();
         index.update_source(usage_uri, usage_source, PositionEncoding::Utf16).unwrap();
