@@ -3606,4 +3606,17 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn disk_index_updates_do_not_override_open_unsaved_buffers() {
+        let uri = "file:///workspace/Example.groovy";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(uri, "class InMemory {}", PositionEncoding::Utf16).unwrap();
+        let open_documents = HashMap::from([(uri.to_owned(), "class InMemory {}".to_owned())]);
+        let (sender, receiver) = mpsc::channel();
+        sender.send((uri.to_owned(), Some("class OnDisk {}".to_owned()))).unwrap();
+        apply_workspace_changes(&receiver, &mut index, &open_documents);
+        assert_eq!(index.find_classes("InMemory").len(), 1);
+        assert!(index.find_classes("OnDisk").is_empty());
+    }
+
 }
