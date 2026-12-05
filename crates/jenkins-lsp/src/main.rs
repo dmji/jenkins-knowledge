@@ -1988,6 +1988,78 @@ impl WorkspaceScanConfig {
 
 type WorkspaceChange = (String, Option<String>);
 
+struct WorkspaceIndexes {
+    roots: Vec<PathBuf>,
+    indexes: HashMap<PathBuf, WorkspaceIndex>,
+    fallback: WorkspaceIndex,
+}
+
+impl WorkspaceIndexes {
+    fn new(roots: Vec<PathBuf>, runtime: Option<&Runtime>) -> Self {
+        let mut indexes = Self {
+            roots: Vec::new(),
+            indexes: HashMap::new(),
+            fallback: WorkspaceIndex::default(),
+        };
+        indexes.update_roots(roots);
+        indexes.configure_knowledge_package(runtime);
+        indexes
+    }
+
+    fn update_roots(&mut self, roots: Vec<PathBuf>) {
+        self.roots = roots;
+        self.roots.sort();
+        self.roots.dedup();
+        self.indexes.retain(|root, _| self.roots.contains(root));
+        for root in &self.roots {
+            self.indexes.entry(root.clone()).or_default();
+        }
+    }
+
+    fn root_for_uri(&self, uri: &str) -> Option<&PathBuf> {
+        let path = file_uri_path(uri)?;
+        self.roots.iter().filter(|root| path.starts_with(root))
+            .max_by_key(|root| root.components().count())
+    }
+
+    fn for_uri(&self, uri: &str) -> &WorkspaceIndex {
+        self.root_for_uri(uri).and_then(|root| self.indexes.get(root)).unwrap_or(&self.fallback)
+    }
+
+    fn for_uri_mut(&mut self, uri: &str) -> &mut WorkspaceIndex {
+        let root = self.root_for_uri(uri).cloned();
+        if let Some(root) = root {
+            if let Some(index) = self.indexes.get_mut(&root) { return index; }
+        }
+        &mut self.fallback
+    }
+
+    fn configure_knowledge_package(&mut self, runtime: Option<&Runtime>) {
+        for index in self.indexes.values_mut() {
+            configure_knowledge_package(index, runtime);
+        }
+        configure_knowledge_package(&mut self.fallback, runtime);
+    }
+
+    fn document_count(&self) -> usize {
+        self.indexes.values().map(WorkspaceIndex::document_count).sum::<usize>()
+            + self.fallback.document_count()
+    }
+}
+
+fn configure_java_classpaths(
+    indexes: &mut WorkspaceIndexes,
+    settings: &Value,
+    connection: &Connection,
+) {
+    for root in &indexes.roots.clone() {
+        if let Some(index) = indexes.indexes.get_mut(root) {
+            configure_java_classpath(index, settings, std::slice::from_ref(root), connection);
+        }
+    }
+    configure_java_classpath(&mut indexes.fallback, settings, &[], connection);
+}
+
 struct WorkspaceIndexer {
     receiver: Receiver<WorkspaceChange>,
     roots: Arc<Mutex<Vec<PathBuf>>>,
@@ -2094,13 +2166,14 @@ impl Drop for WorkspaceIndexer {
 
 fn apply_workspace_changes(
     receiver: &Receiver<WorkspaceChange>,
-    index: &mut WorkspaceIndex,
+    indexes: &mut WorkspaceIndexes,
     open_documents: &HashMap<String, String>,
     pending: &std::sync::atomic::AtomicUsize,
 ) {
     for (uri, source) in receiver.try_iter().take(32) {
         pending.fetch_sub(1, Ordering::Relaxed);
         if open_documents.contains_key(&uri) { continue; }
+        let index = indexes.for_uri_mut(&uri);
         match source {
             Some(source) if is_groovy_document_uri(&uri) => {
                 if index.update_source(&uri, &source, PositionEncoding::Utf16).is_err() {
@@ -2123,13 +2196,16 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
         roots,
         WorkspaceScanConfig::from_settings(initialization.get("initializationOptions").unwrap_or(&Value::Null)),
     );
-    let mut workspace_index = WorkspaceIndex::default();
-    configure_knowledge_package(&mut workspace_index, runtime.as_ref());
-    configure_java_classpath(&mut workspace_index, initialization.get("initializationOptions").unwrap_or(&Value::Null), &roots, &connection);
+    let mut workspace_indexes = WorkspaceIndexes::new(roots.clone(), runtime.as_ref());
+    configure_java_classpaths(
+        &mut workspace_indexes,
+        initialization.get("initializationOptions").unwrap_or(&Value::Null),
+        &connection,
+    );
     let mut documents: HashMap<String, String> = HashMap::new();
 
     loop {
-        apply_workspace_changes(&indexer.receiver, &mut workspace_index, &documents, &indexer.pending);
+        apply_workspace_changes(&indexer.receiver, &mut workspace_indexes, &documents, &indexer.pending);
         let message = match connection.receiver.recv_timeout(Duration::from_millis(100)) {
             Ok(message) => message,
             Err(RecvTimeoutError::Timeout) => continue,
@@ -2140,7 +2216,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                 match select_runtime(settings(&request.params), &mut runtime, root.as_deref()) {
                     Ok(profile) => {
                         log(&connection, format!("Loaded Knowledge Package profile '{profile}'"), 3);
-                        configure_knowledge_package(&mut workspace_index, runtime.as_ref());
+                        workspace_indexes.configure_knowledge_package(runtime.as_ref());
                         for (uri, text) in &documents { publish_diagnostics(&connection, uri, runtime.as_ref(), text); }
                         connection.sender.send(Message::Response(Response::new_ok(
                             request.id, json!({"status":"loaded","profile":profile})
@@ -2148,7 +2224,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     }
                     Err(error) => {
                         log(&connection, error.clone(), 1);
-                        configure_knowledge_package(&mut workspace_index, None);
+                        workspace_indexes.configure_knowledge_package(None);
                         for (uri, text) in &documents { publish_diagnostics(&connection, uri, None, text); }
                         connection.sender.send(Message::Response(Response::new_err(
                             request.id, lsp_server::ErrorCode::InvalidParams as i32, error
@@ -2158,11 +2234,14 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
             }
             Message::Request(request) => {
                 let active_roots = indexer.roots.lock().map(|roots| roots.clone()).unwrap_or_default();
+                let request_uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+                let workspace_index = workspace_indexes.for_uri(request_uri);
                 let index_ready = indexer.ready.load(Ordering::Acquire);
                 let pending_events = indexer.pending.load(Ordering::Relaxed);
+                let indexed_documents = workspace_indexes.document_count();
                 handle_request(
-                    &connection, request, runtime.as_ref(), &documents, &workspace_index,
-                    &active_roots, index_ready, pending_events,
+                    &connection, request, runtime.as_ref(), &documents, workspace_index,
+                    &active_roots, index_ready, pending_events, indexed_documents,
                 )?
             },
             Message::Notification(notification) => match notification.method.as_str() {
@@ -2174,9 +2253,9 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     ) {
                         documents.insert(uri.into(), text.into());
                         if is_groovy_document_uri(uri)
-                            && workspace_index.update_source(uri, text, PositionEncoding::Utf16).is_err()
+                            && workspace_indexes.for_uri_mut(uri).update_source(uri, text, PositionEncoding::Utf16).is_err()
                         {
-                            workspace_index.remove(uri);
+                            workspace_indexes.for_uri_mut(uri).remove(uri);
                         }
                         publish_diagnostics(&connection, uri, runtime.as_ref(), text);
                     }
@@ -2188,9 +2267,9 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     ) {
                         documents.insert(uri.into(), text.into());
                         if is_groovy_document_uri(uri)
-                            && workspace_index.update_source(uri, text, PositionEncoding::Utf16).is_err()
+                            && workspace_indexes.for_uri_mut(uri).update_source(uri, text, PositionEncoding::Utf16).is_err()
                         {
-                            workspace_index.remove(uri);
+                            workspace_indexes.for_uri_mut(uri).remove(uri);
                         }
                         publish_diagnostics(&connection, uri, runtime.as_ref(), text);
                     }
@@ -2201,14 +2280,14 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         if is_groovy_document_uri(uri) {
                             if let Some(path) = file_uri_path(uri) {
                                 if let Ok(text) = fs::read_to_string(path) {
-                                    if workspace_index.update_source(uri, &text, PositionEncoding::Utf16).is_err() {
-                                        workspace_index.remove(uri);
+                                    if workspace_indexes.for_uri_mut(uri).update_source(uri, &text, PositionEncoding::Utf16).is_err() {
+                                        workspace_indexes.for_uri_mut(uri).remove(uri);
                                     }
                                 } else {
-                                    workspace_index.remove(uri);
+                                    workspace_indexes.for_uri_mut(uri).remove(uri);
                                 }
                             } else {
-                                workspace_index.remove(uri);
+                                workspace_indexes.for_uri_mut(uri).remove(uri);
                             }
                         }
                         publish_diagnostics(&connection, uri, None, "");
@@ -2236,10 +2315,11 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         None
                     };
                     if let Some(active_roots) = active_roots {
-                        configure_java_classpath(
-                            &mut workspace_index,
+                        workspace_indexes.update_roots(active_roots);
+                        workspace_indexes.configure_knowledge_package(runtime.as_ref());
+                        configure_java_classpaths(
+                            &mut workspace_indexes,
                             initialization.get("initializationOptions").unwrap_or(&Value::Null),
-                            &active_roots,
                             &connection,
                         );
                     }
@@ -2249,12 +2329,13 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         *config = WorkspaceScanConfig::from_settings(settings(&notification.params));
                     }
                     let active_roots = indexer.roots.lock().map(|roots| roots.clone()).unwrap_or_default();
-                    configure_java_classpath(&mut workspace_index, settings(&notification.params), &active_roots, &connection);
+                    let _ = active_roots;
+                    configure_java_classpaths(&mut workspace_indexes, settings(&notification.params), &connection);
                     match select_runtime(settings(&notification.params), &mut runtime, root.as_deref()) {
                         Ok(profile) => log(&connection, format!("Loaded Knowledge Package profile '{profile}'"), 3),
                         Err(error) => log(&connection, error, 1),
                     }
-                    configure_knowledge_package(&mut workspace_index, runtime.as_ref());
+                    workspace_indexes.configure_knowledge_package(runtime.as_ref());
                     for (uri, text) in &documents { publish_diagnostics(&connection, uri, runtime.as_ref(), text); }
                 }
                 _ => {}
@@ -2341,6 +2422,7 @@ fn handle_request(
     workspace_roots: &[PathBuf],
     index_ready: bool,
     pending_events: usize,
+    indexed_documents: usize,
 ) -> Result<(), Box<dyn Error>> {
     let result = match request.method.as_str() {
         "shutdown" => Value::Null,
@@ -2355,7 +2437,7 @@ fn handle_request(
         },
         "jenkinsKnowledge/indexStatus" => json!({
             "status": if index_ready && pending_events == 0 { "ready" } else { "indexing" },
-            "indexedDocuments": workspace_index.document_count(),
+            "indexedDocuments": indexed_documents,
             "pendingEvents": pending_events,
             "workspaceRoots": workspace_roots.len()
         }),
