@@ -1057,6 +1057,183 @@ fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
     groovy_completion_with_knowledge(index, uri, text, line, character, true)
 }
 
+fn completion_position(source: &str, offset: usize) -> TextPosition {
+    let offset = offset.min(source.len());
+    let prefix = &source[..offset];
+    let line = prefix.bytes().filter(|byte| *byte == b'\n').count() as u32;
+    let line_start = prefix.rfind('\n').map_or(0, |index| index + 1);
+    TextPosition {
+        line,
+        character: prefix[line_start..].encode_utf16().count() as u32,
+    }
+}
+
+fn groovy_import_edit(text: &str, model: &SemanticModel, symbol: &Symbol) -> Option<Value> {
+    if symbol.kind != SymbolKind::Class {
+        return None;
+    }
+    let qualified_name = symbol.qualified_name.as_deref()?;
+    let package_name = qualified_name.rsplit_once('.')?.0;
+    if matches!(package_name, "java.lang" | "java.util" | "java.io" | "java.net" | "groovy.lang" | "groovy.util")
+        || model.package_name.as_deref() == Some(package_name)
+        || model.imports.iter().any(|import| import.qualified_name == qualified_name)
+    {
+        return None;
+    }
+    let last_import = model.imports.iter().map(|import| import.range.bytes.end).max();
+    let package_end = text.split_inclusive('\n').scan(0usize, |offset, line| {
+        *offset += line.len();
+        Some((*offset, line))
+    }).find_map(|(offset, line)| line.trim_start().starts_with("package ").then_some(offset));
+    let insertion = if let Some(import_end) = last_import {
+        text.get(import_end..).and_then(|tail| tail.find('\n').map(|index| import_end + index + 1))
+            .unwrap_or(text.len())
+    } else {
+        package_end.unwrap_or(0)
+    };
+    let position = completion_position(text, insertion);
+    let prefix = if insertion == text.len() && !text.is_empty() && !text.ends_with('\n') {
+        "\n"
+    } else {
+        ""
+    };
+    Some(json!({
+        "range": {
+            "start": {"line": position.line, "character": position.character},
+            "end": {"line": position.line, "character": position.character}
+        },
+        "newText": format!("{prefix}import {qualified_name}\n")
+    }))
+}
+
+fn import_completion_prefix(text: &str, line: usize, character: usize) -> Option<String> {
+    let current = text.lines().nth(line)?;
+    let byte_column = current.char_indices()
+        .scan(0usize, |units, (index, ch)| {
+            let current_units = *units;
+            *units += ch.len_utf16();
+            Some((index, ch, current_units))
+        })
+        .take_while(|(_, ch, units)| *units + ch.len_utf16() <= character)
+        .map(|(index, ch, _)| index + ch.len_utf8())
+        .last().unwrap_or(0);
+    let before = current.get(..byte_column)?.trim_start();
+    before.strip_prefix("import ").filter(|prefix| !prefix.starts_with("static "))
+        .map(str::to_owned)
+}
+
+fn external_type_symbol(ty: &groovy_analysis::ExternalType) -> Symbol {
+    Symbol {
+        id: 0,
+        name: ty.qualified_name.rsplit('.').next().unwrap_or(&ty.qualified_name).to_owned(),
+        kind: SymbolKind::Class,
+        type_name: Some(ty.qualified_name.clone()),
+        signature: None,
+        qualified_name: Some(ty.qualified_name.clone()),
+        range: SyntaxRange {
+            bytes: 0..0,
+            start: TextPosition { line: 0, character: 0 },
+            end: TextPosition { line: 0, character: 0 },
+        },
+        full_range: SyntaxRange {
+            bytes: 0..0,
+            start: TextPosition { line: 0, character: 0 },
+            end: TextPosition { line: 0, character: 0 },
+        },
+        scope_id: 0,
+        container: None,
+        parameters: Vec::new(),
+        visibility: groovy_analysis::MemberVisibility::Public,
+        is_static: false,
+    }
+}
+
+fn groovy_import_completions(
+    index: &WorkspaceIndex,
+    prefix: &str,
+) -> Value {
+    let mut items = Vec::new();
+    let mut seen = HashSet::new();
+    for indexed in index.all_classes() {
+        let Some(qualified_name) = indexed.symbol.qualified_name.as_deref() else { continue; };
+        if !qualified_name.starts_with(prefix) || !seen.insert(qualified_name.to_owned()) {
+            continue;
+        }
+        items.push(json!({
+            "label": qualified_name,
+            "kind": 7,
+            "detail": "Workspace class",
+            "insertText": qualified_name,
+            "filterText": qualified_name,
+            "sortText": format!("0-{qualified_name}")
+        }));
+    }
+    for ty in index.java_classpath().types() {
+        if !ty.qualified_name.starts_with(prefix) || !seen.insert(ty.qualified_name.clone()) {
+            continue;
+        }
+        items.push(json!({
+            "label": ty.qualified_name,
+            "kind": 7,
+            "detail": "Java classpath",
+            "insertText": ty.qualified_name,
+            "filterText": ty.qualified_name,
+            "sortText": format!("1-{}", ty.qualified_name)
+        }));
+    }
+    items.sort_by(|left, right| left["sortText"].as_str().cmp(&right["sortText"].as_str()));
+    items.truncate(200);
+    json!({"isIncomplete": false, "items": items})
+}
+
+fn groovy_keyword_completions(
+    document: &GroovyDocument,
+    text: &str,
+    line: usize,
+    character: usize,
+    prefix: &str,
+) -> Vec<Value> {
+    if prefix.is_empty() {
+        return Vec::new();
+    }
+    let offset = position_to_byte(
+        text,
+        TextPosition { line: line as u32, character: character as u32 },
+        PositionEncoding::Utf16,
+    );
+    let before = text.get(..offset).unwrap_or_default().trim_end();
+    let before_prefix = before.strip_suffix(prefix).unwrap_or(before).trim_end();
+    if before_prefix.ends_with('.') || before_prefix.ends_with("?.") || before_prefix.ends_with("*.") {
+        return Vec::new();
+    }
+    if document.nodes().iter().any(|node| {
+        (node.kind == "comment" || node.kind.contains("string"))
+            && node.range.bytes.start <= offset
+            && offset <= node.range.bytes.end
+    }) {
+        return Vec::new();
+    }
+    const KEYWORDS: &[&str] = &[
+        "abstract", "as", "assert", "boolean", "break", "byte", "case", "catch", "char",
+        "class", "continue", "def", "default", "do", "double", "else", "enum", "extends",
+        "false", "final", "finally", "float", "for", "if", "implements", "import", "in",
+        "instanceof", "int", "interface", "long", "native", "new", "null", "package",
+        "private", "protected", "public", "return", "short", "static", "strictfp",
+        "super", "switch", "synchronized", "this", "throw", "throws", "trait", "transient",
+        "true", "try", "void", "volatile", "while",
+    ];
+    KEYWORDS.iter().filter(|keyword| keyword.starts_with(prefix)).map(|keyword| {
+        json!({
+            "label": keyword,
+            "kind": 14,
+            "detail": "Groovy keyword",
+            "insertText": keyword,
+            "filterText": keyword,
+            "sortText": format!("1-keyword-{keyword}")
+        })
+    }).collect()
+}
+
 fn groovy_completion_with_knowledge(
     index: &WorkspaceIndex,
     uri: &str,
@@ -1068,11 +1245,17 @@ fn groovy_completion_with_knowledge(
     let Some(model) = semantic_model(index, uri, text) else {
         return json!({"isIncomplete": false, "items": []});
     };
+    let Ok(document) = GroovyDocument::new(text, PositionEncoding::Utf16) else {
+        return json!({"isIncomplete": false, "items": []});
+    };
     let byte_offset = position_to_byte(
         text,
         TextPosition { line: line as u32, character: character as u32 },
         PositionEncoding::Utf16,
     );
+    if let Some(import_prefix) = import_completion_prefix(text, line, character) {
+        return groovy_import_completions(index, &import_prefix);
+    }
     let prefix = prefix_at(text, line, character);
     let mut entries = model.visible_symbols_at(byte_offset).into_iter()
         .map(|symbol| (uri.to_owned(), symbol.clone()))
@@ -1084,7 +1267,18 @@ fn groovy_completion_with_knowledge(
     }
     let external_members = index.external_members_at(text, byte_offset);
     for member in external_members {
-        entries.push((format!("java-classpath:{}", member.declaring_type), external_member_symbol(member)));
+        let source = if index.find_qualified_class(&member.declaring_type).is_empty() {
+            format!("java-classpath:{}", member.declaring_type)
+        } else {
+            format!("workspace-member:{}", member.declaring_type)
+        };
+        entries.push((source, external_member_symbol(member)));
+    }
+    for ty in index.java_classpath().types() {
+        let symbol = external_type_symbol(ty);
+        if !prefix.is_empty() && symbol.name.starts_with(&prefix) {
+            entries.push((format!("java-classpath-type:{}", ty.qualified_name), symbol));
+        }
     }
     if include_knowledge_symbols {
         if let Some(knowledge) = index.knowledge_package() {
@@ -1099,14 +1293,23 @@ fn groovy_completion_with_knowledge(
 
     let mut seen = HashSet::new();
     entries.retain(|(_, symbol)| {
+        let qualified_class = (symbol.kind == SymbolKind::Class)
+            .then(|| symbol.qualified_name.clone()).flatten();
         (prefix.is_empty() || symbol.name.starts_with(&prefix))
-            && seen.insert((symbol.name.clone(), symbol.kind, symbol.signature.clone()))
+            && seen.insert((symbol.name.clone(), symbol.kind, symbol.signature.clone(), qualified_class))
     });
-    entries.sort_by(|left, right| left.1.name.cmp(&right.1.name)
+    let priority = |source: &str| {
+        if source == uri { 0u8 }
+        else if source == "knowledge-package" { 1 }
+        else if source.starts_with("java-classpath") { 3 }
+        else { 2 }
+    };
+    entries.sort_by(|left, right| priority(&left.0).cmp(&priority(&right.0))
+        .then_with(|| left.1.name.cmp(&right.1.name))
         .then_with(|| left.1.kind.as_str().cmp(right.1.kind.as_str()))
         .then_with(|| left.1.signature.cmp(&right.1.signature)));
 
-    let mut items = entries.into_iter().take(200).map(|(symbol_uri, symbol)| {
+    let mut items = entries.into_iter().map(|(symbol_uri, symbol)| {
         let detail = symbol.signature.clone()
             .or_else(|| symbol.type_name.as_ref().map(|type_name| format!("{type_name} · {}", symbol.kind.as_str())))
             .unwrap_or_else(|| symbol.kind.as_str().to_owned());
@@ -1116,61 +1319,41 @@ fn groovy_completion_with_knowledge(
             symbol.signature.as_deref().unwrap_or(&symbol.name),
             symbol.type_name.as_ref().map(|type_name| format!("\n\nType: `{type_name}`")).unwrap_or_default()
         );
-        json!({
+        let rank = priority(&symbol_uri);
+        let mut item = json!({
             "label": symbol.name,
             "kind": completion_item_kind(symbol.kind),
             "detail": detail,
             "documentation": {"kind":"markdown", "value":documentation},
             "insertText": symbol.name,
             "filterText": symbol.name,
-            "sortText": format!("groovy-{}-{}", symbol.kind.as_str(), symbol.name),
+            "sortText": format!("{rank}-{}-{}", symbol.kind.as_str(), symbol.name),
             "data": {"uri":symbol_uri, "start":symbol.range.bytes.start}
-        })
-    }).collect::<Vec<_>>();
-
-    if let Ok(document) = GroovyDocument::new(text, PositionEncoding::Utf16) {
-        for member in SemanticModel::external_members_at(&document, index, byte_offset) {
-            let key = (
-                member.name.clone(),
-                member.kind,
-                member.signature.clone(),
-            );
-            if !seen.insert(key) {
-                continue;
+        });
+        if symbol.kind == SymbolKind::Class && symbol_uri != uri {
+            if let Some(edit) = groovy_import_edit(text, &model, &symbol) {
+                item["additionalTextEdits"] = json!([edit]);
             }
-            let detail = member.signature.clone()
-                .or_else(|| member.type_name.as_ref().map(|type_name| format!("{type_name} · {}", member.kind.as_str())))
-                .unwrap_or_else(|| member.kind.as_str().to_owned());
-            let documentation = format!(
-                "**Groovy {}**\n\n{}
-
-Declared in: `{}`{}",
-                member.kind.as_str(),
-                member.signature.as_deref().unwrap_or(&member.name),
-                member.declaring_type,
-                member.type_name.as_ref().map(|type_name| format!("
-
-Type: `{type_name}`")).unwrap_or_default()
-            );
-            items.push(json!({
-                "label": member.name,
-                "kind": completion_item_kind(member.kind),
-                "detail": detail,
-                "documentation": {"kind":"markdown", "value":documentation},
-                "insertText": member.name,
-                "filterText": member.name,
-                "sortText": format!("groovy-{}-{}", member.kind.as_str(), member.name),
-                "data": {"declaringType": member.declaring_type}
-            }));
         }
-    }
+        item
+    }).collect::<Vec<_>>();
+    items.extend(groovy_keyword_completions(
+        &document, text, line, character, &prefix,
+    ));
+    items.sort_by(|left, right| left["sortText"].as_str().cmp(&right["sortText"].as_str())
+        .then_with(|| left["label"].as_str().cmp(&right["label"].as_str())));
     items.truncate(200);
+
     json!({"isIncomplete": false, "items": items})
 }
 
 fn merge_completion(base: Value, extra: Value) -> Value {
     let mut result = base;
     let mut items = result["items"].as_array().cloned().unwrap_or_default();
+    for item in &mut items {
+        let sort_text = item["sortText"].as_str().unwrap_or_default();
+        item["sortText"] = json!(format!("1-{sort_text}"));
+    }
     let mut seen = items.iter().filter_map(|item| {
         Some((item["label"].as_str()?.to_owned(), item["detail"].as_str().unwrap_or_default().to_owned()))
     }).collect::<HashSet<_>>();
@@ -1181,6 +1364,9 @@ fn merge_completion(base: Value, extra: Value) -> Value {
             items.push(item.clone());
         }
     }
+    items.sort_by(|left, right| left["sortText"].as_str().cmp(&right["sortText"].as_str())
+        .then_with(|| left["label"].as_str().cmp(&right["label"].as_str())));
+    items.truncate(200);
     result["items"] = json!(items);
     result["isIncomplete"] = json!(
         result["isIncomplete"].as_bool().unwrap_or(false)
@@ -3230,6 +3416,76 @@ mod tests {
     }
 
     #[test]
+    fn completion_offers_workspace_imports_and_adds_missing_import_edits() {
+        let helper_uri = "file:///workspace/library/Helper.groovy";
+        let helper = "package library\nclass Helper {}\n";
+        let app_uri = "file:///workspace/app/App.groovy";
+        let app = "package app\nclass App { def run() { def HelloLocal = 1; Hel } }\n";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(helper_uri, helper, PositionEncoding::Utf16).unwrap();
+        index.update_source(app_uri, app, PositionEncoding::Utf16).unwrap();
+
+        let cursor = app.lines().nth(1).unwrap().find("Hel").unwrap() + 3;
+        let completion = groovy_completion_with_knowledge(
+            &index, app_uri, app, 1, cursor, false,
+        );
+        let item = completion["items"].as_array().unwrap().iter()
+            .find(|item| item["label"] == "Helper").expect("workspace class completion");
+        assert_eq!(item["additionalTextEdits"][0]["newText"], "import library.Helper\n");
+        assert_eq!(item["additionalTextEdits"][0]["range"]["start"]["line"], 1);
+        let local = completion["items"].as_array().unwrap().iter()
+            .find(|item| item["label"] == "HelloLocal").expect("local variable completion");
+        assert!(local["sortText"].as_str().unwrap().starts_with("0-"));
+        assert!(item["sortText"].as_str().unwrap().starts_with("2-"));
+
+        let import_source = "package app\nimport library.He";
+        let import_cursor = import_source.lines().nth(1).unwrap().encode_utf16().count();
+        let import_completion = groovy_completion_with_knowledge(
+            &index, app_uri, import_source, 1, import_cursor, false,
+        );
+        assert!(import_completion["items"].as_array().unwrap().iter().any(|item| {
+            item["label"] == "library.Helper" && item["insertText"] == "library.Helper"
+        }));
+
+        let already_imported = "package app\nimport library.Helper\nclass App { def run() { Hel } }\n";
+        let already_cursor = already_imported.lines().nth(2).unwrap().find("Hel").unwrap() + 3;
+        let existing = groovy_completion_with_knowledge(
+            &index, app_uri, already_imported, 2, already_cursor, false,
+        );
+        let existing_item = existing["items"].as_array().unwrap().iter()
+            .find(|item| item["label"] == "Helper").expect("existing import completion");
+        assert!(existing_item.get("additionalTextEdits").is_none());
+    }
+
+    #[test]
+    fn groovy_keyword_completion_respects_code_and_member_access_context() {
+        let uri = "file:///workspace/Keywords.groovy";
+        let mut index = WorkspaceIndex::default();
+
+        let source = "class App { def run() { ret } }";
+        index.update_source(uri, source, PositionEncoding::Utf16).unwrap();
+        let cursor = source.find("ret").unwrap() + 3;
+        let result = groovy_completion_with_knowledge(&index, uri, source, 0, cursor, false);
+        assert!(result["items"].as_array().unwrap().iter().any(|item| {
+            item["label"] == "return" && item["kind"] == 14
+        }));
+
+        let string_source = "class App { def run() { 'ret' } }";
+        let string_cursor = string_source.find("ret").unwrap() + 3;
+        let in_string = groovy_completion_with_knowledge(
+            &index, uri, string_source, 0, string_cursor, false,
+        );
+        assert!(!in_string["items"].as_array().unwrap().iter().any(|item| item["label"] == "return"));
+
+        let member_source = "class App { def run() { object.ret } }";
+        let member_cursor = member_source.rfind("ret").unwrap() + 3;
+        let after_member = groovy_completion_with_knowledge(
+            &index, uri, member_source, 0, member_cursor, false,
+        );
+        assert!(!after_member["items"].as_array().unwrap().iter().any(|item| item["label"] == "return"));
+    }
+
+    #[test]
     fn imported_workspace_classes_resolve_to_their_source_file() {
         let mut index = WorkspaceIndex::default();
         let class_uri = "file:///workspace/Foo.groovy";
@@ -3641,7 +3897,12 @@ mod tests {
             4,
             None,
         );
-        assert_eq!(groovy, json!({"isIncomplete": false, "items": []}));
+        let groovy_labels = groovy["items"].as_array().unwrap().iter()
+            .filter_map(|item| item["label"].as_str()).collect::<HashSet<_>>();
+        assert!(groovy_labels.contains("def"));
+        assert!(groovy_labels.contains("default"));
+        assert!(!groovy_labels.contains("deployApp"));
+        assert!(!groovy_labels.contains("agent"));
     }
 
     #[test]
