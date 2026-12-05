@@ -3015,7 +3015,8 @@ mod tests {
         let document = GroovyDocument::new(
             "import static demo.Util.*\nclass Demo { def run() { println answer } }\n",
             PositionEncoding::Utf16,
-        ).unwrap();
+        )
+        .unwrap();
         let model = SemanticModel::analyze_with_provider(&document, &provider);
         assert!(model
             .imports
@@ -3067,12 +3068,17 @@ mod tests {
             PositionEncoding::Utf16,
         ).unwrap();
         let model = SemanticModel::analyze_with_provider(&document, &provider);
-        let reference = model.references.iter().find(|reference| reference.name == "answer").unwrap();
+        let reference = model
+            .references
+            .iter()
+            .find(|reference| reference.name == "answer")
+            .unwrap();
         assert!(matches!(
             &reference.external_resolution,
             Some(MemberResolution::Ambiguous(members)) if members.len() == 2
         ));
     }
+
     #[test]
     fn imports_and_nested_classes_have_qualified_names() {
         let source =
