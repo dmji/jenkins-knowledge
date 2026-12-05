@@ -2185,7 +2185,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     }
                 }
                 "workspace/didChangeWorkspaceFolders" => {
-                    if let Ok(mut roots) = indexer.roots.lock() {
+                    let active_roots = if let Ok(mut roots) = indexer.roots.lock() {
                         indexer.ready.store(false, Ordering::Release);
                         if let Some(removed) = notification.params.pointer("/event/removed").and_then(Value::as_array) {
                             for folder in removed {
@@ -2201,6 +2201,17 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                                 }
                             }
                         }
+                        Some(roots.clone())
+                    } else {
+                        None
+                    };
+                    if let Some(active_roots) = active_roots {
+                        configure_java_classpath(
+                            &mut workspace_index,
+                            initialization.get("initializationOptions").unwrap_or(&Value::Null),
+                            &active_roots,
+                            &connection,
+                        );
                     }
                 }
                 "workspace/didChangeConfiguration" => {
