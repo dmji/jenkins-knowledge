@@ -1382,9 +1382,11 @@ impl Builder<'_> {
                 })
                 .collect::<Vec<_>>()
         };
-        let has_explicit = self.model.imports.iter().any(|binding| {
-            binding.is_static && !binding.is_wildcard && binding.name == name
-        });
+        let has_explicit = self
+            .model
+            .imports
+            .iter()
+            .any(|binding| binding.is_static && !binding.is_wildcard && binding.name == name);
         let explicit = collect(false);
         let used_wildcard = !has_explicit;
         let mut members = if used_wildcard {
