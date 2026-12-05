@@ -1236,8 +1236,10 @@ fn groovy_completion_with_knowledge(
 
     let mut seen = HashSet::new();
     entries.retain(|(_, symbol)| {
+        let qualified_class = (symbol.kind == SymbolKind::Class)
+            .then(|| symbol.qualified_name.clone()).flatten();
         (prefix.is_empty() || symbol.name.starts_with(&prefix))
-            && seen.insert((symbol.name.clone(), symbol.kind, symbol.signature.clone()))
+            && seen.insert((symbol.name.clone(), symbol.kind, symbol.signature.clone(), qualified_class))
     });
     let priority = |source: &str| {
         if source == uri { 0u8 }
