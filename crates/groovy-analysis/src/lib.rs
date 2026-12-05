@@ -3201,7 +3201,7 @@ mod tests {
     fn gdk_extensions_resolve_for_compatible_receivers_and_completion() {
         let index = WorkspaceIndex::default();
         let document = GroovyDocument::new(
-            "def values = []\ndef collected = values.collect { it }\ndef name = 'abc'\ndef reversed = name.reverse()\ndef invalid = name.findAll { it }\n",
+            "def values = []\ndef collected = values.collect { it }\ndef name = 'abc'\ndef reversed = name.reverse()\ndef invalid = name.getText()\n",
             PositionEncoding::Utf16,
         ).unwrap();
         let model = SemanticModel::analyze_with_provider(&document, &index);
@@ -3229,7 +3229,7 @@ mod tests {
         let unsupported = model
             .references
             .iter()
-            .find(|reference| reference.name == "findAll")
+            .find(|reference| reference.name == "getText")
             .unwrap();
         assert!(matches!(
             &unsupported.external_resolution,
