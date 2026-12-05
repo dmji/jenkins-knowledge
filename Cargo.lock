@@ -877,6 +877,7 @@ dependencies = [
 name = "jenkins-lsp"
 version = "0.1.0"
 dependencies = [
+ "crossbeam-channel",
  "groovy-analysis",
  "groovy-syntax",
  "jenkins-runtime",
