@@ -1888,6 +1888,35 @@ fn groovy_references(
     character: usize,
     include_declaration: bool,
 ) -> Value {
+    if let Some(target_members) = workspace_members_at(index, uri, text, line, character) {
+        let mut locations = Vec::new();
+        let mut seen = HashSet::new();
+        if include_declaration {
+            for member in &target_members {
+                if let Some((declaration_uri, symbol)) = workspace_symbol_for_member(index, member) {
+                    push_reference_location(
+                        &mut locations,
+                        &mut seen,
+                        &declaration_uri,
+                        &symbol.range,
+                    );
+                }
+            }
+        }
+        for (document_uri, model) in index.documents() {
+            for reference in &model.references {
+                let Some(members) = reference.external_resolution.as_ref().and_then(resolved_members) else {
+                    continue;
+                };
+                if members.iter().any(|candidate| {
+                    target_members.iter().any(|target| same_external_member(candidate, target))
+                }) {
+                    push_reference_location(&mut locations, &mut seen, document_uri, &reference.range);
+                }
+            }
+        }
+        return json!(locations);
+    }
     if let Some(target_members) = gdk_members_at(index, uri, text, line, character) {
         let mut locations = Vec::new();
         let mut seen = HashSet::new();
