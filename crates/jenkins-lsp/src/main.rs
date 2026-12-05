@@ -3681,7 +3681,7 @@ mod tests {
         let open_documents = HashMap::from([(uri.to_owned(), "class InMemory {}".to_owned())]);
         let (sender, receiver) = mpsc::channel();
         sender.send((uri.to_owned(), Some("class OnDisk {}".to_owned()))).unwrap();
-        apply_workspace_changes(&receiver, &mut index, &open_documents);
+        apply_workspace_changes(&receiver, &mut index, &open_documents, &std::sync::atomic::AtomicUsize::new(1));
         assert_eq!(index.find_classes("InMemory").len(), 1);
         assert!(index.find_classes("OnDisk").is_empty());
     }
