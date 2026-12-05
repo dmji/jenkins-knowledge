@@ -464,6 +464,8 @@ pub struct ImportBinding {
     pub qualified_name: String,
     pub range: SyntaxRange,
     pub target_range: SyntaxRange,
+    pub is_static: bool,
+    pub is_wildcard: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1076,11 +1078,18 @@ impl Builder<'_> {
         let name_node = self
             .field_child(node_id, "alias")
             .unwrap_or(target_name_node);
+        let declaration_text = self
+            .source
+            .get(self.nodes[node_id].range.bytes.clone())
+            .unwrap_or_default();
+        let is_static = declaration_text.contains("import static");
         self.model.imports.push(ImportBinding {
             name: alias.clone(),
             qualified_name: qualified_name.clone(),
             range: self.nodes[name_node].range.clone(),
             target_range: self.nodes[target_name_node].range.clone(),
+            is_static,
+            is_wildcard: is_static && declaration_text.contains(".*"),
         });
         self.add_symbol(
             node_id,
@@ -1267,12 +1276,25 @@ impl Builder<'_> {
                             resolution
                         })
                     }
-                    (Some(provider), None, _) => Some(provider.resolve_unqualified(
-                        &name,
-                        kind,
-                        argument_count,
-                        &argument_types,
-                    )),
+                    (Some(provider), None, _) => {
+                        let imported = self.resolve_static_import(
+                            provider,
+                            &name,
+                            kind,
+                            argument_count,
+                            &argument_types,
+                        );
+                        Some(if matches!(imported, MemberResolution::Unknown) {
+                            provider.resolve_unqualified(
+                                &name,
+                                kind,
+                                argument_count,
+                                &argument_types,
+                            )
+                        } else {
+                            imported
+                        })
+                    }
                     _ => None,
                 };
                 (receiver_type, resolution)
@@ -1309,6 +1331,99 @@ impl Builder<'_> {
                 receiver_type,
                 external_resolution,
             });
+        }
+    }
+
+    fn resolve_static_import(
+        &self,
+        provider: &dyn TypeProvider,
+        name: &str,
+        kind: ReferenceKind,
+        argument_count: Option<usize>,
+        argument_types: &[Option<String>],
+    ) -> MemberResolution {
+        let eligible_kind = |member: &ExternalMember| match kind {
+            ReferenceKind::MethodCall => member.kind == SymbolKind::Method,
+            ReferenceKind::Variable => {
+                matches!(member.kind, SymbolKind::Field | SymbolKind::Property)
+            }
+            ReferenceKind::Type => false,
+        };
+        let collect = |wildcard: bool| {
+            self.model
+                .imports
+                .iter()
+                .filter(|binding| binding.is_static && binding.is_wildcard == wildcard)
+                .filter(|binding| wildcard || binding.name == name)
+                .flat_map(|binding| {
+                    let (owner, imported_name) = if wildcard {
+                        (binding.qualified_name.as_str(), "")
+                    } else {
+                        let Some((owner, member)) = binding.qualified_name.rsplit_once('.') else {
+                            return Vec::new();
+                        };
+                        (owner, member)
+                    };
+                    provider
+                        .find_type(owner)
+                        .into_iter()
+                        .flat_map(|ty| {
+                            ty.members
+                                .into_iter()
+                                .filter(|member| {
+                                    member.is_static
+                                        && member.visibility != MemberVisibility::Private
+                                        && eligible_kind(member)
+                                        && (if wildcard {
+                                            member.name == name
+                                        } else {
+                                            member.name == imported_name
+                                        })
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        };
+        let has_explicit = self
+            .model
+            .imports
+            .iter()
+            .any(|binding| binding.is_static && !binding.is_wildcard && binding.name == name);
+        let explicit = collect(false);
+        let used_wildcard = !has_explicit;
+        let mut members = if used_wildcard {
+            collect(true)
+        } else {
+            explicit
+        };
+        if members.is_empty() {
+            return MemberResolution::Unknown;
+        }
+        members.sort_by(|left, right| {
+            left.declaring_type
+                .cmp(&right.declaring_type)
+                .then_with(|| left.signature.cmp(&right.signature))
+        });
+        members.dedup_by(|left, right| {
+            left.declaring_type == right.declaring_type
+                && left.name == right.name
+                && left.signature == right.signature
+        });
+        let wildcard_owners = members
+            .iter()
+            .map(|member| member.declaring_type.as_str())
+            .collect::<HashSet<_>>();
+        let resolution = if used_wildcard && wildcard_owners.len() > 1 {
+            MemberResolution::Ambiguous(members)
+        } else {
+            provider.classify_members(members)
+        };
+        if kind == ReferenceKind::MethodCall {
+            filter_external_call(resolution, argument_count, argument_types)
+        } else {
+            resolution
         }
     }
 
@@ -2852,6 +2967,135 @@ mod tests {
         assert!(references
             .iter()
             .all(|reference| reference.resolved_symbol.is_some()));
+    }
+
+    #[test]
+    fn static_import_alias_resolves_a_static_field_from_the_type_provider() {
+        let provider = FixtureTypeProvider(vec![ExternalType {
+            qualified_name: "demo.Util".into(),
+            kind: ExternalTypeKind::Class,
+            super_class: None,
+            interfaces: Vec::new(),
+            type_parameters: Vec::new(),
+            members: vec![ExternalMember {
+                name: "answer".into(),
+                kind: SymbolKind::Field,
+                declaring_type: "demo.Util".into(),
+                type_name: Some("Integer".into()),
+                signature: None,
+                parameters: Vec::new(),
+                visibility: MemberVisibility::Public,
+                is_static: true,
+            }],
+        }]);
+        let document = GroovyDocument::new(
+            "import static demo.Util.answer as response\nclass Demo { def run() { println response } }\n",
+            PositionEncoding::Utf16,
+        )
+        .unwrap();
+        let model = SemanticModel::analyze_with_provider(&document, &provider);
+        assert!(model.imports.iter().any(|binding| {
+            binding.is_static
+                && !binding.is_wildcard
+                && binding.name == "response"
+                && binding.qualified_name == "demo.Util.answer"
+        }));
+        let reference = model
+            .references
+            .iter()
+            .find(|reference| reference.name == "response")
+            .unwrap();
+        assert!(matches!(
+            &reference.external_resolution,
+            Some(MemberResolution::Resolved(members))
+                if members.len() == 1 && members[0].declaring_type == "demo.Util"
+        ));
+    }
+
+    #[test]
+    fn static_star_import_resolves_matching_static_members() {
+        let provider = FixtureTypeProvider(vec![ExternalType {
+            qualified_name: "demo.Util".into(),
+            kind: ExternalTypeKind::Class,
+            super_class: None,
+            interfaces: Vec::new(),
+            type_parameters: Vec::new(),
+            members: vec![ExternalMember {
+                name: "answer".into(),
+                kind: SymbolKind::Field,
+                declaring_type: "demo.Util".into(),
+                type_name: Some("Integer".into()),
+                signature: None,
+                parameters: Vec::new(),
+                visibility: MemberVisibility::Public,
+                is_static: true,
+            }],
+        }]);
+        let document = GroovyDocument::new(
+            "import static demo.Util.*\nclass Demo { def run() { println answer } }\n",
+            PositionEncoding::Utf16,
+        )
+        .unwrap();
+        let model = SemanticModel::analyze_with_provider(&document, &provider);
+        assert!(model
+            .imports
+            .iter()
+            .any(|binding| binding.is_static && binding.is_wildcard));
+        let reference = model
+            .references
+            .iter()
+            .find(|reference| reference.name == "answer")
+            .unwrap();
+        assert!(matches!(
+            &reference.external_resolution,
+            Some(MemberResolution::Resolved(members)) if members.len() == 1
+        ));
+    }
+
+    #[test]
+    fn colliding_static_star_imports_remain_ambiguous() {
+        let member = |owner: &str| ExternalMember {
+            name: "answer".into(),
+            kind: SymbolKind::Field,
+            declaring_type: owner.into(),
+            type_name: Some("Integer".into()),
+            signature: None,
+            parameters: Vec::new(),
+            visibility: MemberVisibility::Public,
+            is_static: true,
+        };
+        let provider = FixtureTypeProvider(vec![
+            ExternalType {
+                qualified_name: "demo.First".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![member("demo.First")],
+            },
+            ExternalType {
+                qualified_name: "demo.Second".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![member("demo.Second")],
+            },
+        ]);
+        let document = GroovyDocument::new(
+            "import static demo.First.*\nimport static demo.Second.*\nclass Demo { def run() { println answer } }\n",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        let model = SemanticModel::analyze_with_provider(&document, &provider);
+        let reference = model
+            .references
+            .iter()
+            .find(|reference| reference.name == "answer")
+            .unwrap();
+        assert!(matches!(
+            &reference.external_resolution,
+            Some(MemberResolution::Ambiguous(members)) if members.len() == 2
+        ));
     }
 
     #[test]
