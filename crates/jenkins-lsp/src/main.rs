@@ -1947,7 +1947,6 @@ fn path_to_file_uri(path: &Path) -> String {
     uri
 }
 
-#[derive(Clone)]
 #[derive(Clone, Default)]
 struct WorkspaceScanConfig {
     max_files: usize,
