@@ -1,6 +1,6 @@
 use crossbeam_channel::RecvTimeoutError;
 use groovy_analysis::{index_classpath, ExternalMember, KnowledgePackageIndex, SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
-use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxRange, TextPosition};
+use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxNode, SyntaxRange, TextPosition};
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde_json::{json, Value};
@@ -734,6 +734,63 @@ fn groovy_signature_help(index: &WorkspaceIndex, text: &str, line: usize, charac
     groovy_signature_help_with_knowledge(index, text, line, character, true)
 }
 
+fn groovy_call_context(
+    document: &GroovyDocument,
+    text: &str,
+    line: usize,
+    character: usize,
+) -> Option<(String, std::ops::Range<usize>, usize, Option<String>, bool)> {
+    let offset = position_to_byte(text, TextPosition { line: line as u32, character: character as u32 }, PositionEncoding::Utf16);
+    let nodes = document.nodes();
+    let field = |parent: &SyntaxNode, name: &str| parent.children.iter().copied().find(|child| {
+        nodes.get(*child).is_some_and(|node| node.field_name.as_deref() == Some(name))
+    });
+    let mut best = None::<(usize, usize, usize, bool)>;
+    for (id, call) in nodes.iter().enumerate() {
+        let constructor = call.kind == "object_creation_expression";
+        if !constructor && call.kind != "method_invocation" { continue; }
+        let Some(callee) = field(call, if constructor { "type" } else { "function" }) else { continue; };
+        let arguments = field(call, "arguments");
+        let closure = field(call, "closure");
+        let inside_arguments = arguments.is_some_and(|id| {
+            let range = &nodes[id].range.bytes;
+            range.start <= offset && offset <= range.end
+        });
+        let inside_closure = closure.is_some_and(|id| {
+            let range = &nodes[id].range.bytes;
+            range.start <= offset && offset <= range.end
+        });
+        if !inside_arguments && !inside_closure { continue; }
+        let size = call.range.bytes.end.saturating_sub(call.range.bytes.start);
+        if best.as_ref().is_none_or(|(best_size, ..)| size < *best_size) {
+            best = Some((size, id, callee, inside_closure));
+        }
+    }
+    let (_, call_id, callee_id, in_closure) = best?;
+    let call = &nodes[call_id];
+    let callee = &nodes[callee_id];
+    let callee_text = text.get(callee.range.bytes.clone())?;
+    let name = callee_text.rsplit(|ch: char| !(ch == '_' || ch == '$' || ch.is_alphanumeric()))
+        .find(|part| !part.is_empty())?.to_owned();
+    let mut active = 0usize;
+    let mut named = None;
+    if let Some(arguments_id) = field(call, "arguments") {
+        let arguments = &nodes[arguments_id];
+        active = arguments.children.iter()
+            .filter(|child| nodes[**child].kind == "," && nodes[**child].range.bytes.start < offset)
+            .count();
+        named = arguments.children.iter().find_map(|child| {
+            let argument = &nodes[*child];
+            if argument.kind != "named_argument" || offset < argument.range.bytes.start || offset > argument.range.bytes.end {
+                return None;
+            }
+            let key = field(argument, "key")?;
+            text.get(nodes[key].range.bytes.clone()).map(str::to_owned)
+        });
+    }
+    Some((name, callee.range.bytes.clone(), active, named, in_closure))
+}
+
 fn groovy_signature_help_with_knowledge(
     index: &WorkspaceIndex,
     text: &str,
@@ -741,12 +798,19 @@ fn groovy_signature_help_with_knowledge(
     character: usize,
     include_knowledge_symbols: bool,
 ) -> Value {
-    let Some((name, active_parameter)) = call_context(text, line, character) else { return Value::Null; };
+    let Ok(document) = GroovyDocument::new(text, PositionEncoding::Utf16) else { return Value::Null; };
+    let Some((name, callee_range, active_parameter, named_parameter, in_closure)) =
+        groovy_call_context(&document, text, line, character)
+    else { return Value::Null; };
     let Some(model) = semantic_model(index, "", text) else { return Value::Null; };
-    let offset = position_to_byte(text, TextPosition { line: line as u32, character: character as u32 }, PositionEncoding::Utf16);
     let reference = model.references.iter()
-        .filter(|reference| reference.name == name && reference.external_resolution.is_some())
-        .min_by_key(|reference| reference.range.bytes.start.abs_diff(offset));
+        .filter(|reference| {
+            reference.name == name
+                && reference.external_resolution.is_some()
+                && reference.range.bytes.start >= callee_range.start
+                && reference.range.bytes.end <= callee_range.end
+        })
+        .min_by_key(|reference| reference.range.bytes.end - reference.range.bytes.start);
     let Some(reference) = reference else { return Value::Null; };
     let members = match reference.external_resolution.as_ref() {
         Some(groovy_analysis::MemberResolution::Resolved(members))
@@ -754,7 +818,7 @@ fn groovy_signature_help_with_knowledge(
         _ => return Value::Null,
     };
     let (_, contexts, kinds) = completion_context(text, line, character);
-    let members = members.iter().filter(|member| {
+    let mut members = members.iter().filter(|member| {
         let knowledge_member = index.knowledge_package()
             .is_some_and(|knowledge| knowledge.metadata_for_member(member).is_some());
         (!knowledge_member || include_knowledge_symbols)
@@ -762,6 +826,21 @@ fn groovy_signature_help_with_knowledge(
                 !include_knowledge_symbols || knowledge.member_allowed_in_context(member, &contexts, &kinds)
             })
     }).collect::<Vec<_>>();
+    members.sort_by_key(|member| {
+        let required = member.parameters.iter().filter(|parameter| parameter.required && !parameter.varargs).count();
+        let total = member.parameters.len();
+        let accepts_count = active_parameter < total
+            || member.parameters.last().is_some_and(|parameter| parameter.varargs)
+            || active_parameter >= required;
+        let named_matches = named_parameter.as_deref().is_none_or(|name| {
+            member.parameters.iter().any(|parameter| parameter.name == name)
+                || (member.parameters.len() == 1
+                    && member.parameters[0].type_name.as_deref().is_some_and(|ty| ty.contains("Map")))
+        });
+        let closure_matches = !in_closure || member.parameters.last()
+            .is_some_and(|parameter| parameter.type_name.as_deref().is_some_and(|ty| ty.contains("Closure")));
+        (!accepts_count, !named_matches, !closure_matches, total.abs_diff(active_parameter + 1))
+    });
     let signatures = members.iter().map(|member| {
         let label = member.signature.clone().unwrap_or_else(|| member.name.clone());
         let parameters = member.parameters.iter().map(|parameter| json!({
