@@ -1337,11 +1337,9 @@ fn alias_import_symbol_for_reference<'a>(
 ) -> Option<&'a Symbol> {
     if let Some(symbol_id) = reference.resolved_symbol {
         let symbol = model.symbol(symbol_id)?;
-        if symbol.kind == SymbolKind::Import
-            && import_binding_for_symbol(model, symbol).is_some_and(is_alias_import)
-        {
-            return Some(symbol);
-        }
+        return (symbol.kind == SymbolKind::Import
+            && import_binding_for_symbol(model, symbol).is_some_and(is_alias_import))
+        .then_some(symbol);
     }
     let binding = model.imports.iter().find(|binding| {
         binding.name == reference.name && is_alias_import(binding)
