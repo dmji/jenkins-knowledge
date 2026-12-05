@@ -3183,6 +3183,43 @@ mod tests {
     }
 
     #[test]
+    fn gdk_extensions_resolve_for_compatible_receivers_and_completion() {
+        let index = WorkspaceIndex::default();
+        let document = GroovyDocument::new(
+            "def values = []\ndef collected = values.collect { it }\ndef name = 'abc'\ndef reversed = name.reverse()\ndef invalid = name.findAll { it }\n",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        let model = SemanticModel::analyze_with_provider(&document, &index);
+        let collect = model.references.iter().find(|reference| reference.name == "collect").unwrap();
+        assert!(matches!(
+            &collect.external_resolution,
+            Some(MemberResolution::Resolved(members))
+                if members.iter().any(|member| member.declaring_type.ends_with("DefaultGroovyMethods"))
+        ));
+        let reverse = model.references.iter().find(|reference| reference.name == "reverse").unwrap();
+        assert!(matches!(
+            &reverse.external_resolution,
+            Some(MemberResolution::Resolved(members)) if members.len() == 1
+        ));
+        let unsupported = model.references.iter().find(|reference| reference.name == "findAll").unwrap();
+        assert!(matches!(&unsupported.external_resolution, Some(MemberResolution::Unknown)));
+        let string_members = members_of_type(&index, "String", Some(false));
+        assert!(string_members.iter().any(|member| member.name == "reverse"));
+        assert!(!string_members.iter().any(|member| member.name == "findAll"));
+    }
+
+    #[test]
+    fn gdk_version_can_be_overridden_on_the_workspace_index() {
+        let mut index = WorkspaceIndex::default();
+        index.set_groovy_version(GroovyVersion::new(2, 3, 11));
+        let list_members = members_of_type(&index, "List", Some(false));
+        assert!(!list_members.iter().any(|member| member.name == "takeRight"));
+        index.set_groovy_version(GroovyVersion::new(2, 4, 21));
+        let list_members = members_of_type(&index, "List", Some(false));
+        assert!(list_members.iter().any(|member| member.name == "takeRight"));
+    }
+
+    #[test]
     fn imports_and_nested_classes_have_qualified_names() {
         let source =
             "package demo\nimport java.util.Date as Clock\nclass Outer { class Inner {} }\n";
