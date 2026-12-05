@@ -227,6 +227,11 @@ mod tests {
         assert!(!old.extension_methods(&["List".into()]).iter().any(|method| method.name == "takeRight"));
         assert!(current.extension_methods(&["List".into()]).iter().any(|method| method.name == "takeRight"));
         assert!(!current.extension_methods(&["java.io.File".into()]).iter().any(|method| method.name == "reverse"));
+        let generic = current.extension_methods(&["List<String>".into()]);
+        assert!(generic.iter().any(|method| {
+            method.name == "findAll"
+                && method.type_name.as_deref() == Some("java.util.List<String>")
+        }));
     }
 
     #[test]
