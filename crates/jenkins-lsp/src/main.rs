@@ -2364,7 +2364,7 @@ fn handle_request(
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
             let include_knowledge_symbols =
-                is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root);
+                is_jenkinsfile_uri(uri) || is_shared_library_document_in_roots(runtime, uri, workspace_roots);
             let semantic = if is_groovy_document_uri(uri) {
                 groovy_hover_with_knowledge(
                     workspace_index, uri, text, line, character, include_knowledge_symbols,
@@ -2375,7 +2375,7 @@ fn handle_request(
             if !semantic.is_null() {
                 semantic
             } else {
-                let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
+                let word = if is_jenkinsfile_uri(uri) || is_shared_library_document_in_roots(runtime, uri, workspace_roots) {
                     documents.get(uri).and_then(|text| word_at(text, line, character))
                 } else { None };
                 hover(runtime, word)
@@ -2407,7 +2407,7 @@ fn handle_request(
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
             let include_knowledge_symbols =
-                is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root);
+                is_jenkinsfile_uri(uri) || is_shared_library_document_in_roots(runtime, uri, workspace_roots);
             let semantic = if is_groovy_document_uri(uri) {
                 groovy_definition_with_knowledge(
                     workspace_index, uri, text, line, character, include_knowledge_symbols,
@@ -2418,7 +2418,7 @@ fn handle_request(
             if !semantic.is_null() {
                 semantic
             } else {
-                let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
+                let word = if is_jenkinsfile_uri(uri) || is_shared_library_document_in_roots(runtime, uri, workspace_roots) {
                     documents.get(uri).and_then(|text| word_at(text, line, character))
                 } else { None };
                 definition(runtime, word)
