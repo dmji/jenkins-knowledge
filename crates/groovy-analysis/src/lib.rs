@@ -1356,9 +1356,14 @@ impl Builder<'_> {
                 .filter(|binding| binding.is_static && binding.is_wildcard == wildcard)
                 .filter(|binding| wildcard || binding.name == name)
                 .flat_map(|binding| {
-                    let Some((owner, imported_name)) = binding.qualified_name.rsplit_once('.')
-                    else {
-                        return Vec::new();
+                    let (owner, imported_name) = if wildcard {
+                        (binding.qualified_name.as_str(), "")
+                    } else {
+                        let Some((owner, member)) = binding.qualified_name.rsplit_once('.')
+                        else {
+                            return Vec::new();
+                        };
+                        (owner, member)
                     };
                     provider
                         .find_type(owner)
