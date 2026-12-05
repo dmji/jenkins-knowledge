@@ -161,7 +161,7 @@ pub fn resolve_members(
     member_name: &str,
     static_access: Option<bool>,
 ) -> MemberResolution {
-    use std::collections::{HashMap, HashSet, VecDeque};
+    use std::collections::{HashSet, VecDeque};
 
     let (root_name, root_args) = parse_type_reference(receiver_type);
     if root_name.is_empty() || member_name.is_empty() {
@@ -290,14 +290,11 @@ pub fn resolve_members(
                 .filter(|member| !member.kind.is_callable())
                 .collect::<Vec<_>>();
             if !noncallable.is_empty() {
-                let mut owners_by_name: HashMap<&str, HashSet<&str>> = HashMap::new();
-                for member in &noncallable {
-                    owners_by_name
-                        .entry(&member.name)
-                        .or_default()
-                        .insert(&member.declaring_type);
-                }
-                if owners_by_name.values().any(|owners| owners.len() > 1) {
+                let owners = found
+                    .iter()
+                    .map(|member| member.declaring_type.as_str())
+                    .collect::<HashSet<_>>();
+                if owners.len() > 1 {
                     return MemberResolution::Ambiguous(found);
                 }
                 found.extend(inherited_callables);
