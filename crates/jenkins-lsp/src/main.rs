@@ -1809,6 +1809,22 @@ fn workspace_symbol_for_member(
     None
 }
 
+fn same_workspace_member(
+    index: &WorkspaceIndex,
+    left: &ExternalMember,
+    right: &ExternalMember,
+) -> bool {
+    match (
+        workspace_symbol_for_member(index, left),
+        workspace_symbol_for_member(index, right),
+    ) {
+        (Some((left_uri, left_symbol)), Some((right_uri, right_symbol))) => {
+            left_uri == right_uri && left_symbol.id == right_symbol.id
+        }
+        _ => same_external_member(left, right),
+    }
+}
+
 fn workspace_members_at(
     index: &WorkspaceIndex,
     uri: &str,
@@ -1909,7 +1925,7 @@ fn groovy_references(
                     continue;
                 };
                 if members.iter().any(|candidate| {
-                    target_members.iter().any(|target| same_external_member(candidate, target))
+                    target_members.iter().any(|target| same_workspace_member(index, candidate, target))
                 }) {
                     push_reference_location(&mut locations, &mut seen, document_uri, &reference.range);
                 }
