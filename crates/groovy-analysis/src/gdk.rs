@@ -84,14 +84,28 @@ impl GdkIndex {
     }
 
     pub fn extension_methods(&self, receiver_types: &[String]) -> Vec<ExternalMember> {
-        let receiver_types = receiver_types
-            .iter()
-            .flat_map(|name| receiver_aliases(name))
-            .collect::<HashSet<_>>();
+        let receivers = receiver_types.iter().map(|name| {
+            let (root, arguments) = super::parse_type_reference(name);
+            (receiver_aliases(&root).into_iter().collect::<HashSet<_>>(), arguments)
+        }).collect::<Vec<_>>();
         let mut members = self.methods.iter()
             .filter(|method| method.available_in(self.version))
-            .filter(|method| receiver_types.contains(&method.receiver_type))
-            .map(|method| method.member.clone())
+            .filter_map(|method| {
+                let (target, parameters) = super::parse_type_reference(&method.receiver_type);
+                let (_, arguments) = receivers.iter()
+                    .find(|(aliases, _)| aliases.contains(&target))?;
+                let substitutions = parameters.iter().cloned()
+                    .zip(arguments.iter().cloned())
+                    .collect::<std::collections::HashMap<_, _>>();
+                let mut member = method.member.clone();
+                member.type_name = member.type_name.as_deref()
+                    .map(|name| super::substitute_type(name, &substitutions));
+                for parameter in &mut member.parameters {
+                    parameter.type_name = parameter.type_name.as_deref()
+                        .map(|name| super::substitute_type(name, &substitutions));
+                }
+                Some(member)
+            })
             .collect::<Vec<_>>();
         members.sort_by(|left, right| {
             left.name.cmp(&right.name)
@@ -177,7 +191,7 @@ fn builtin_methods() -> Vec<ExtensionMethod> {
     let dgm = "org.codehaus.groovy.runtime.DefaultGroovyMethods";
     let rgm = "org.codehaus.groovy.runtime.ResourceGroovyMethods";
     vec![
-        member("java.lang.Iterable", "each", "java.lang.Iterable<T>", &[("closure", "groovy.lang.Closure")], dgm, v1),
+        member("java.lang.Iterable<T>", "each", "java.lang.Iterable<T>", &[("closure", "groovy.lang.Closure")], dgm, v1),
         member("java.lang.Iterable", "collect", "java.util.List<R>", &[("closure", "groovy.lang.Closure<R>")], dgm, v1),
         member("java.lang.Iterable", "find", "T", &[("closure", "groovy.lang.Closure")], dgm, v1),
         member("java.lang.Iterable", "findAll", "java.util.List<T>", &[("closure", "groovy.lang.Closure")], dgm, v1),
@@ -185,7 +199,7 @@ fn builtin_methods() -> Vec<ExtensionMethod> {
         member("java.lang.Iterable", "every", "boolean", &[("closure", "groovy.lang.Closure")], dgm, v1),
         member("java.lang.Iterable", "takeWhile", "java.util.Collection<T>", &[("condition", "groovy.lang.Closure")], dgm, v187),
         member("java.lang.Iterable", "takeRight", "java.util.Collection<T>", &[("count", "int")], dgm, v24),
-        member("java.util.Map", "each", "java.util.Map<K,V>", &[("closure", "groovy.lang.Closure")], dgm, v1),
+        member("java.util.Map<K,V>", "each", "java.util.Map<K,V>", &[("closure", "groovy.lang.Closure")], dgm, v1),
         member("java.util.Map", "find", "java.util.Map.Entry<K,V>", &[("closure", "groovy.lang.Closure")], dgm, v1),
         member("java.util.Map", "findAll", "java.util.Map<K,V>", &[("closure", "groovy.lang.Closure")], dgm, v1),
         member("java.util.Map", "collect", "java.util.List<R>", &[("closure", "groovy.lang.Closure<R>")], dgm, v1),
