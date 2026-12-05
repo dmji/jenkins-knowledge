@@ -307,6 +307,11 @@ pub fn resolve_members(
                     .signature
                     .clone()
                     .unwrap_or_else(|| member.name.clone());
+                if callable_signatures.contains(&signature)
+                    && !level_signatures.contains(&signature)
+                {
+                    continue;
+                }
                 if !level_signatures.insert(signature.clone()) {
                     ambiguous_callables = true;
                     continue;
