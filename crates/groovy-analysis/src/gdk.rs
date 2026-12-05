@@ -323,6 +323,27 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn materializes_helper_source_for_gdk_navigation() {
+        let index = GdkIndex::default();
+        let member = index
+            .extension_methods(&["List".into()])
+            .into_iter()
+            .find(|member| member.name == "collect")
+            .unwrap();
+        let root = std::env::temp_dir()
+            .join(format!("jenkins-knowledge-gdk-{}", std::process::id()));
+        let (path, line) = index
+            .materialize_definition_stub(&root, &member)
+            .unwrap()
+            .unwrap();
+        let source = fs::read_to_string(&path).unwrap();
+        assert!(source.contains("class DefaultGroovyMethods"));
+        assert!(source.contains("static java.util.List collect"));
+        assert!(source.lines().nth(line as usize).unwrap().contains("collect"));
+        let _ = fs::remove_dir_all(root);
+    }
+
     fn parses_groovy_versions() {
         assert_eq!(GroovyVersion::parse("2.4.21"), Some(GroovyVersion::new(2, 4, 21)));
         assert_eq!(GroovyVersion::parse("4.0"), Some(GroovyVersion::new(4, 0, 0)));
@@ -348,7 +369,8 @@ fn java_stub_default(value: &str) -> &'static str {
     match value {
         "void" => "",
         "boolean" => "false",
-        "byte" | "short" | "int" | "long" | "float" | "double" | "char" => "0",
+        "byte" | "short" | "int" | "long" | "float" | "double" => "0",
+        "char" => "'\\0'",
         _ => "null",
     }
 }
