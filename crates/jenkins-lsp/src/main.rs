@@ -3,7 +3,7 @@ use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxRa
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde_json::{json, Value};
-use std::{collections::{HashMap, HashSet}, error::Error, fs, path::{Path, PathBuf}, process, sync::{atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver}, Arc, Mutex}, thread::{self, JoinHandle}, time::{Duration, SystemTime}};
+use std::{collections::{HashMap, HashSet}, error::Error, fs, path::{Path, PathBuf}, process, sync::{atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver}, Arc, Mutex}, thread::{self, JoinHandle}, time::{Duration, SystemTime, UNIX_EPOCH}};
 
 fn log(connection: &Connection, message: impl Into<String>, kind: i64) {
     let notification = Notification::new(
@@ -1912,9 +1912,6 @@ fn workspace_roots(initialization: &Value) -> Vec<PathBuf> {
     roots
 }
 
-fn workspace_root(initialization: &Value) -> Option<PathBuf> {
-    workspace_roots(initialization).into_iter().next()
-}
 fn select_runtime(settings: &Value, runtime: &mut Option<Runtime>, root: Option<&Path>) -> Result<String, String> {
     match open_runtime(settings, root) {
         Ok(next) => {
@@ -1927,47 +1924,6 @@ fn select_runtime(settings: &Value, runtime: &mut Option<Runtime>, root: Option<
             Err(error.to_string())
         }
     }
-}
-
-fn index_workspace(root: &Path) -> WorkspaceIndex {
-    const MAX_FILES: usize = 2_000;
-    const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
-    const SKIP_DIRECTORIES: &[&str] = &[
-        ".git", ".gradle", ".idea", ".vscode", "build", "dist", "node_modules",
-        "target", "vendor", ".venv",
-    ];
-
-    let mut directories = vec![root.to_path_buf()];
-    let mut documents = Vec::new();
-    while let Some(directory) = directories.pop() {
-        let Ok(entries) = fs::read_dir(directory) else { continue; };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(file_type) = entry.file_type() else { continue; };
-            if file_type.is_dir() {
-                if path.file_name().and_then(|name| name.to_str())
-                    .is_some_and(|name| !SKIP_DIRECTORIES.contains(&name))
-                {
-                    directories.push(path);
-                }
-                continue;
-            }
-            if !file_type.is_file() || documents.len() >= MAX_FILES {
-                continue;
-            }
-            if !is_groovy_path(&path)
-                || fs::metadata(&path).map_or(true, |metadata| metadata.len() > MAX_FILE_BYTES) {
-                continue;
-            }
-            let Ok(source) = fs::read_to_string(&path) else { continue; };
-            let Ok(document) = GroovyDocument::new(&source, PositionEncoding::Utf16) else { continue; };
-            documents.push((path_to_file_uri(&path), SemanticModel::analyze(&document)));
-        }
-        if documents.len() >= MAX_FILES {
-            break;
-        }
-    }
-    WorkspaceIndex::from_documents(documents)
 }
 
 fn path_to_file_uri(path: &Path) -> String {
@@ -2058,7 +2014,7 @@ impl WorkspaceIndexer {
                             if !kind.is_file() || !config.includes(&path, &root) { continue; }
                             let Ok(metadata) = fs::metadata(&path) else { continue; };
                             if metadata.len() > config.max_file_bytes { continue; }
-                            let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+                            let modified = metadata.modified().unwrap_or(UNIX_EPOCH);
                             seen.insert(path.clone());
                             scanned += 1;
                             if known.get(&path).is_some_and(|fingerprint| *fingerprint == (metadata.len(), modified)) {
@@ -2085,9 +2041,6 @@ impl WorkspaceIndexer {
         Self { receiver, roots, stop, worker: Some(worker) }
     }
 
-    fn update_roots(&self, roots: Vec<PathBuf>) {
-        if let Ok(mut current) = self.roots.lock() { *current = roots; }
-    }
 }
 
 impl Drop for WorkspaceIndexer {
@@ -2222,7 +2175,6 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                                 }
                             }
                         }
-                        indexer.update_roots(roots.clone());
                     }
                 }
                 "workspace/didChangeConfiguration" => {
