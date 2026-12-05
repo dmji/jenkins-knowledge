@@ -58,4 +58,4 @@ The default scan limits are 2,000 files and 2 MiB per file. They can be adjusted
 }
 ```
 
-The `include` entries are filename matches or path suffixes; `exclude` entries are relative paths or directory names. Common generated, build, dependency, and VCS directories remain excluded by default. Configuration changes are picked up through `workspace/didChangeConfiguration`.
+The `include` entries are filename matches or path suffixes; `exclude` entries are relative paths or directory names. Common generated, build, dependency, and VCS directories remain excluded by default. Configuration changes are picked up through `workspace/didChangeConfiguration`. Clients can query `jenkinsKnowledge/indexStatus` for readiness, indexed document count, and active workspace-root count.
