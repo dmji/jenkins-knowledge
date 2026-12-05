@@ -1955,6 +1955,7 @@ fn path_to_file_uri(path: &Path) -> String {
 struct WorkspaceScanConfig {
     max_files: usize,
     max_file_bytes: u64,
+    max_total_bytes: u64,
     include: Vec<String>,
     exclude: Vec<String>,
 }
@@ -1967,6 +1968,7 @@ impl WorkspaceScanConfig {
         Self {
             max_files: config.get("maxFiles").and_then(Value::as_u64).unwrap_or(2_000).clamp(1, 20_000) as usize,
             max_file_bytes: config.get("maxFileBytes").and_then(Value::as_u64).unwrap_or(2 * 1024 * 1024).clamp(1, 16 * 1024 * 1024),
+            max_total_bytes: config.get("maxTotalBytes").and_then(Value::as_u64).unwrap_or(64 * 1024 * 1024).clamp(1, 512 * 1024 * 1024),
             include: {
                 let configured = strings("include");
                 if configured.is_empty() { vec![".groovy".into(), "Jenkinsfile".into()] } else { configured }
@@ -2012,12 +2014,15 @@ impl WorkspaceIndexer {
                 let config = worker_config.lock().map(|config| config.clone()).unwrap_or_default();
                 let mut seen = HashSet::new();
                 let mut scanned = 0usize;
+                let mut scanned_bytes = 0u64;
                 for root in roots {
                     let mut directories = vec![root.clone()];
                     while let Some(directory) = directories.pop() {
                         if worker_stop.load(Ordering::Relaxed) || scanned >= config.max_files { break; }
                         let Ok(entries) = fs::read_dir(&directory) else { continue; };
-                        for entry in entries.flatten() {
+                        let mut entries = entries.flatten().collect::<Vec<_>>();
+                        entries.sort_by_key(|entry| entry.path());
+                        for entry in entries {
                             if scanned >= config.max_files { break; }
                             let path = entry.path();
                             let Ok(kind) = entry.file_type() else { continue; };
@@ -2032,10 +2037,15 @@ impl WorkspaceIndexer {
                             }
                             if !kind.is_file() || !config.includes(&path, &root) { continue; }
                             let Ok(metadata) = fs::metadata(&path) else { continue; };
-                            if metadata.len() > config.max_file_bytes { continue; }
+                            if metadata.len() > config.max_file_bytes
+                                || scanned_bytes.saturating_add(metadata.len()) > config.max_total_bytes
+                            {
+                                continue;
+                            }
                             let modified = metadata.modified().unwrap_or(UNIX_EPOCH);
                             seen.insert(path.clone());
                             scanned += 1;
+                            scanned_bytes += metadata.len();
                             if known.get(&path).is_some_and(|fingerprint| *fingerprint == (metadata.len(), modified)) {
                                 continue;
                             }
@@ -2494,6 +2504,7 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
             "definitionProvider": true,
             "referencesProvider": true,
             "documentSymbolProvider": true,
+            "workspace": {"workspaceFolders": {"supported": true, "changeNotifications": true}},
             "positionEncoding": "utf-16"
         },
         "serverInfo": {"name": "jenkins-knowledge", "version": env!("CARGO_PKG_VERSION")}
