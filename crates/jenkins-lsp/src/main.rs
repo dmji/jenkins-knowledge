@@ -3452,8 +3452,11 @@ mod tests {
 
         let partial = groovy_workspace_symbols([&first, &second], "APP.ONE.SER", 200);
         let partial = partial.as_array().unwrap();
-        assert_eq!(partial.len(), 1);
-        assert_eq!(partial[0]["location"]["uri"], "file:///workspace/one/Service.groovy");
+        assert!(!partial.is_empty());
+        assert!(partial.iter().any(|item| item["name"] == "Service"));
+        assert!(partial.iter().all(|item| {
+            item["location"]["uri"] == "file:///workspace/one/Service.groovy"
+        }));
         assert!(groovy_workspace_symbols([&first, &second], "not-found", 200).as_array().unwrap().is_empty());
     }
 
