@@ -3042,5 +3042,4 @@ mod tests {
             Some(MemberResolution::Resolved(_))
         ));
     }
-
 }
