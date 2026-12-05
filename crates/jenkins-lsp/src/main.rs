@@ -3435,10 +3435,10 @@ mod tests {
         let mut first = WorkspaceIndex::default();
         let mut second = WorkspaceIndex::default();
         first.update_source("file:///workspace/one/Service.groovy",
-            "package app.one\\nclass Service { String endpoint; void start() {} }",
+            "package app.one\nclass Service { String endpoint; void start() {} }",
             PositionEncoding::Utf16).unwrap();
         second.update_source("file:///workspace/two/Service.groovy",
-            "package app.two\\nclass Service { String endpoint; void stop() {} }",
+            "package app.two\nclass Service { String endpoint; void stop() {} }",
             PositionEncoding::Utf16).unwrap();
 
         let all = groovy_workspace_symbols([&first, &second], "", 200);
