@@ -3766,4 +3766,23 @@ mod tests {
         assert!(indexes.for_uri(uri).find_classes("OnDisk").is_empty());
     }
 
+    #[test]
+    fn workspace_roots_keep_semantic_indexes_isolated() {
+        let first = "file:///workspace/one/src/Service.groovy";
+        let second = "file:///workspace/two/src/Consumer.groovy";
+        let mut indexes = WorkspaceIndexes::new(
+            vec![PathBuf::from("/workspace/one"), PathBuf::from("/workspace/two")],
+            None,
+        );
+        indexes.for_uri_mut(first)
+            .update_source(first, "class Service {}", PositionEncoding::Utf16).unwrap();
+        indexes.for_uri_mut(second)
+            .update_source(second, "class Consumer {}", PositionEncoding::Utf16).unwrap();
+
+        assert_eq!(indexes.for_uri(first).find_classes("Service").len(), 1);
+        assert!(indexes.for_uri(second).find_classes("Service").is_empty());
+        assert_eq!(indexes.for_uri(second).find_classes("Consumer").len(), 1);
+        assert!(indexes.for_uri(first).find_classes("Consumer").is_empty());
+    }
+
 }
