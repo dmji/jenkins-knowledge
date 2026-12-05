@@ -1309,6 +1309,165 @@ fn symbol_hover(symbol: &Symbol) -> Value {
     json!({"contents":{"kind":"markdown","value":markdown}})
 }
 
+#[derive(Clone)]
+struct GroovySymbolTarget {
+    uri: String,
+    symbol: Symbol,
+    selection_range: SyntaxRange,
+    import_alias: bool,
+}
+
+fn is_alias_import(binding: &groovy_analysis::ImportBinding) -> bool {
+    binding.name != binding.qualified_name.rsplit('.').next().unwrap_or_default()
+}
+
+fn import_binding_for_symbol<'a>(
+    model: &'a SemanticModel,
+    symbol: &Symbol,
+) -> Option<&'a groovy_analysis::ImportBinding> {
+    model.imports.iter().find(|binding| {
+        binding.range.bytes.start == symbol.range.bytes.start
+            && binding.range.bytes.end == symbol.range.bytes.end
+    })
+}
+
+fn alias_import_symbol_for_reference<'a>(
+    model: &'a SemanticModel,
+    reference: &groovy_analysis::Reference,
+) -> Option<&'a Symbol> {
+    if let Some(symbol_id) = reference.resolved_symbol {
+        let symbol = model.symbol(symbol_id)?;
+        if symbol.kind == SymbolKind::Import
+            && import_binding_for_symbol(model, symbol).is_some_and(is_alias_import)
+        {
+            return Some(symbol);
+        }
+    }
+    let binding = model.imports.iter().find(|binding| {
+        binding.name == reference.name && is_alias_import(binding)
+    })?;
+    model.symbols.iter().find(|symbol| {
+        symbol.kind == SymbolKind::Import
+            && symbol.range.bytes.start == binding.range.bytes.start
+            && symbol.range.bytes.end == binding.range.bytes.end
+    })
+}
+
+fn class_target_for_import(
+    index: &WorkspaceIndex,
+    uri: &str,
+    binding: &groovy_analysis::ImportBinding,
+    selection_range: &SyntaxRange,
+) -> Option<GroovySymbolTarget> {
+    let classes = index.find_qualified_class(&binding.qualified_name);
+    if classes.len() != 1 {
+        return None;
+    }
+    let class = classes.into_iter().next()?;
+    Some(GroovySymbolTarget {
+        uri: class.uri,
+        symbol: class.symbol,
+        selection_range: selection_range.clone(),
+        import_alias: false,
+    })
+}
+
+fn groovy_symbol_target_at(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+) -> Option<GroovySymbolTarget> {
+    let model = semantic_model(index, uri, text)?;
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition { line: line as u32, character: character as u32 },
+        PositionEncoding::Utf16,
+    );
+
+    for binding in &model.imports {
+        if binding.target_range.bytes.start <= byte_offset
+            && byte_offset < binding.target_range.bytes.end
+        {
+            return class_target_for_import(index, uri, binding, &binding.target_range);
+        }
+        if binding.range.bytes.start <= byte_offset && byte_offset < binding.range.bytes.end {
+            if is_alias_import(binding) {
+                let symbol = model.symbols.iter().find(|symbol| {
+                    symbol.kind == SymbolKind::Import
+                        && symbol.range.bytes.start == binding.range.bytes.start
+                        && symbol.range.bytes.end == binding.range.bytes.end
+                })?.clone();
+                return Some(GroovySymbolTarget {
+                    uri: uri.to_owned(),
+                    selection_range: symbol.range.clone(),
+                    symbol,
+                    import_alias: true,
+                });
+            }
+            return class_target_for_import(index, uri, binding, &binding.range);
+        }
+    }
+
+    if let Some(symbol) = model.declaration_at(byte_offset) {
+        if symbol.kind == SymbolKind::Import {
+            if let Some(binding) = import_binding_for_symbol(&model, symbol) {
+                if is_alias_import(binding) {
+                    return Some(GroovySymbolTarget {
+                        uri: uri.to_owned(),
+                        symbol: symbol.clone(),
+                        selection_range: symbol.range.clone(),
+                        import_alias: true,
+                    });
+                }
+                return class_target_for_import(index, uri, binding, &symbol.range);
+            }
+        }
+        return Some(GroovySymbolTarget {
+            uri: uri.to_owned(),
+            symbol: symbol.clone(),
+            selection_range: symbol.range.clone(),
+            import_alias: false,
+        });
+    }
+
+    let reference = model.reference_at(byte_offset)?;
+    if let Some(symbol) = alias_import_symbol_for_reference(&model, reference) {
+        return Some(GroovySymbolTarget {
+            uri: uri.to_owned(),
+            symbol: symbol.clone(),
+            selection_range: reference.range.clone(),
+            import_alias: true,
+        });
+    }
+    let (target_uri, symbol) = indexed_symbol_for_reference(index, uri, &model, reference)?;
+    Some(GroovySymbolTarget {
+        uri: target_uri,
+        symbol,
+        selection_range: reference.range.clone(),
+        import_alias: false,
+    })
+}
+
+fn push_reference_location(
+    locations: &mut Vec<Value>,
+    seen: &mut HashSet<(String, u32, u32, u32, u32)>,
+    uri: &str,
+    range: &SyntaxRange,
+) {
+    let key = (
+        uri.to_owned(),
+        range.start.line,
+        range.start.character,
+        range.end.line,
+        range.end.character,
+    );
+    if seen.insert(key) {
+        locations.push(json!({"uri":uri,"range":lsp_range(range)}));
+    }
+}
+
 fn groovy_references(
     index: &WorkspaceIndex,
     uri: &str,
@@ -1317,53 +1476,154 @@ fn groovy_references(
     character: usize,
     include_declaration: bool,
 ) -> Value {
-    let Some(model) = semantic_model(index, uri, text) else {
+    let Some(target) = groovy_symbol_target_at(index, uri, text, line, character) else {
         return json!([]);
     };
-    let byte_offset = position_to_byte(
-        text,
-        TextPosition {
-            line: line as u32,
-            character: character as u32,
-        },
-        PositionEncoding::Utf16,
-    );
-    let target = if let Some(symbol) = model.declaration_at(byte_offset) {
-        Some((uri.to_owned(), symbol.clone()))
-    } else {
-        model
-            .reference_at(byte_offset)
-            .and_then(|reference| indexed_symbol_for_reference(index, uri, &model, reference))
-    };
-    let Some((target_uri, target_symbol)) = target else {
-        return json!([]);
-    };
-
     let mut locations = Vec::new();
-    if include_declaration {
-        locations.push(json!({
-            "uri": target_uri,
-            "range": lsp_range(&target_symbol.range)
-        }));
+    let mut seen = HashSet::new();
+
+    if target.import_alias {
+        if include_declaration {
+            push_reference_location(
+                &mut locations,
+                &mut seen,
+                &target.uri,
+                &target.symbol.range,
+            );
+        }
+        if let Some(model) = index.model(&target.uri) {
+            for reference in &model.references {
+                if alias_import_symbol_for_reference(model, reference)
+                    .is_some_and(|symbol| symbol.range.bytes.start == target.symbol.range.bytes.start)
+                {
+                    push_reference_location(
+                        &mut locations,
+                        &mut seen,
+                        &target.uri,
+                        &reference.range,
+                    );
+                }
+            }
+        }
+        return json!(locations);
     }
+
+    if include_declaration {
+        push_reference_location(
+            &mut locations,
+            &mut seen,
+            &target.uri,
+            &target.symbol.range,
+        );
+    }
+
     for (document_uri, document_model) in index.documents() {
         for reference in &document_model.references {
+            if alias_import_symbol_for_reference(document_model, reference).is_some() {
+                continue;
+            }
             let Some((reference_uri, symbol)) =
                 indexed_symbol_for_reference(index, document_uri, document_model, reference)
             else {
                 continue;
             };
-            if reference_uri == target_uri
-                && symbol.range.bytes.start == target_symbol.range.bytes.start
+            if reference_uri == target.uri
+                && symbol.range.bytes.start == target.symbol.range.bytes.start
             {
-                locations.push(json!({
-                    "uri": document_uri,
-                    "range": lsp_range(&reference.range)
-                }));
+                push_reference_location(
+                    &mut locations,
+                    &mut seen,
+                    document_uri,
+                    &reference.range,
+                );
+            }
+        }
+        if target.symbol.kind == SymbolKind::Class {
+            for binding in &document_model.imports {
+                let classes = index.find_qualified_class(&binding.qualified_name);
+                if classes.len() != 1 {
+                    continue;
+                }
+                let class = &classes[0];
+                if class.uri == target.uri
+                    && class.symbol.range.bytes.start == target.symbol.range.bytes.start
+                {
+                    push_reference_location(
+                        &mut locations,
+                        &mut seen,
+                        document_uri,
+                        &binding.target_range,
+                    );
+                }
             }
         }
     }
     json!(locations)
+}
+
+fn groovy_prepare_rename(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+) -> Value {
+    let Some(target) = groovy_symbol_target_at(index, uri, text, line, character) else {
+        return Value::Null;
+    };
+    json!({
+        "range": lsp_range(&target.selection_range),
+        "placeholder": target.symbol.name
+    })
+}
+
+fn is_valid_groovy_identifier(name: &str) -> bool {
+    const KEYWORDS: &[&str] = &[
+        "as", "assert", "break", "case", "catch", "class", "const", "continue", "def",
+        "default", "do", "else", "enum", "extends", "false", "finally", "for", "goto",
+        "if", "implements", "import", "in", "instanceof", "interface", "new", "null",
+        "package", "return", "super", "switch", "this", "throw", "throws", "trait",
+        "true", "try", "while",
+    ];
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else { return false; };
+    if KEYWORDS.contains(&name) {
+        return false;
+    }
+    (first == '_' || first == '$' || first.is_alphabetic())
+        && chars.all(|character| {
+            character == '_' || character == '$' || character.is_alphanumeric()
+        })
+}
+
+fn groovy_rename(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+    new_name: &str,
+) -> Value {
+    if !is_valid_groovy_identifier(new_name) {
+        return Value::Null;
+    }
+    let locations = groovy_references(index, uri, text, line, character, true);
+    let mut changes = serde_json::Map::new();
+    for location in locations.as_array().into_iter().flatten() {
+        let Some(target_uri) = location.get("uri").and_then(Value::as_str) else {
+            continue;
+        };
+        let edit = json!({
+            "range": location["range"],
+            "newText": new_name
+        });
+        changes.entry(target_uri.to_owned())
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .unwrap()
+            .push(edit);
+    }
+    json!({"changes":changes})
 }
 
 #[cfg(test)]
