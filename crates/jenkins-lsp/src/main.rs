@@ -2262,8 +2262,17 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                 let pending_events = indexer.pending.load(Ordering::Relaxed);
                 let indexed_documents = workspace_indexes.document_count();
                 handle_request(
-                    &connection, request, runtime.as_ref(), &documents, workspace_index,
-                    &active_roots, index_ready, pending_events, indexed_documents,
+                    &connection,
+                    request,
+                    RequestContext {
+                        runtime: runtime.as_ref(),
+                        documents: &documents,
+                        workspace_index,
+                        workspace_roots: &active_roots,
+                        index_ready,
+                        pending_events,
+                        indexed_documents,
+                    },
                 )?
             },
             Message::Notification(notification) => match notification.method.as_str() {
@@ -2434,17 +2443,30 @@ fn dispatch_knowledge_request(runtime: &Runtime, method: &str, params: &Value) -
     }
 }
 
-fn handle_request(
-    connection: &Connection,
-    request: Request,
-    runtime: Option<&Runtime>,
-    documents: &HashMap<String, String>,
-    workspace_index: &WorkspaceIndex,
-    workspace_roots: &[PathBuf],
+struct RequestContext<'a> {
+    runtime: Option<&'a Runtime>,
+    documents: &'a HashMap<String, String>,
+    workspace_index: &'a WorkspaceIndex,
+    workspace_roots: &'a [PathBuf],
     index_ready: bool,
     pending_events: usize,
     indexed_documents: usize,
+}
+
+fn handle_request(
+    connection: &Connection,
+    request: Request,
+    context: RequestContext<'_>,
 ) -> Result<(), Box<dyn Error>> {
+    let RequestContext {
+        runtime,
+        documents,
+        workspace_index,
+        workspace_roots,
+        index_ready,
+        pending_events,
+        indexed_documents,
+    } = context;
     let result = match request.method.as_str() {
         "shutdown" => Value::Null,
         "textDocument/completion" => {
