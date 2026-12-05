@@ -1079,28 +1079,29 @@ fn groovy_import_edit(text: &str, model: &SemanticModel, symbol: &Symbol) -> Opt
     {
         return None;
     }
-    let anchor = model.imports.iter().map(|import| import.range.bytes.end).max()
-        .or_else(|| {
-            let mut offset = 0usize;
-            for line in text.split_inclusive('\n') {
-                if line.trim_start().starts_with("package ") {
-                    offset += line.len();
-                    return Some(offset);
-                }
-                offset += line.len();
-            }
-            None
-        })
-        .unwrap_or(0);
-    let insertion = text.get(anchor..).and_then(|tail| tail.find('\n').map(|index| anchor + index + 1))
-        .unwrap_or_else(|| if anchor == 0 { 0 } else { text.len() });
+    let last_import = model.imports.iter().map(|import| import.range.bytes.end).max();
+    let package_end = text.split_inclusive('\n').scan(0usize, |offset, line| {
+        *offset += line.len();
+        Some((*offset, line))
+    }).find_map(|(offset, line)| line.trim_start().starts_with("package ").then_some(offset));
+    let insertion = if let Some(import_end) = last_import {
+        text.get(import_end..).and_then(|tail| tail.find('\n').map(|index| import_end + index + 1))
+            .unwrap_or(text.len())
+    } else {
+        package_end.unwrap_or(0)
+    };
     let position = completion_position(text, insertion);
+    let prefix = if insertion == text.len() && !text.is_empty() && !text.ends_with('\n') {
+        "\n"
+    } else {
+        ""
+    };
     Some(json!({
         "range": {
             "start": {"line": position.line, "character": position.character},
             "end": {"line": position.line, "character": position.character}
         },
-        "newText": format!("import {qualified_name}\n")
+        "newText": format!("{prefix}import {qualified_name}\n")
     }))
 }
 
@@ -1321,6 +1322,10 @@ Type: `{type_name}`")).unwrap_or_default()
 fn merge_completion(base: Value, extra: Value) -> Value {
     let mut result = base;
     let mut items = result["items"].as_array().cloned().unwrap_or_default();
+    for item in &mut items {
+        let sort_text = item["sortText"].as_str().unwrap_or_default();
+        item["sortText"] = json!(format!("1-{sort_text}"));
+    }
     let mut seen = items.iter().filter_map(|item| {
         Some((item["label"].as_str()?.to_owned(), item["detail"].as_str().unwrap_or_default().to_owned()))
     }).collect::<HashSet<_>>();
