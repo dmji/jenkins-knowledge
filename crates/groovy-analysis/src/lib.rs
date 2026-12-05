@@ -464,6 +464,8 @@ pub struct ImportBinding {
     pub qualified_name: String,
     pub range: SyntaxRange,
     pub target_range: SyntaxRange,
+    pub is_static: bool,
+    pub is_wildcard: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1076,11 +1078,15 @@ impl Builder<'_> {
         let name_node = self
             .field_child(node_id, "alias")
             .unwrap_or(target_name_node);
+        let declaration_text = self.source.get(self.nodes[node_id].range.bytes.clone()).unwrap_or_default();
+        let is_static = declaration_text.trim_start().starts_with("import static");
         self.model.imports.push(ImportBinding {
             name: alias.clone(),
             qualified_name: qualified_name.clone(),
             range: self.nodes[name_node].range.clone(),
             target_range: self.nodes[target_name_node].range.clone(),
+            is_static,
+            is_wildcard: is_static && qualified_name.ends_with(".*"),
         });
         self.add_symbol(
             node_id,
@@ -1267,12 +1273,16 @@ impl Builder<'_> {
                             resolution
                         })
                     }
-                    (Some(provider), None, _) => Some(provider.resolve_unqualified(
-                        &name,
-                        kind,
-                        argument_count,
-                        &argument_types,
-                    )),
+                    (Some(provider), None, _) => {
+                        let imported = self.resolve_static_import(
+                            provider, &name, kind, argument_count, &argument_types,
+                        );
+                        Some(if matches!(imported, MemberResolution::Unknown) {
+                            provider.resolve_unqualified(&name, kind, argument_count, &argument_types)
+                        } else {
+                            imported
+                        })
+                    },
                     _ => None,
                 };
                 (receiver_type, resolution)
@@ -1309,6 +1319,60 @@ impl Builder<'_> {
                 receiver_type,
                 external_resolution,
             });
+        }
+    }
+
+    fn resolve_static_import(
+        &self,
+        provider: &dyn TypeProvider,
+        name: &str,
+        kind: ReferenceKind,
+        argument_count: Option<usize>,
+        argument_types: &[Option<String>],
+    ) -> MemberResolution {
+        let eligible_kind = |member: &ExternalMember| match kind {
+            ReferenceKind::MethodCall => member.kind == SymbolKind::Method,
+            ReferenceKind::Variable => matches!(member.kind, SymbolKind::Field | SymbolKind::Property),
+            ReferenceKind::Type => false,
+        };
+        let collect = |wildcard: bool| {
+            self.model.imports.iter()
+                .filter(|binding| binding.is_static && binding.is_wildcard == wildcard)
+                .filter(|binding| wildcard || binding.name == name)
+                .flat_map(|binding| {
+                    let Some((owner, imported_name)) = binding.qualified_name.rsplit_once('.') else {
+                        return Vec::new();
+                    };
+                    provider.find_type(owner).into_iter().flat_map(|ty| {
+                        ty.members.into_iter().filter(|member| {
+                            member.is_static
+                                && member.visibility != MemberVisibility::Private
+                                && eligible_kind(member)
+                                && (if wildcard { member.name == name } else { member.name == imported_name })
+                        }).collect::<Vec<_>>()
+                    }).collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        };
+        let explicit = collect(false);
+        let mut members = if explicit.is_empty() { collect(true) } else { explicit };
+        if members.is_empty() {
+            return MemberResolution::Unknown;
+        }
+        members.sort_by(|left, right| {
+            left.declaring_type.cmp(&right.declaring_type)
+                .then_with(|| left.signature.cmp(&right.signature))
+        });
+        members.dedup_by(|left, right| {
+            left.declaring_type == right.declaring_type
+                && left.name == right.name
+                && left.signature == right.signature
+        });
+        let resolution = provider.classify_members(members);
+        if kind == ReferenceKind::MethodCall {
+            filter_external_call(resolution, argument_count, argument_types)
+        } else {
+            resolution
         }
     }
 
