@@ -8,8 +8,8 @@ use std::collections::{HashMap, HashSet};
 
 use groovy_syntax::{GroovyDocument, PositionEncoding, SyntaxNode, SyntaxRange};
 
-pub mod java_classpath;
 pub mod gdk;
+pub mod java_classpath;
 pub mod knowledge_package;
 pub use gdk::{ExtensionMethod, GdkIndex, GroovyVersion};
 pub use java_classpath::{index_classpath, ClasspathDiagnostic, JavaClasspathIndex};
@@ -303,7 +303,8 @@ fn extension_method_resolution(
     if static_access == Some(true) {
         return MemberResolution::Unknown;
     }
-    let members = provider.extension_methods(receiver_type)
+    let members = provider
+        .extension_methods(receiver_type)
         .into_iter()
         .filter(|member| member.name == member_name && member.kind == SymbolKind::Method)
         .collect::<Vec<_>>();
@@ -443,14 +444,20 @@ pub fn members_of_type(
             .then_with(|| left.signature.cmp(&right.signature))
     });
     if static_access != Some(true) {
-        let declared_names = members.iter().map(|member| member.name.clone()).collect::<HashSet<_>>();
+        let declared_names = members
+            .iter()
+            .map(|member| member.name.clone())
+            .collect::<HashSet<_>>();
         members.extend(
-            provider.extension_methods(receiver_type).into_iter()
+            provider
+                .extension_methods(receiver_type)
+                .into_iter()
                 .filter(|member| !declared_names.contains(&member.name)),
         );
     }
     members.sort_by(|left, right| {
-        left.name.cmp(&right.name)
+        left.name
+            .cmp(&right.name)
             .then_with(|| left.signature.cmp(&right.signature))
             .then_with(|| left.declaring_type.cmp(&right.declaring_type))
     });
@@ -3198,19 +3205,36 @@ mod tests {
             PositionEncoding::Utf16,
         ).unwrap();
         let model = SemanticModel::analyze_with_provider(&document, &index);
-        let collect = model.references.iter().find(|reference| reference.name == "collect").unwrap();
+        let collect = model
+            .references
+            .iter()
+            .find(|reference| reference.name == "collect")
+            .unwrap();
         assert!(matches!(
             &collect.external_resolution,
             Some(MemberResolution::Resolved(members))
-                if members.iter().any(|member| member.declaring_type.ends_with("DefaultGroovyMethods"))
+                if members
+                    .iter()
+                    .any(|member| member.declaring_type.ends_with("DefaultGroovyMethods"))
         ));
-        let reverse = model.references.iter().find(|reference| reference.name == "reverse").unwrap();
+        let reverse = model
+            .references
+            .iter()
+            .find(|reference| reference.name == "reverse")
+            .unwrap();
         assert!(matches!(
             &reverse.external_resolution,
             Some(MemberResolution::Resolved(members)) if members.len() == 1
         ));
-        let unsupported = model.references.iter().find(|reference| reference.name == "findAll").unwrap();
-        assert!(matches!(&unsupported.external_resolution, Some(MemberResolution::Unknown)));
+        let unsupported = model
+            .references
+            .iter()
+            .find(|reference| reference.name == "findAll")
+            .unwrap();
+        assert!(matches!(
+            &unsupported.external_resolution,
+            Some(MemberResolution::Unknown)
+        ));
         let string_members = members_of_type(&index, "String", Some(false));
         assert!(string_members.iter().any(|member| member.name == "reverse"));
         assert!(!string_members.iter().any(|member| member.name == "findAll"));
