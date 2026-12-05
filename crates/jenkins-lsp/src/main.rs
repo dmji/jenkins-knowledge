@@ -1074,7 +1074,8 @@ fn groovy_import_edit(text: &str, model: &SemanticModel, symbol: &Symbol) -> Opt
     }
     let qualified_name = symbol.qualified_name.as_deref()?;
     let package_name = qualified_name.rsplit_once('.')?.0;
-    if model.package_name.as_deref() == Some(package_name)
+    if matches!(package_name, "java.lang" | "java.util" | "java.io" | "java.net" | "groovy.lang" | "groovy.util")
+        || model.package_name.as_deref() == Some(package_name)
         || model.imports.iter().any(|import| import.qualified_name == qualified_name)
     {
         return None;
@@ -1224,7 +1225,7 @@ fn groovy_completion_with_knowledge(
     }
     for ty in index.java_classpath().types() {
         let symbol = external_type_symbol(ty);
-        if prefix.is_empty() || symbol.name.starts_with(&prefix) {
+        if !prefix.is_empty() && symbol.name.starts_with(&prefix) {
             entries.push((format!("java-classpath-type:{}", ty.qualified_name), symbol));
         }
     }
