@@ -1082,14 +1082,14 @@ impl Builder<'_> {
             .source
             .get(self.nodes[node_id].range.bytes.clone())
             .unwrap_or_default();
-        let is_static = declaration_text.trim_start().starts_with("import static");
+        let is_static = declaration_text.contains("import static");
         self.model.imports.push(ImportBinding {
             name: alias.clone(),
             qualified_name: qualified_name.clone(),
             range: self.nodes[name_node].range.clone(),
             target_range: self.nodes[target_name_node].range.clone(),
             is_static,
-            is_wildcard: is_static && qualified_name.ends_with(".*"),
+            is_wildcard: is_static && declaration_text.contains(".*"),
         });
         self.add_symbol(
             node_id,
