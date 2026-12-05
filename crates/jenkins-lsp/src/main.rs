@@ -867,7 +867,7 @@ fn groovy_signature_help_with_knowledge(
         let documentation = index.knowledge_package()
             .and_then(|knowledge| knowledge.metadata_for_member(member)
                 .map(|symbol| knowledge_symbol_markdown(symbol, knowledge.profile(), knowledge.source_name_for_symbol(symbol["id"].as_str().unwrap_or_default()))))
-            .unwrap_or_else(|| format!("Java classpath member declared in `{}`", member.declaring_type));
+            .unwrap_or_else(|| external_member_documentation(member));
         json!({"label":label,"parameters":parameters,"documentation":{
             "kind":"markdown","value":documentation
         }})
@@ -1551,6 +1551,15 @@ fn groovy_hover_with_knowledge(
                 }
             }
         }
+        if let Some(member) = members.first().filter(|member| is_gdk_extension_member(member)) {
+            let signatures = members.iter().map(|member| {
+                member.signature.as_deref().unwrap_or(&member.name)
+            }).collect::<Vec<_>>().join("\n\n");
+            return json!({"contents":{"kind":"markdown","value":format!(
+                "**Groovy GDK extension method**\n\nHelper class: {}\n\n{}\n\nResolved from the receiver-first Groovy extension metadata.",
+                member.declaring_type, signatures
+            )}});
+        }
         if !members.is_empty()
             && index.java_classpath().types().any(|ty| ty.qualified_name == members[0].declaring_type)
         {
@@ -1748,6 +1757,57 @@ fn push_reference_location(
     }
 }
 
+fn is_gdk_extension_member(member: &ExternalMember) -> bool {
+    member.declaring_type.starts_with("org.codehaus.groovy.runtime.")
+}
+
+fn external_member_documentation(member: &ExternalMember) -> String {
+    if is_gdk_extension_member(member) {
+        format!(
+            "**Groovy GDK extension method**\n\nHelper class: `{}`\n\nThis declaration is exposed as an instance method for compatible receiver types.",
+            member.declaring_type
+        )
+    } else {
+        format!("Java classpath member declared in `{}`", member.declaring_type)
+    }
+}
+
+fn resolved_members(resolution: &groovy_analysis::MemberResolution) -> Option<&[ExternalMember]> {
+    match resolution {
+        groovy_analysis::MemberResolution::Resolved(members)
+        | groovy_analysis::MemberResolution::Ambiguous(members) => Some(members),
+        groovy_analysis::MemberResolution::Unknown => None,
+    }
+}
+
+fn same_external_member(left: &ExternalMember, right: &ExternalMember) -> bool {
+    left.declaring_type == right.declaring_type
+        && left.name == right.name
+        && left.signature == right.signature
+}
+
+fn gdk_members_at(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+) -> Option<Vec<ExternalMember>> {
+    let model = semantic_model(index, uri, text)?;
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition { line: line as u32, character: character as u32 },
+        PositionEncoding::Utf16,
+    );
+    let reference = model.reference_at(byte_offset)?;
+    let members = resolved_members(reference.external_resolution.as_ref()?)?;
+    let members = members.iter()
+        .filter(|member| is_gdk_extension_member(member))
+        .cloned()
+        .collect::<Vec<_>>();
+    (!members.is_empty()).then_some(members)
+}
+
 fn groovy_references(
     index: &WorkspaceIndex,
     uri: &str,
@@ -1756,6 +1816,36 @@ fn groovy_references(
     character: usize,
     include_declaration: bool,
 ) -> Value {
+    if let Some(target_members) = gdk_members_at(index, uri, text, line, character) {
+        let mut locations = Vec::new();
+        let mut seen = HashSet::new();
+        if include_declaration {
+            for member in &target_members {
+                if let Ok(Some((path, line))) = index.materialize_gdk_definition_stub(&java_stub_root(), member) {
+                    if let Ok(uri) = url::Url::from_file_path(path) {
+                        let key = (uri.to_string(), line);
+                        if seen.insert(key) {
+                            locations.push(json!({"uri":uri.to_string(),"range":{
+                                "start":{"line":line,"character":0},
+                                "end":{"line":line,"character":0}
+                            }}));
+                        }
+                    }
+                }
+            }
+        }
+        for (document_uri, model) in index.documents() {
+            for reference in &model.references {
+                let Some(members) = reference.external_resolution.as_ref().and_then(resolved_members) else {
+                    continue;
+                };
+                if members.iter().any(|candidate| target_members.iter().any(|target| same_external_member(candidate, target))) {
+                    push_reference_location(&mut locations, &mut seen, document_uri, &reference.range);
+                }
+            }
+        }
+        return json!(locations);
+    }
     let Some(target) = groovy_symbol_target_at(index, uri, text, line, character) else {
         return json!([]);
     };
