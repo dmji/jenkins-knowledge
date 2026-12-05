@@ -39,3 +39,23 @@ Hover resolves exact-name overloads through Runtime and shows parameter/return d
 Push diagnostics are published for open Jenkinsfiles. They report Declarative directive context mismatches, explicitly unavailable plugin symbols, CPS-incompatible symbols, and sandbox-rejected symbols only when symbol confidence is `verified` and `fieldEvidence` marks the relevant `contexts`, `availability`, or `executionConstraints` field as `verified`. Missing, `unknown`, or `not-inspected` values never produce an error. Each diagnostic carries symbol/source IDs, source revision, provenance, confidence, and profile in `data`.
 
 The `jenkinsKnowledge/reload` request accepts `packagePath` and optional `profile` (or a `settings` wrapper). `workspace/didChangeConfiguration` is handled the same way. Relative paths resolve against the LSP workspace root. A successful selection replaces the Runtime and republishes diagnostics for open documents; a failed selection unloads the prior Runtime and clears diagnostics, so completion, hover, and diagnostics cannot retain symbols from the previous profile. Reload only opens a local package; it does not run collection or contact Jenkins/Git.
+
+
+## Workspace indexing
+
+The LSP indexes Groovy sources from every folder supplied through LSP `workspaceFolders` (with `rootUri`/`rootPath` as a single-root fallback). A background polling worker detects file additions, edits, deletions, and workspace-folder changes; changes are applied to the semantic index between LSP messages. Open editor buffers take precedence over disk snapshots and are restored from disk when closed.
+
+The default scan limits are 2,000 files and 2 MiB per file. They can be adjusted through `initializationOptions.workspaceIndex`:
+
+```json
+{
+  "workspaceIndex": {
+    "maxFiles": 2000,
+    "maxFileBytes": 2097152,
+    "include": [".groovy", "Jenkinsfile"],
+    "exclude": ["generated", "fixtures/large"]
+  }
+}
+```
+
+The `include` entries are filename matches or path suffixes; `exclude` entries are relative paths or directory names. Common generated, build, dependency, and VCS directories remain excluded by default. Configuration changes are picked up through `workspace/didChangeConfiguration`.
