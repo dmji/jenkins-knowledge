@@ -161,7 +161,8 @@ pub fn resolve_members(
     member_name: &str,
     static_access: Option<bool>,
 ) -> MemberResolution {
-    use std::collections::VecDeque;
+    use std::collections::{HashMap, HashSet, VecDeque};
+
     let (root_name, root_args) = parse_type_reference(receiver_type);
     if root_name.is_empty() || member_name.is_empty() {
         return MemberResolution::Unknown;
@@ -173,8 +174,16 @@ pub fn resolve_members(
     if roots.len() != 1 {
         return MemberResolution::Ambiguous(Vec::new());
     }
+
+    // At a given inheritance depth, concrete superclass members take
+    // precedence over trait defaults, which take precedence over interfaces.
     let root = roots.into_iter().next().unwrap();
-    let mut queue = VecDeque::from([(root.clone(), type_substitutions(&root, &root_args), 0usize)]);
+    let mut queue = VecDeque::from([(
+        root.clone(),
+        type_substitutions(&root, &root_args),
+        0usize,
+        0u8,
+    )]);
     let mut visited = HashSet::new();
     let mut inherited_callables = Vec::new();
     let mut callable_signatures = HashSet::new();
@@ -182,198 +191,149 @@ pub fn resolve_members(
     let mut ambiguous_parent = false;
 
     while !queue.is_empty() {
-        let depth = queue.front().map(|(_, _, depth)| *depth).unwrap_or(0);
+        let depth = queue.front().map(|(_, _, depth, _)| *depth).unwrap_or(0);
         if depth > 64 {
             break;
         }
-        let count = queue.len();
-        let mut found = Vec::new();
+        let count = queue
+            .iter()
+            .take_while(|(_, _, candidate_depth, _)| *candidate_depth == depth)
+            .count();
+        let mut level = Vec::with_capacity(count);
         for _ in 0..count {
-            let Some((ty, substitutions, _)) = queue.pop_front() else {
+            let Some((ty, substitutions, _, precedence)) = queue.pop_front() else {
                 continue;
             };
-            if !visited.insert(format!("{}<{:?}>", ty.qualified_name, substitutions)) {
-                continue;
+            if visited.insert(format!("{}<{:?}>", ty.qualified_name, substitutions)) {
+                level.push((ty, substitutions, precedence));
             }
-            let mut members = ty
-                .members
-                .iter()
-                .filter(|member| {
-                    member.name == member_name
-                        && static_access.is_none_or(|expected| member.is_static == expected)
-                        && member.visibility != MemberVisibility::Private
-                })
-                .cloned()
-                .collect::<Vec<_>>();
-            for member in &mut members {
-                if member.declaring_type.is_empty() {
-                    member.declaring_type = ty.qualified_name.clone();
-                }
-                member.type_name = member
-                    .type_name
-                    .as_deref()
-                    .map(|name| substitute_type(name, &substitutions));
-                for parameter in &mut member.parameters {
-                    parameter.type_name = parameter
-                        .type_name
-                        .as_deref()
-                        .map(|name| substitute_type(name, &substitutions));
-                }
-            }
-            found.extend(members);
-            for parent_ref in ty
-                .super_class
-                .into_iter()
-                .chain(ty.interfaces)
-                .map(|name| substitute_type(&name, &substitutions))
-            {
-                let (name, args) = parse_type_reference(&parent_ref);
-                if name.is_empty() {
+        }
+
+        for precedence in 0..=2 {
+            let mut found = Vec::new();
+            for (ty, substitutions, candidate_precedence) in &level {
+                if *candidate_precedence != precedence {
                     continue;
                 }
-                let candidates = provider.find_type(&name);
-                if candidates.len() > 1 {
-                    ambiguous_parent = true;
-                } else if let Some(parent) = candidates.into_iter().next() {
-                    queue.push_back((
-                        parent.clone(),
-                        type_substitutions(&parent, &args),
-                        depth + 1,
-                    ));
+                found.extend(
+                    ty.members
+                        .iter()
+                        .filter(|member| {
+                            member.name == member_name
+                                && member.visibility != MemberVisibility::Private
+                                && static_access.is_none_or(|is_static| member.is_static == is_static)
+                        })
+                        .cloned()
+                        .map(|mut member| {
+                            member.type_name = member
+                                .type_name
+                                .as_deref()
+                                .map(|name| substitute_type(name, substitutions));
+                            member.parameters = member
+                                .parameters
+                                .into_iter()
+                                .map(|mut parameter| {
+                                    parameter.type_name = parameter
+                                        .type_name
+                                        .as_deref()
+                                        .map(|name| substitute_type(name, substitutions));
+                                    parameter
+                                })
+                                .collect();
+                            member
+                        }),
+                );
+
+                if let Some(parent) = &ty.super_class {
+                    let (name, arguments) = parse_type_reference(parent);
+                    let parents = provider.find_type(&name);
+                    if parents.len() > 1 {
+                        ambiguous_parent = true;
+                    } else if let Some(parent) = parents.into_iter().next() {
+                        queue.push_back((
+                            parent.clone(),
+                            type_substitutions(&parent, &arguments),
+                            depth + 1,
+                            0,
+                        ));
+                    }
+                }
+                for parent in &ty.interfaces {
+                    let (name, arguments) = parse_type_reference(parent);
+                    let parents = provider.find_type(&name);
+                    if parents.len() > 1 {
+                        ambiguous_parent = true;
+                        continue;
+                    }
+                    if let Some(parent) = parents.into_iter().next() {
+                        let precedence = if parent.kind == ExternalTypeKind::Trait {
+                            1
+                        } else {
+                            2
+                        };
+                        queue.push_back((
+                            parent.clone(),
+                            type_substitutions(&parent, &arguments),
+                            depth + 1,
+                            precedence,
+                        ));
+                    }
                 }
             }
-        }
 
-        if found.iter().any(|member| !member.kind.is_callable()) {
-            found.extend(inherited_callables);
-            found.sort_by(|left, right| {
-                left.signature
-                    .cmp(&right.signature)
-                    .then_with(|| left.declaring_type.cmp(&right.declaring_type))
-            });
-            return if ambiguous_callables {
-                MemberResolution::Ambiguous(found)
-            } else {
-                provider.classify_members(found)
-            };
-        }
-
-        let mut level_signatures = HashSet::new();
-        for member in found {
-            let signature = member
-                .signature
-                .clone()
-                .unwrap_or_else(|| format!("{:?}", member.parameters));
-            if !level_signatures.insert(signature.clone()) {
-                ambiguous_callables = true;
+            if found.is_empty() {
+                continue;
             }
-            if callable_signatures.insert(signature) {
+
+            let noncallable = found
+                .iter()
+                .filter(|member| !member.kind.is_callable())
+                .collect::<Vec<_>>();
+            if !noncallable.is_empty() {
+                let mut owners_by_name: HashMap<&str, HashSet<&str>> = HashMap::new();
+                for member in &noncallable {
+                    owners_by_name
+                        .entry(&member.name)
+                        .or_default()
+                        .insert(&member.declaring_type);
+                }
+                if owners_by_name.values().any(|owners| owners.len() > 1) {
+                    return MemberResolution::Ambiguous(found);
+                }
+                found.extend(inherited_callables);
+                return MemberResolution::Resolved(found);
+            }
+
+            let mut level_signatures = HashSet::new();
+            for member in found {
+                let signature = member
+                    .signature
+                    .clone()
+                    .unwrap_or_else(|| member.name.clone());
+                if !level_signatures.insert(signature.clone()) {
+                    ambiguous_callables = true;
+                    continue;
+                }
+                if !callable_signatures.insert(signature) {
+                    continue;
+                }
                 inherited_callables.push(member);
             }
         }
-        if ambiguous_parent && inherited_callables.is_empty() {
-            return MemberResolution::Ambiguous(Vec::new());
-        }
     }
 
+    if ambiguous_callables {
+        return MemberResolution::Ambiguous(inherited_callables);
+    }
     if inherited_callables.is_empty() {
         if ambiguous_parent {
             return MemberResolution::Ambiguous(Vec::new());
         }
         return extension_method_resolution(provider, receiver_type, member_name, static_access);
     }
-    inherited_callables.sort_by(|left, right| {
-        left.signature
-            .cmp(&right.signature)
-            .then_with(|| left.declaring_type.cmp(&right.declaring_type))
-    });
-    if ambiguous_callables || ambiguous_parent {
-        MemberResolution::Ambiguous(inherited_callables)
-    } else {
-        provider.classify_members(inherited_callables)
-    }
+    provider.classify_members(inherited_callables)
 }
 
-fn extension_method_resolution(
-    provider: &dyn TypeProvider,
-    receiver_type: &str,
-    member_name: &str,
-    static_access: Option<bool>,
-) -> MemberResolution {
-    if static_access == Some(true) {
-        return MemberResolution::Unknown;
-    }
-    let members = provider
-        .extension_methods(receiver_type)
-        .into_iter()
-        .filter(|member| member.name == member_name && member.kind == SymbolKind::Method)
-        .collect::<Vec<_>>();
-    if members.is_empty() {
-        MemberResolution::Unknown
-    } else {
-        provider.classify_members(members)
-    }
-}
-
-fn parse_type_reference(input: &str) -> (String, Vec<String>) {
-    let Some(open) = input.find('<') else {
-        return (input.trim().into(), Vec::new());
-    };
-    let name = input[..open].trim().to_owned();
-    let mut args = Vec::new();
-    let mut depth = 0usize;
-    let mut start = open + 1;
-    for (i, ch) in input.char_indices().skip_while(|(i, _)| *i <= open) {
-        match ch {
-            '<' => depth += 1,
-            '>' if depth == 0 => {
-                let a = input[start..i].trim();
-                if !a.is_empty() {
-                    args.push(a.into());
-                }
-                break;
-            }
-            '>' => depth -= 1,
-            ',' if depth == 0 => {
-                args.push(input[start..i].trim().into());
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    (name, args)
-}
-
-fn type_substitutions(ty: &ExternalType, args: &[String]) -> HashMap<String, String> {
-    ty.type_parameters
-        .iter()
-        .cloned()
-        .zip(args.iter().cloned())
-        .collect()
-}
-
-fn substitute_type(input: &str, map: &HashMap<String, String>) -> String {
-    let mut out = String::new();
-    let mut token = String::new();
-    let flush = |out: &mut String, token: &mut String| {
-        if !token.is_empty() {
-            out.push_str(map.get(token).map(String::as_str).unwrap_or(token));
-            token.clear();
-        }
-    };
-    for ch in input.chars() {
-        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '$' {
-            token.push(ch)
-        } else {
-            flush(&mut out, &mut token);
-            out.push(ch)
-        }
-    }
-    flush(&mut out, &mut token);
-    out
-}
-
-/// Returns visible members for a typed receiver, including inherited and interface members.
 pub fn members_of_type(
     provider: &dyn TypeProvider,
     receiver_type: &str,
