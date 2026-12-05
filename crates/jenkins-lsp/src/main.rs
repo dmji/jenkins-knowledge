@@ -1,5 +1,5 @@
 use crossbeam_channel::RecvTimeoutError;
-use groovy_analysis::{index_classpath, ExternalMember, GroovyVersion, KnowledgePackageIndex, SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
+use groovy_analysis::{index_classpath, ExternalMember, GroovyVersion, KnowledgePackageIndex, SemanticModel, Symbol, SymbolKind, TypeProvider, WorkspaceIndex};
 use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxNode, SyntaxRange, TextPosition};
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
