@@ -3512,4 +3512,83 @@ mod tests {
         fs::remove_dir_all(package).unwrap();
     }
 
+    #[test]
+    fn workspace_roots_collect_multiple_folders_and_deduplicate_legacy_roots() {
+        let initialization = json!({
+            "workspaceFolders": [
+                {"uri":"file:///workspace/one"},
+                {"uri":"file:///workspace/two"}
+            ],
+            "rootUri":"file:///workspace/one",
+            "initializationOptions":{"workspaceRoot":"/workspace/three"}
+        });
+        let roots = workspace_roots(&initialization);
+        assert_eq!(roots, vec![
+            PathBuf::from("/workspace/one"),
+            PathBuf::from("/workspace/two"),
+            PathBuf::from("/workspace/three"),
+        ]);
+    }
+
+    #[test]
+    fn workspace_scan_config_applies_file_size_and_path_filters() {
+        let config = WorkspaceScanConfig {
+            max_files: 10,
+            max_file_bytes: 128,
+            include: vec![".groovy".into(), "Jenkinsfile".into()],
+            exclude: vec!["generated".into()],
+        };
+        let root = Path::new("/workspace");
+        assert!(config.includes(Path::new("/workspace/src/Build.groovy"), root));
+        assert!(config.includes(Path::new("/workspace/Jenkinsfile"), root));
+        assert!(!config.includes(Path::new("/workspace/src/Build.java"), root));
+        assert!(!config.includes(Path::new("/workspace/generated/Build.groovy"), root));
+    }
+
+    #[test]
+    fn workspace_indexer_publishes_added_and_deleted_disk_files() {
+        let root = std::env::temp_dir().join(format!(
+            "jenkins-knowledge-workspace-indexer-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("Example.groovy");
+        fs::write(&source, "class Example {}").unwrap();
+        let indexer = WorkspaceIndexer::start(
+            vec![root.clone()],
+            WorkspaceScanConfig {
+                max_files: 10,
+                max_file_bytes: 1024,
+                include: vec![".groovy".into(), "Jenkinsfile".into()],
+                exclude: Vec::new(),
+            },
+        );
+        let uri = path_to_file_uri(&source);
+        let mut added = false;
+        for _ in 0..10 {
+            if let Ok((event_uri, Some(text))) = indexer.receiver.recv_timeout(Duration::from_millis(500)) {
+                if event_uri == uri {
+                    assert_eq!(text, "class Example {}");
+                    added = true;
+                    break;
+                }
+            }
+        }
+        assert!(added, "initial disk scan did not publish the source file");
+        fs::remove_file(&source).unwrap();
+        let mut removed = false;
+        for _ in 0..10 {
+            if let Ok((event_uri, None)) = indexer.receiver.recv_timeout(Duration::from_millis(500)) {
+                if event_uri == uri {
+                    removed = true;
+                    break;
+                }
+            }
+        }
+        assert!(removed, "workspace indexer did not publish the deleted source file");
+        drop(indexer);
+        fs::remove_dir_all(root).unwrap();
+    }
+
 }
