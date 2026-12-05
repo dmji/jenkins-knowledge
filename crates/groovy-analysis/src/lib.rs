@@ -1073,7 +1073,9 @@ impl Builder<'_> {
             .field_text(node_id, "alias")
             .or_else(|| qualified_name.rsplit('.').next().map(str::to_owned))
             .unwrap_or_default();
-        let name_node = self.field_child(node_id, "alias").unwrap_or(target_name_node);
+        let name_node = self
+            .field_child(node_id, "alias")
+            .unwrap_or(target_name_node);
         self.model.imports.push(ImportBinding {
             name: alias.clone(),
             qualified_name: qualified_name.clone(),
