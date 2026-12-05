@@ -129,12 +129,18 @@ impl GdkIndex {
                     sanitize_segment(&parameter.name),
                 )
             }));
+            let return_type = member.type_name.as_deref().unwrap_or("void");
+            let body = if return_type == "void" {
+                "{}".to_owned()
+            } else {
+                format!("{{ return {}; }}", java_stub_default(return_type))
+            };
             lines.push(format!(
-                "    public static {} {}({}) {{ return {}; }}",
-                java_stub_type(member.type_name.as_deref().unwrap_or("void")),
+                "    public static {} {}({}) {}",
+                java_stub_type(return_type),
                 member.name,
                 parameters.join(", "),
-                java_stub_default(member.type_name.as_deref().unwrap_or("void")),
+                body,
             ));
             if member.name == target.member.name && member.signature == target.member.signature {
                 target_line = line;
