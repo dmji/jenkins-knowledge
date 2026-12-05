@@ -4162,4 +4162,91 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn references_and_rename_respect_shadowed_nested_and_closure_symbols() {
+        let uri = "file:///workspace/Scopes.groovy";
+        let source = "class Scopes {\n def run() {\n  def value = 1\n  def closure = { value }\n  if (true) { def value = 2; value }\n  value\n }\n}\n";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(uri, source, PositionEncoding::Utf16).unwrap();
+
+        let outer_character = source.lines().nth(2).unwrap().find("value").unwrap() + 2;
+        let outer = groovy_references(&index, uri, source, 2, outer_character, true);
+        let mut outer_lines = outer.as_array().unwrap().iter()
+            .map(|location| location["range"]["start"]["line"].as_u64().unwrap())
+            .collect::<Vec<_>>();
+        outer_lines.sort();
+        assert_eq!(outer_lines, vec![2, 3, 5]);
+
+        let inner_line = source.lines().nth(4).unwrap();
+        let inner_character = inner_line.find("value").unwrap() + 2;
+        let inner = groovy_references(&index, uri, source, 4, inner_character, true);
+        let mut inner_lines = inner.as_array().unwrap().iter()
+            .map(|location| location["range"]["start"]["line"].as_u64().unwrap())
+            .collect::<Vec<_>>();
+        inner_lines.sort();
+        assert_eq!(inner_lines, vec![4, 4]);
+    }
+
+    #[test]
+    fn rename_updates_overload_specific_calls_across_workspace_files() {
+        let service_uri = "file:///workspace/Service.groovy";
+        let service = "package demo\nclass Service { void deploy(String value) {} void deploy(Integer value) {} }\n";
+        let client_uri = "file:///workspace/Client.groovy";
+        let client = "package demo\nclass Client { def run(Service service) { service.deploy('x'); service.deploy(1) } }\n";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(service_uri, service, PositionEncoding::Utf16).unwrap();
+        index.update_source(client_uri, client, PositionEncoding::Utf16).unwrap();
+
+        let declaration_line = service.lines().nth(1).unwrap();
+        let method_character = declaration_line.find("deploy").unwrap() + 2;
+        let references = groovy_references(&index, service_uri, service, 1, method_character, true);
+        assert_eq!(references.as_array().unwrap().len(), 2);
+
+        let rename = groovy_rename(&index, service_uri, service, 1, method_character, "publish");
+        let client_edits = rename["changes"][client_uri].as_array().unwrap();
+        assert_eq!(client_edits.len(), 1);
+        assert_eq!(client_edits[0]["newText"], "publish");
+        assert!(groovy_rename(&index, service_uri, service, 1, method_character, "class").is_null());
+    }
+
+    #[test]
+    fn class_and_import_alias_renames_are_separate_and_utf16_safe() {
+        let class_uri = "file:///workspace/Foo.groovy";
+        let class_source = "package demo\nclass Foo {}\n";
+        let usage_uri = "file:///workspace/Bar.groovy";
+        let usage_source = "package consumer\nimport demo.Foo as Alias\nclass Bar { Alias value }\n";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(class_uri, class_source, PositionEncoding::Utf16).unwrap();
+        index.update_source(usage_uri, usage_source, PositionEncoding::Utf16).unwrap();
+
+        let class_character = class_source.lines().nth(1).unwrap().find("Foo").unwrap() + 1;
+        let class_rename = groovy_rename(&index, class_uri, class_source, 1, class_character, "Renamed");
+        let class_edits = class_rename["changes"][usage_uri].as_array().unwrap();
+        assert_eq!(class_edits.len(), 1);
+        assert_eq!(class_edits[0]["newText"], "Renamed");
+        assert_eq!(class_edits[0]["range"]["start"]["line"], 1);
+
+        let alias_character = usage_source.lines().nth(1).unwrap().find("Alias").unwrap() + 2;
+        let alias_rename = groovy_rename(&index, usage_uri, usage_source, 1, alias_character, "ShortName");
+        let alias_edits = alias_rename["changes"][usage_uri].as_array().unwrap();
+        assert_eq!(alias_edits.len(), 2);
+        assert!(alias_edits.iter().all(|edit| edit["newText"] == "ShortName"));
+        assert!(!alias_rename["changes"].get(class_uri).is_some());
+        assert_eq!(
+            groovy_prepare_rename(&index, usage_uri, usage_source, 1, alias_character)["placeholder"],
+            "Alias"
+        );
+
+        let unicode_uri = "file:///workspace/Unicode.groovy";
+        let unicode_source = "class Unicode { def café = 1; def run() { \"😀\"; café } }\n";
+        index.update_source(unicode_uri, unicode_source, PositionEncoding::Utf16).unwrap();
+        let line = unicode_source.lines().next().unwrap();
+        let byte_start = line.rfind("café").unwrap();
+        let character = line[..byte_start].encode_utf16().count();
+        let rename = groovy_rename(&index, unicode_uri, unicode_source, 0, character, "变量");
+        let edits = rename["changes"][unicode_uri].as_array().unwrap();
+        assert_eq!(edits.len(), 2);
+        assert!(edits.iter().any(|edit| edit["range"]["start"]["character"] == character as u64));
+    }
+
 }
