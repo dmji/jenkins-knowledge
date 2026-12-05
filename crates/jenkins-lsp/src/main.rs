@@ -1202,7 +1202,8 @@ fn groovy_keyword_completions(
         PositionEncoding::Utf16,
     );
     let before = text.get(..offset).unwrap_or_default().trim_end();
-    if before.ends_with('.') || before.ends_with("?.") || before.ends_with("*.") {
+    let before_prefix = before.strip_suffix(prefix).unwrap_or(before).trim_end();
+    if before_prefix.ends_with('.') || before_prefix.ends_with("?.") || before_prefix.ends_with("*.") {
         return Vec::new();
     }
     if document.nodes().iter().any(|node| {
@@ -1308,7 +1309,7 @@ fn groovy_completion_with_knowledge(
         .then_with(|| left.1.kind.as_str().cmp(right.1.kind.as_str()))
         .then_with(|| left.1.signature.cmp(&right.1.signature)));
 
-    let items = entries.into_iter().take(200).map(|(symbol_uri, symbol)| {
+    let mut items = entries.into_iter().take(200).map(|(symbol_uri, symbol)| {
         let detail = symbol.signature.clone()
             .or_else(|| symbol.type_name.as_ref().map(|type_name| format!("{type_name} · {}", symbol.kind.as_str())))
             .unwrap_or_else(|| symbol.kind.as_str().to_owned());
@@ -1336,7 +1337,6 @@ fn groovy_completion_with_knowledge(
         }
         item
     }).collect::<Vec<_>>();
-    let mut items = items;
     items.extend(groovy_keyword_completions(
         &document, text, line, character, &prefix,
     ));
@@ -3450,6 +3450,34 @@ mod tests {
         let existing_item = existing["items"].as_array().unwrap().iter()
             .find(|item| item["label"] == "Helper").expect("existing import completion");
         assert!(existing_item.get("additionalTextEdits").is_none());
+    }
+
+    #[test]
+    fn groovy_keyword_completion_respects_code_and_member_access_context() {
+        let uri = "file:///workspace/Keywords.groovy";
+        let mut index = WorkspaceIndex::default();
+
+        let source = "class App { def run() { ret } }";
+        index.update_source(uri, source, PositionEncoding::Utf16).unwrap();
+        let cursor = source.find("ret").unwrap() + 3;
+        let result = groovy_completion_with_knowledge(&index, uri, source, 0, cursor, false);
+        assert!(result["items"].as_array().unwrap().iter().any(|item| {
+            item["label"] == "return" && item["kind"] == 14
+        }));
+
+        let string_source = "class App { def run() { 'ret' } }";
+        let string_cursor = string_source.find("ret").unwrap() + 3;
+        let in_string = groovy_completion_with_knowledge(
+            &index, uri, string_source, 0, string_cursor, false,
+        );
+        assert!(!in_string["items"].as_array().unwrap().iter().any(|item| item["label"] == "return"));
+
+        let member_source = "class App { def run() { object.ret } }";
+        let member_cursor = member_source.rfind("ret").unwrap() + 3;
+        let after_member = groovy_completion_with_knowledge(
+            &index, uri, member_source, 0, member_cursor, false,
+        );
+        assert!(!after_member["items"].as_array().unwrap().iter().any(|item| item["label"] == "return"));
     }
 
     #[test]
