@@ -20,7 +20,11 @@ pub struct GroovyVersion {
 
 impl GroovyVersion {
     pub const fn new(major: u16, minor: u16, patch: u16) -> Self {
-        Self { major, minor, patch }
+        Self {
+            major,
+            minor,
+            patch,
+        }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
@@ -90,7 +94,10 @@ impl GdkIndex {
             .iter()
             .map(|name| {
                 let (root, arguments) = super::parse_type_reference(name);
-                (receiver_aliases(&root).into_iter().collect::<HashSet<_>>(), arguments)
+                (
+                    receiver_aliases(&root).into_iter().collect::<HashSet<_>>(),
+                    arguments,
+                )
             })
             .collect::<Vec<_>>();
         let mut members = self
@@ -163,7 +170,10 @@ impl GdkIndex {
             .rsplit('.')
             .next()
             .unwrap_or("GroovyExtensions");
-        let package = target.provenance.rsplit_once('.').map(|(package, _)| package);
+        let package = target
+            .provenance
+            .rsplit_once('.')
+            .map(|(package, _)| package);
         let mut lines = Vec::new();
         if let Some(package) = package {
             lines.push(format!("package {package};"));
@@ -290,29 +300,190 @@ fn builtin_methods() -> Vec<ExtensionMethod> {
     let dgm = "org.codehaus.groovy.runtime.DefaultGroovyMethods";
     let rgm = "org.codehaus.groovy.runtime.ResourceGroovyMethods";
     vec![
-        member("java.lang.Iterable<T>", "each", "java.lang.Iterable<T>", &[("closure", "groovy.lang.Closure")], dgm, v1),
-        member("java.lang.Iterable<T>", "collect", "java.util.List<R>", &[("closure", "groovy.lang.Closure<R>")], dgm, v1),
-        member("java.lang.Iterable<T>", "find", "T", &[("closure", "groovy.lang.Closure")], dgm, v1),
-        member("java.lang.Iterable<T>", "findAll", "java.util.List<T>", &[("closure", "groovy.lang.Closure")], dgm, v1),
-        member("java.lang.Iterable<T>", "any", "boolean", &[("closure", "groovy.lang.Closure")], dgm, v1),
-        member("java.lang.Iterable<T>", "every", "boolean", &[("closure", "groovy.lang.Closure")], dgm, v1),
-        member("java.lang.Iterable<T>", "takeWhile", "java.util.Collection<T>", &[("condition", "groovy.lang.Closure")], dgm, v187),
-        member("java.lang.Iterable<T>", "takeRight", "java.util.Collection<T>", &[("count", "int")], dgm, v24),
-        member("java.util.Map<K,V>", "each", "java.util.Map<K,V>", &[("closure", "groovy.lang.Closure")], dgm, v1),
-        member("java.util.Map<K,V>", "find", "java.util.Map.Entry<K,V>", &[("closure", "groovy.lang.Closure")], dgm, v1),
-        member("java.util.Map<K,V>", "findAll", "java.util.Map<K,V>", &[("closure", "groovy.lang.Closure")], dgm, v1),
-        member("java.util.Map<K,V>", "collect", "java.util.List<R>", &[("closure", "groovy.lang.Closure<R>")], dgm, v1),
-        member("java.util.Map<K,V>", "any", "boolean", &[("closure", "groovy.lang.Closure")], dgm, v1),
-        member("java.util.Map<K,V>", "every", "boolean", &[("closure", "groovy.lang.Closure")], dgm, v1),
-        member("java.lang.CharSequence", "reverse", "java.lang.String", &[], dgm, v1),
-        member("java.lang.CharSequence", "tokenize", "java.util.List<java.lang.String>", &[], dgm, v1),
-        member("java.lang.CharSequence", "toBigDecimal", "java.math.BigDecimal", &[], dgm, v1),
-        member("java.io.File", "getText", "java.lang.String", &[], rgm, v1),
-        member("java.io.File", "getText", "java.lang.String", &[("charset", "java.lang.String")], rgm, v1),
-        member("java.io.File", "readLines", "java.util.List<java.lang.String>", &[], rgm, v1),
-        member("java.io.File", "eachLine", "java.lang.Object", &[("closure", "groovy.lang.Closure")], rgm, v1),
-        member("java.io.File", "write", "void", &[("text", "java.lang.String")], rgm, v1),
-        member("java.net.URL", "getText", "java.lang.String", &[], rgm, v1),
+        member(
+            "java.lang.Iterable<T>",
+            "each",
+            "java.lang.Iterable<T>",
+            &[("closure", "groovy.lang.Closure")],
+            dgm,
+            v1,
+        ),
+        member(
+            "java.lang.Iterable<T>",
+            "collect",
+            "java.util.List<R>",
+            &[("closure", "groovy.lang.Closure<R>")],
+            dgm,
+            v1,
+        ),
+        member(
+            "java.lang.Iterable<T>",
+            "find",
+            "T",
+            &[("closure", "groovy.lang.Closure")],
+            dgm,
+            v1,
+        ),
+        member(
+            "java.lang.Iterable<T>",
+            "findAll",
+            "java.util.List<T>",
+            &[("closure", "groovy.lang.Closure")],
+            dgm,
+            v1,
+        ),
+        member(
+            "java.lang.Iterable<T>",
+            "any",
+            "boolean",
+            &[("closure", "groovy.lang.Closure")],
+            dgm,
+            v1,
+        ),
+        member(
+            "java.lang.Iterable<T>",
+            "every",
+            "boolean",
+            &[("closure", "groovy.lang.Closure")],
+            dgm,
+            v1,
+        ),
+        member(
+            "java.lang.Iterable<T>",
+            "takeWhile",
+            "java.util.Collection<T>",
+            &[("condition", "groovy.lang.Closure")],
+            dgm,
+            v187,
+        ),
+        member(
+            "java.lang.Iterable<T>",
+            "takeRight",
+            "java.util.Collection<T>",
+            &[("count", "int")],
+            dgm,
+            v24,
+        ),
+        member(
+            "java.util.Map<K,V>",
+            "each",
+            "java.util.Map<K,V>",
+            &[("closure", "groovy.lang.Closure")],
+            dgm,
+            v1,
+        ),
+        member(
+            "java.util.Map<K,V>",
+            "find",
+            "java.util.Map.Entry<K,V>",
+            &[("closure", "groovy.lang.Closure")],
+            dgm,
+            v1,
+        ),
+        member(
+            "java.util.Map<K,V>",
+            "findAll",
+            "java.util.Map<K,V>",
+            &[("closure", "groovy.lang.Closure")],
+            dgm,
+            v1,
+        ),
+        member(
+            "java.util.Map<K,V>",
+            "collect",
+            "java.util.List<R>",
+            &[("closure", "groovy.lang.Closure<R>")],
+            dgm,
+            v1,
+        ),
+        member(
+            "java.util.Map<K,V>",
+            "any",
+            "boolean",
+            &[("closure", "groovy.lang.Closure")],
+            dgm,
+            v1,
+        ),
+        member(
+            "java.util.Map<K,V>",
+            "every",
+            "boolean",
+            &[("closure", "groovy.lang.Closure")],
+            dgm,
+            v1,
+        ),
+        member(
+            "java.lang.CharSequence",
+            "reverse",
+            "java.lang.String",
+            &[],
+            dgm,
+            v1,
+        ),
+        member(
+            "java.lang.CharSequence",
+            "tokenize",
+            "java.util.List<java.lang.String>",
+            &[],
+            dgm,
+            v1,
+        ),
+        member(
+            "java.lang.CharSequence",
+            "toBigDecimal",
+            "java.math.BigDecimal",
+            &[],
+            dgm,
+            v1,
+        ),
+        member(
+            "java.io.File",
+            "getText",
+            "java.lang.String",
+            &[],
+            rgm,
+            v1,
+        ),
+        member(
+            "java.io.File",
+            "getText",
+            "java.lang.String",
+            &[("charset", "java.lang.String")],
+            rgm,
+            v1,
+        ),
+        member(
+            "java.io.File",
+            "readLines",
+            "java.util.List<java.lang.String>",
+            &[],
+            rgm,
+            v1,
+        ),
+        member(
+            "java.io.File",
+            "eachLine",
+            "java.lang.Object",
+            &[("closure", "groovy.lang.Closure")],
+            rgm,
+            v1,
+        ),
+        member(
+            "java.io.File",
+            "write",
+            "void",
+            &[("text", "java.lang.String")],
+            rgm,
+            v1,
+        ),
+        member(
+            "java.net.URL",
+            "getText",
+            "java.lang.String",
+            &[],
+            rgm,
+            v1,
+        ),
     ]
 }
 
@@ -327,15 +498,27 @@ fn sanitize_segment(value: &str) -> String {
             }
         })
         .collect::<String>();
-    if value.is_empty() { "_".to_owned() } else { value }
+    if value.is_empty() {
+        "_".to_owned()
+    } else {
+        value
+    }
 }
 
 fn java_stub_type(value: &str) -> String {
     let value = value.trim();
     if value.contains('<') {
-        return value.split('<').next().unwrap_or("java.lang.Object").to_owned();
+        return value
+            .split('<')
+            .next()
+            .unwrap_or("java.lang.Object")
+            .to_owned();
     }
-    if value.len() == 1 && value.chars().all(|character| character.is_ascii_uppercase()) {
+    if value.len() == 1
+        && value
+            .chars()
+            .all(|character| character.is_ascii_uppercase())
+    {
         return "java.lang.Object".to_owned();
     }
     value.to_owned()
@@ -359,9 +542,18 @@ mod tests {
     fn gdk_methods_are_receiver_specific_and_version_bounded() {
         let old = GdkIndex::new(GroovyVersion::new(2, 3, 11));
         let current = GdkIndex::new(GroovyVersion::new(2, 4, 21));
-        assert!(!old.extension_methods(&["List".into()]).iter().any(|method| method.name == "takeRight"));
-        assert!(current.extension_methods(&["List".into()]).iter().any(|method| method.name == "takeRight"));
-        assert!(!current.extension_methods(&["java.io.File".into()]).iter().any(|method| method.name == "reverse"));
+        assert!(!old
+            .extension_methods(&["List".into()])
+            .iter()
+            .any(|method| method.name == "takeRight"));
+        assert!(current
+            .extension_methods(&["List".into()])
+            .iter()
+            .any(|method| method.name == "takeRight"));
+        assert!(!current
+            .extension_methods(&["java.io.File".into()])
+            .iter()
+            .any(|method| method.name == "reverse"));
         let generic = current.extension_methods(&["List<String>".into()]);
         assert!(generic.iter().any(|method| {
             method.name == "findAll"
@@ -380,10 +572,13 @@ mod tests {
             "Jenkins Extension: Example",
             GroovyVersion::new(2, 4, 0),
         ));
-        assert!(index.extension_methods(&["String".into()]).iter().any(|method| {
-            method.name == "jenkinsHelper"
-                && method.declaring_type == "Jenkins Extension: Example"
-        }));
+        assert!(index
+            .extension_methods(&["String".into()])
+            .iter()
+            .any(|method| {
+                method.name == "jenkinsHelper"
+                    && method.declaring_type == "Jenkins Extension: Example"
+            }));
     }
 
     #[test]
@@ -394,8 +589,8 @@ mod tests {
             .into_iter()
             .find(|member| member.name == "collect")
             .unwrap();
-        let root = std::env::temp_dir()
-            .join(format!("jenkins-knowledge-gdk-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("jenkins-knowledge-gdk-{}", std::process::id()));
         let (path, line) = index
             .materialize_definition_stub(&root, &member)
             .unwrap()
@@ -403,14 +598,24 @@ mod tests {
         let source = fs::read_to_string(&path).unwrap();
         assert!(source.contains("class DefaultGroovyMethods"));
         assert!(source.contains("static java.util.List collect"));
-        assert!(source.lines().nth(line as usize).unwrap().contains("collect"));
+        assert!(source
+            .lines()
+            .nth(line as usize)
+            .unwrap()
+            .contains("collect"));
         let _ = fs::remove_dir_all(root);
     }
 
     #[test]
     fn parses_groovy_versions() {
-        assert_eq!(GroovyVersion::parse("2.4.21"), Some(GroovyVersion::new(2, 4, 21)));
-        assert_eq!(GroovyVersion::parse("4.0"), Some(GroovyVersion::new(4, 0, 0)));
+        assert_eq!(
+            GroovyVersion::parse("2.4.21"),
+            Some(GroovyVersion::new(2, 4, 21))
+        );
+        assert_eq!(
+            GroovyVersion::parse("4.0"),
+            Some(GroovyVersion::new(4, 0, 0))
+        );
         assert_eq!(GroovyVersion::parse("invalid"), None);
     }
 }
