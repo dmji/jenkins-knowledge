@@ -107,5 +107,41 @@
       "${1:items}.collect { ${2:item} -> ${0:expression} }"
     ],
     "description": "Groovy collect transformation"
+  },
+  "Groovy class": {
+    "prefix": "g-class",
+    "body": [
+      "class ${1:Name} {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Groovy class declaration"
+  },
+  "Groovy constructor": {
+    "prefix": "g-constructor",
+    "body": [
+      "${1:Name}(${2:args}) {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Groovy constructor"
+  },
+  "Groovy while loop": {
+    "prefix": "g-while",
+    "body": [
+      "while (${1:condition}) {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Groovy while loop"
+  },
+  "Groovy do while loop": {
+    "prefix": "g-do-while",
+    "body": [
+      "do {",
+      "    ${1:// operation}",
+      "} while (${0:condition})"
+    ],
+    "description": "Groovy do/while loop"
   }
 }
