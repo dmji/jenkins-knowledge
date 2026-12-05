@@ -52,6 +52,7 @@ The default scan limits are 2,000 files and 2 MiB per file. They can be adjusted
   "workspaceIndex": {
     "maxFiles": 2000,
     "maxFileBytes": 2097152,
+    "maxTotalBytes": 67108864,
     "include": [".groovy", "Jenkinsfile"],
     "exclude": ["generated", "fixtures/large"]
   }
