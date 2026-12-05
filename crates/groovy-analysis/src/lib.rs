@@ -3534,6 +3534,22 @@ mod tests {
             MemberResolution::Resolved(members)
                 if members.iter().any(|member| member.declaring_type == "Named")
         ));
+
+        let mut conflicts = WorkspaceIndex::default();
+        conflicts.update_source(
+            "file:///workspace/TraitProperties.groovy",
+            "trait First { String label }\ntrait Second { String label }\nclass Conflict implements First, Second {}\nclass Override implements First, Second { String label }\n",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        assert!(matches!(
+            resolve_members(&conflicts, "Conflict", "label", Some(false)),
+            MemberResolution::Ambiguous(_)
+        ));
+        assert!(matches!(
+            resolve_members(&conflicts, "Override", "label", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.len() == 1 && members[0].declaring_type == "Override"
+        ));
     }
 
     #[test]
