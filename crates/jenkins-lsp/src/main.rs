@@ -2041,6 +2041,20 @@ impl WorkspaceIndexes {
         configure_knowledge_package(&mut self.fallback, runtime);
     }
 
+    fn restore_open_documents(&mut self, documents: &HashMap<String, String>) {
+        for (uri, source) in documents {
+            let target_root = self.root_for_uri(uri).cloned();
+            for (root, index) in &mut self.indexes {
+                if target_root.as_ref() != Some(root) { index.remove(uri); }
+            }
+            if target_root.is_some() { self.fallback.remove(uri); }
+            let index = self.for_uri_mut(uri);
+            if index.update_source(uri, source, PositionEncoding::Utf16).is_err() {
+                index.remove(uri);
+            }
+        }
+    }
+
     fn document_count(&self) -> usize {
         self.indexes.values().map(WorkspaceIndex::document_count).sum::<usize>()
             + self.fallback.document_count()
@@ -2317,6 +2331,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     if let Some(active_roots) = active_roots {
                         workspace_indexes.update_roots(active_roots);
                         workspace_indexes.configure_knowledge_package(runtime.as_ref());
+                        workspace_indexes.restore_open_documents(&documents);
                         configure_java_classpaths(
                             &mut workspace_indexes,
                             initialization.get("initializationOptions").unwrap_or(&Value::Null),
