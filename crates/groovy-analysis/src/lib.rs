@@ -2526,6 +2526,58 @@ impl WorkspaceIndex {
     }
 }
 
+fn property_accessor_members(owner: &str, property: &Symbol) -> Vec<ExternalMember> {
+    if property.kind != SymbolKind::Property || property.visibility == MemberVisibility::Private {
+        return Vec::new();
+    }
+    let mut characters = property.name.chars();
+    let capitalized = characters
+        .next()
+        .map(|first| first.to_uppercase().collect::<String>() + characters.as_str())
+        .unwrap_or_default();
+    if capitalized.is_empty() {
+        return Vec::new();
+    }
+    let mut accessors = Vec::new();
+    let mut getter_names = vec![format!("get{capitalized}")];
+    if matches!(property.type_name.as_deref(), Some("boolean" | "Boolean")) {
+        getter_names.push(format!("is{capitalized}"));
+    }
+    for name in getter_names {
+        let signature = format!("{name}()");
+        accessors.push(ExternalMember {
+            name,
+            kind: SymbolKind::Method,
+            declaring_type: owner.to_owned(),
+            type_name: property.type_name.clone(),
+            signature: Some(signature),
+            parameters: Vec::new(),
+            visibility: property.visibility,
+            is_static: property.is_static,
+        });
+    }
+    let name = format!("set{capitalized}");
+    let type_name = property.type_name.clone();
+    let parameter_type = type_name.clone();
+    let signature_type = type_name.as_deref().unwrap_or("def");
+    accessors.push(ExternalMember {
+        name: name.clone(),
+        kind: SymbolKind::Method,
+        declaring_type: owner.to_owned(),
+        type_name: Some("void".into()),
+        signature: Some(format!("{name}({signature_type})")),
+        parameters: vec![Parameter {
+            name: "value".into(),
+            type_name: parameter_type,
+            required: true,
+            varargs: false,
+        }],
+        visibility: property.visibility,
+        is_static: property.is_static,
+    });
+    accessors
+}
+
 impl TypeProvider for WorkspaceIndex {
     fn extension_methods(&self, receiver_type: &str) -> Vec<ExternalMember> {
         use std::collections::VecDeque;
@@ -2575,7 +2627,7 @@ impl TypeProvider for WorkspaceIndex {
                     .qualified_name
                     .clone()
                     .unwrap_or_else(|| entry.symbol.name.clone());
-                let members = model
+                let symbols = model
                     .symbols
                     .iter()
                     .filter(|symbol| {
@@ -2588,6 +2640,9 @@ impl TypeProvider for WorkspaceIndex {
                                     | SymbolKind::Constructor
                             )
                     })
+                    .collect::<Vec<_>>();
+                let mut members = symbols
+                    .iter()
                     .map(|symbol| ExternalMember {
                         name: symbol.name.clone(),
                         kind: symbol.kind,
@@ -2598,7 +2653,10 @@ impl TypeProvider for WorkspaceIndex {
                         visibility: symbol.visibility,
                         is_static: symbol.is_static,
                     })
-                    .collect();
+                    .collect::<Vec<_>>();
+                for symbol in symbols {
+                    members.extend(property_accessor_members(&qualified_name, symbol));
+                }
                 Some(ExternalType {
                     qualified_name,
                     kind: declaration.kind,
