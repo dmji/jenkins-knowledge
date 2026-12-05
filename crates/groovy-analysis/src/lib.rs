@@ -1355,7 +1355,8 @@ impl Builder<'_> {
                 .collect::<Vec<_>>()
         };
         let explicit = collect(false);
-        let mut members = if explicit.is_empty() { collect(true) } else { explicit };
+        let used_wildcard = explicit.is_empty();
+        let mut members = if used_wildcard { collect(true) } else { explicit };
         if members.is_empty() {
             return MemberResolution::Unknown;
         }
@@ -1368,7 +1369,14 @@ impl Builder<'_> {
                 && left.name == right.name
                 && left.signature == right.signature
         });
-        let resolution = provider.classify_members(members);
+        let wildcard_owners = members.iter()
+            .map(|member| member.declaring_type.as_str())
+            .collect::<HashSet<_>>();
+        let resolution = if used_wildcard && wildcard_owners.len() > 1 {
+            MemberResolution::Ambiguous(members)
+        } else {
+            provider.classify_members(members)
+        };
         if kind == ReferenceKind::MethodCall {
             filter_external_call(resolution, argument_count, argument_types)
         } else {
@@ -2987,6 +2995,47 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn colliding_static_star_imports_remain_ambiguous() {
+        let member = |owner: &str| ExternalMember {
+            name: "answer".into(),
+            kind: SymbolKind::Field,
+            declaring_type: owner.into(),
+            type_name: Some("Integer".into()),
+            signature: None,
+            parameters: Vec::new(),
+            visibility: MemberVisibility::Public,
+            is_static: true,
+        };
+        let provider = FixtureTypeProvider(vec![
+            ExternalType {
+                qualified_name: "demo.First".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![member("demo.First")],
+            },
+            ExternalType {
+                qualified_name: "demo.Second".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![member("demo.Second")],
+            },
+        ]);
+        let document = GroovyDocument::new(
+            "import static demo.First.*\nimport static demo.Second.*\nclass Demo { def run() { println answer } }\n",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        let model = SemanticModel::analyze_with_provider(&document, &provider);
+        let reference = model.references.iter().find(|reference| reference.name == "answer").unwrap();
+        assert!(matches!(
+            &reference.external_resolution,
+            Some(MemberResolution::Ambiguous(members)) if members.len() == 2
+        ));
+    }
     #[test]
     fn imports_and_nested_classes_have_qualified_names() {
         let source =
