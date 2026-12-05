@@ -1278,10 +1278,19 @@ impl Builder<'_> {
                     }
                     (Some(provider), None, _) => {
                         let imported = self.resolve_static_import(
-                            provider, &name, kind, argument_count, &argument_types,
+                            provider,
+                            &name,
+                            kind,
+                            argument_count,
+                            &argument_types,
                         );
                         Some(if matches!(imported, MemberResolution::Unknown) {
-                            provider.resolve_unqualified(&name, kind, argument_count, &argument_types)
+                            provider.resolve_unqualified(
+                                &name,
+                                kind,
+                                argument_count,
+                                &argument_types,
+                            )
                         } else {
                             imported
                         })
@@ -1396,7 +1405,8 @@ impl Builder<'_> {
                 && left.name == right.name
                 && left.signature == right.signature
         });
-        let wildcard_owners = members.iter()
+        let wildcard_owners = members
+            .iter()
             .map(|member| member.declaring_type.as_str())
             .collect::<HashSet<_>>();
         let resolution = if used_wildcard && wildcard_owners.len() > 1 {
