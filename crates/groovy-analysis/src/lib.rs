@@ -3228,6 +3228,93 @@ mod tests {
     }
 
     #[test]
+    fn gdk_file_overloads_resolve_by_argument_count() {
+        let index = WorkspaceIndex::default();
+        let document = GroovyDocument::new(
+            "File file = new File('example.txt')\nfile.getText()\nfile.getText('UTF-8')\n",
+            PositionEncoding::Utf16,
+        )
+        .unwrap();
+        let model = SemanticModel::analyze_with_provider(&document, &index);
+        let calls = model
+            .references
+            .iter()
+            .filter(|reference| reference.name == "getText")
+            .collect::<Vec<_>>();
+        assert_eq!(calls.len(), 2);
+        assert!(calls.iter().any(|reference| {
+            matches!(
+                &reference.external_resolution,
+                Some(MemberResolution::Resolved(members))
+                    if members.len() == 1 && members[0].parameters.is_empty()
+            )
+        }));
+        assert!(calls.iter().any(|reference| {
+            matches!(
+                &reference.external_resolution,
+                Some(MemberResolution::Resolved(members))
+                    if members.len() == 1 && members[0].parameters.len() == 1
+            )
+        }));
+    }
+
+    #[test]
+    fn gdk_generic_receiver_types_are_substituted_during_semantic_resolution() {
+        let index = WorkspaceIndex::default();
+        let document = GroovyDocument::new(
+            "List<String> names = []\ndef matches = names.findAll { it.startsWith('a') }\n",
+            PositionEncoding::Utf16,
+        )
+        .unwrap();
+        let model = SemanticModel::analyze_with_provider(&document, &index);
+        let reference = model
+            .references
+            .iter()
+            .find(|reference| reference.name == "findAll")
+            .unwrap();
+        assert!(matches!(
+            &reference.external_resolution,
+            Some(MemberResolution::Resolved(members))
+                if members.iter().any(|member| member.type_name.as_deref() == Some("java.util.List<String>"))
+        ));
+    }
+
+    #[test]
+    fn workspace_accepts_additional_extension_method_sources() {
+        let mut index = WorkspaceIndex::default();
+        let member = ext_method(
+            "jenkinsHelper",
+            "example.JenkinsExtensions",
+            "jenkinsHelper()",
+            "java.lang.String",
+            false,
+        );
+        index.add_extension_method(ExtensionMethod {
+            receiver_type: "java.lang.String".into(),
+            member,
+            since: GroovyVersion::new(2, 4, 0),
+            until: None,
+            provenance: "example.JenkinsExtensions".into(),
+        });
+        let document = GroovyDocument::new(
+            "def value = 'x'\ndef result = value.jenkinsHelper()\n",
+            PositionEncoding::Utf16,
+        )
+        .unwrap();
+        let model = SemanticModel::analyze_with_provider(&document, &index);
+        let reference = model
+            .references
+            .iter()
+            .find(|reference| reference.name == "jenkinsHelper")
+            .unwrap();
+        assert!(matches!(
+            &reference.external_resolution,
+            Some(MemberResolution::Resolved(members))
+                if members.len() == 1 && members[0].declaring_type == "example.JenkinsExtensions"
+        ));
+    }
+
+    #[test]
     fn imports_and_nested_classes_have_qualified_names() {
         let source =
             "package demo\nimport java.util.Date as Clock\nclass Outer { class Inner {} }\n";
