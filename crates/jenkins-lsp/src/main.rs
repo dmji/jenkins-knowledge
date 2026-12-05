@@ -3343,6 +3343,7 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
             "signatureHelpProvider": {"triggerCharacters": ["(", ","], "retriggerCharacters": [","]},
             "hoverProvider": true,
             "definitionProvider": true,
+            "typeDefinitionProvider": true,
             "referencesProvider": true,
             "renameProvider": {"prepareProvider": true},
             "documentSymbolProvider": true,
