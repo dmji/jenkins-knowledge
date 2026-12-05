@@ -3385,6 +3385,35 @@ mod tests {
     }
 
     #[test]
+    fn completion_offers_workspace_imports_and_adds_missing_import_edits() {
+        let helper_uri = "file:///workspace/library/Helper.groovy";
+        let helper = "package library\nclass Helper {}\n";
+        let app_uri = "file:///workspace/app/App.groovy";
+        let app = "package app\nclass App { def run() { Hel } }\n";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(helper_uri, helper, PositionEncoding::Utf16).unwrap();
+        index.update_source(app_uri, app, PositionEncoding::Utf16).unwrap();
+
+        let cursor = app.lines().nth(1).unwrap().find("Hel").unwrap() + 3;
+        let completion = groovy_completion_with_knowledge(
+            &index, app_uri, app, 1, cursor, false,
+        );
+        let item = completion["items"].as_array().unwrap().iter()
+            .find(|item| item["label"] == "Helper").expect("workspace class completion");
+        assert_eq!(item["additionalTextEdits"][0]["newText"], "import library.Helper\n");
+        assert_eq!(item["additionalTextEdits"][0]["range"]["start"]["line"], 1);
+
+        let import_source = "package app\nimport library.He";
+        let import_cursor = import_source.lines().nth(1).unwrap().encode_utf16().count();
+        let import_completion = groovy_completion_with_knowledge(
+            &index, app_uri, import_source, 1, import_cursor, false,
+        );
+        assert!(import_completion["items"].as_array().unwrap().iter().any(|item| {
+            item["label"] == "library.Helper" && item["insertText"] == "library.Helper"
+        }));
+    }
+
+    #[test]
     fn imported_workspace_classes_resolve_to_their_source_file() {
         let mut index = WorkspaceIndex::default();
         let class_uri = "file:///workspace/Foo.groovy";
