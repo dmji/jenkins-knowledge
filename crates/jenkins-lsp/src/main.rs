@@ -4820,9 +4820,9 @@ mod tests {
     #[test]
     fn type_definition_navigates_declared_workspace_types_and_rejects_unknowns() {
         let service_uri = "file:///workspace/Service.groovy";
-        let service = "package demo\\nclass Service {}\\n";
+        let service = "package demo\nclass Service {}\n";
         let client_uri = "file:///workspace/Client.groovy";
-        let client = "package demo\\nclass Client {\\n  Service field\\n  Service create(Service input) {\\n    def local = input\\n    local\\n  }\\n}\\n";
+        let client = "package demo\nclass Client {\n  Service field\n  Service create(Service input) {\n    def local = input\n    local\n  }\n}\n";
         let mut index = WorkspaceIndex::default();
         index.update_source(service_uri, service, PositionEncoding::Utf16).unwrap();
         index.update_source(client_uri, client, PositionEncoding::Utf16).unwrap();
