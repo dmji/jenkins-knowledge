@@ -3354,6 +3354,178 @@ mod tests {
     }
 
     #[test]
+    fn trait_inheritance_precedence_conflicts_and_generic_substitution_are_deterministic() {
+        let trait_method = |name: &str, owner: &str, signature: &str, ty: &str| {
+            ext_method(name, owner, signature, ty, false)
+        };
+        let provider = FixtureTypeProvider(vec![
+            ExternalType {
+                qualified_name: "demo.TraitA".into(),
+                kind: ExternalTypeKind::Trait,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![trait_method("foo", "demo.TraitA", "foo()", "String")],
+            },
+            ExternalType {
+                qualified_name: "demo.TraitB".into(),
+                kind: ExternalTypeKind::Trait,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![trait_method("foo", "demo.TraitB", "foo()", "Integer")],
+            },
+            ExternalType {
+                qualified_name: "demo.ParentTrait".into(),
+                kind: ExternalTypeKind::Trait,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![trait_method("parent", "demo.ParentTrait", "parent()", "String")],
+            },
+            ExternalType {
+                qualified_name: "demo.ChildTrait".into(),
+                kind: ExternalTypeKind::Trait,
+                super_class: None,
+                interfaces: vec!["demo.ParentTrait".into()],
+                type_parameters: Vec::new(),
+                members: vec![trait_method("child", "demo.ChildTrait", "child()", "String")],
+            },
+            ExternalType {
+                qualified_name: "demo.WorkTrait".into(),
+                kind: ExternalTypeKind::Trait,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![trait_method("work", "demo.WorkTrait", "work()", "Integer")],
+            },
+            ExternalType {
+                qualified_name: "demo.JavaContract".into(),
+                kind: ExternalTypeKind::Interface,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![trait_method("work", "demo.JavaContract", "work()", "Boolean")],
+            },
+            ExternalType {
+                qualified_name: "demo.Base".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![trait_method("work", "demo.Base", "work()", "String")],
+            },
+            ExternalType {
+                qualified_name: "demo.Implementor".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: Some("demo.Base".into()),
+                interfaces: vec![
+                    "demo.WorkTrait".into(),
+                    "demo.JavaContract".into(),
+                    "demo.TraitA".into(),
+                    "demo.TraitB".into(),
+                    "demo.ChildTrait".into(),
+                ],
+                type_parameters: Vec::new(),
+                members: Vec::new(),
+            },
+            ExternalType {
+                qualified_name: "demo.TraitOnly".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: None,
+                interfaces: vec!["demo.WorkTrait".into(), "demo.JavaContract".into()],
+                type_parameters: Vec::new(),
+                members: Vec::new(),
+            },
+            ExternalType {
+                qualified_name: "demo.Override".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: None,
+                interfaces: vec!["demo.TraitA".into(), "demo.TraitB".into()],
+                type_parameters: Vec::new(),
+                members: vec![trait_method("foo", "demo.Override", "foo()", "Boolean")],
+            },
+            ExternalType {
+                qualified_name: "demo.GenericTrait".into(),
+                kind: ExternalTypeKind::Trait,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: vec!["T".into()],
+                members: vec![trait_method("value", "demo.GenericTrait", "value()", "T")],
+            },
+            ExternalType {
+                qualified_name: "demo.StringBox".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: None,
+                interfaces: vec!["demo.GenericTrait<String>".into()],
+                type_parameters: Vec::new(),
+                members: Vec::new(),
+            },
+        ]);
+
+        assert!(matches!(
+            resolve_members(&provider, "demo.Implementor", "foo", Some(false)),
+            MemberResolution::Ambiguous(members) if members.len() == 1
+        ));
+        assert!(matches!(
+            resolve_members(&provider, "demo.Implementor", "parent", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.len() == 1 && members[0].declaring_type == "demo.ParentTrait"
+        ));
+        assert!(matches!(
+            resolve_members(&provider, "demo.Implementor", "work", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.len() == 1 && members[0].declaring_type == "demo.Base"
+        ));
+        assert!(matches!(
+            resolve_members(&provider, "demo.TraitOnly", "work", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.len() == 1 && members[0].declaring_type == "demo.WorkTrait"
+        ));
+        assert!(matches!(
+            resolve_members(&provider, "demo.Override", "foo", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.len() == 1 && members[0].declaring_type == "demo.Override"
+        ));
+        assert!(matches!(
+            resolve_members(&provider, "demo.StringBox", "value", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.len() == 1 && members[0].type_name.as_deref() == Some("String")
+        ));
+    }
+
+    #[test]
+    fn groovy_trait_properties_expose_inherited_accessors() {
+        let mut index = WorkspaceIndex::default();
+        let uri = "file:///workspace/Traits.groovy";
+        index.update_source(
+            uri,
+            "trait Named { String name; boolean active }\nclass Person implements Named {}\n",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        assert!(matches!(
+            resolve_members(&index, "Person", "name", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.iter().any(|member| member.kind == SymbolKind::Property && member.declaring_type == "Named")
+        ));
+        assert!(matches!(
+            resolve_members(&index, "Person", "getName", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.iter().any(|member| member.declaring_type == "Named")
+        ));
+        assert!(matches!(
+            resolve_members(&index, "Person", "setName", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.iter().any(|member| member.parameters.len() == 1)
+        ));
+        assert!(matches!(
+            resolve_members(&index, "Person", "isActive", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.iter().any(|member| member.declaring_type == "Named")
+        ));
+    }
+
+    #[test]
     fn imports_and_nested_classes_have_qualified_names() {
         let source =
             "package demo\nimport java.util.Date as Clock\nclass Outer { class Inner {} }\n";
