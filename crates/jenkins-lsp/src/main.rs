@@ -1825,6 +1825,38 @@ fn same_workspace_member(
     }
 }
 
+fn workspace_members_for_declaration_at(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+) -> Option<Vec<ExternalMember>> {
+    let model = semantic_model(index, uri, text)?;
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition { line: line as u32, character: character as u32 },
+        PositionEncoding::Utf16,
+    );
+    let symbol = model.declaration_at(byte_offset)?;
+    let owner = symbol.container.as_deref()?;
+    let target = ExternalMember {
+        name: symbol.name.clone(),
+        kind: symbol.kind,
+        declaring_type: owner.to_owned(),
+        type_name: symbol.type_name.clone(),
+        signature: symbol.signature.clone(),
+        parameters: symbol.parameters.clone(),
+        visibility: symbol.visibility,
+        is_static: symbol.is_static,
+    };
+    let members = index.find_type(owner).into_iter()
+        .flat_map(|ty| ty.members)
+        .filter(|member| same_workspace_member(index, member, &target))
+        .collect::<Vec<_>>();
+    (!members.is_empty()).then_some(members)
+}
+
 fn workspace_members_at(
     index: &WorkspaceIndex,
     uri: &str,
@@ -1904,29 +1936,45 @@ fn groovy_references(
     character: usize,
     include_declaration: bool,
 ) -> Value {
-    if let Some(target_members) = workspace_members_at(index, uri, text, line, character) {
+    if let Some(target_members) = workspace_members_at(index, uri, text, line, character)
+        .or_else(|| workspace_members_for_declaration_at(index, uri, text, line, character))
+    {
         let mut locations = Vec::new();
         let mut seen = HashSet::new();
-        if include_declaration {
-            for member in &target_members {
-                if let Some((declaration_uri, symbol)) = workspace_symbol_for_member(index, member) {
-                    push_reference_location(
-                        &mut locations,
-                        &mut seen,
-                        &declaration_uri,
-                        &symbol.range,
-                    );
+        let mut declarations = Vec::new();
+        let mut declaration_ids = HashSet::new();
+        for member in &target_members {
+            if let Some((declaration_uri, symbol)) = workspace_symbol_for_member(index, member) {
+                if declaration_ids.insert((declaration_uri.clone(), symbol.id)) {
+                    if include_declaration {
+                        push_reference_location(
+                            &mut locations,
+                            &mut seen,
+                            &declaration_uri,
+                            &symbol.range,
+                        );
+                    }
+                    declarations.push((declaration_uri, symbol.id));
                 }
             }
         }
         for (document_uri, model) in index.documents() {
             for reference in &model.references {
-                let Some(members) = reference.external_resolution.as_ref().and_then(resolved_members) else {
-                    continue;
-                };
-                if members.iter().any(|candidate| {
-                    target_members.iter().any(|target| same_workspace_member(index, candidate, target))
-                }) {
+                let local_match = declarations.iter().any(|(declaration_uri, symbol_id)| {
+                    declaration_uri == document_uri && reference.resolved_symbol == Some(*symbol_id)
+                });
+                let external_match = reference
+                    .external_resolution
+                    .as_ref()
+                    .and_then(resolved_members)
+                    .is_some_and(|members| {
+                        members.iter().any(|candidate| {
+                            target_members.iter().any(|target| {
+                                same_workspace_member(index, candidate, target)
+                            })
+                        })
+                    });
+                if local_match || external_match {
                     push_reference_location(&mut locations, &mut seen, document_uri, &reference.range);
                 }
             }
