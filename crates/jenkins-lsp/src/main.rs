@@ -1355,7 +1355,6 @@ fn alias_import_symbol_for_reference<'a>(
 
 fn class_target_for_import(
     index: &WorkspaceIndex,
-    uri: &str,
     binding: &groovy_analysis::ImportBinding,
     selection_range: &SyntaxRange,
 ) -> Option<GroovySymbolTarget> {
@@ -1390,7 +1389,7 @@ fn groovy_symbol_target_at(
         if binding.target_range.bytes.start <= byte_offset
             && byte_offset < binding.target_range.bytes.end
         {
-            return class_target_for_import(index, uri, binding, &binding.target_range);
+            return class_target_for_import(index, binding, &binding.target_range);
         }
         if binding.range.bytes.start <= byte_offset && byte_offset < binding.range.bytes.end {
             if is_alias_import(binding) {
@@ -1406,7 +1405,7 @@ fn groovy_symbol_target_at(
                     import_alias: true,
                 });
             }
-            return class_target_for_import(index, uri, binding, &binding.range);
+            return class_target_for_import(index, binding, &binding.range);
         }
     }
 
@@ -1421,7 +1420,7 @@ fn groovy_symbol_target_at(
                         import_alias: true,
                     });
                 }
-                return class_target_for_import(index, uri, binding, &symbol.range);
+                return class_target_for_import(index, binding, &symbol.range);
             }
         }
         return Some(GroovySymbolTarget {
@@ -2849,6 +2848,29 @@ fn handle_request(
                 json!([])
             }
         }
+        "textDocument/prepareRename" => {
+            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+            let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            if is_groovy_document_uri(uri) {
+                groovy_prepare_rename(workspace_index, uri, text, line, character)
+            } else {
+                Value::Null
+            }
+        }
+        "textDocument/rename" => {
+            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+            let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let new_name = request.params.get("newName").and_then(Value::as_str).unwrap_or_default();
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            if is_groovy_document_uri(uri) {
+                groovy_rename(workspace_index, uri, text, line, character, new_name)
+            } else {
+                Value::Null
+            }
+        }
         "textDocument/definition" => {
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -2910,6 +2932,7 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
             "hoverProvider": true,
             "definitionProvider": true,
             "referencesProvider": true,
+            "renameProvider": {"prepareProvider": true},
             "documentSymbolProvider": true,
             "workspace": {"workspaceFolders": {"supported": true, "changeNotifications": true}},
             "positionEncoding": "utf-16"
