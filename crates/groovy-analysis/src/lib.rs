@@ -1078,7 +1078,10 @@ impl Builder<'_> {
         let name_node = self
             .field_child(node_id, "alias")
             .unwrap_or(target_name_node);
-        let declaration_text = self.source.get(self.nodes[node_id].range.bytes.clone()).unwrap_or_default();
+        let declaration_text = self
+            .source
+            .get(self.nodes[node_id].range.bytes.clone())
+            .unwrap_or_default();
         let is_static = declaration_text.trim_start().starts_with("import static");
         self.model.imports.push(ImportBinding {
             name: alias.clone(),
@@ -1282,7 +1285,7 @@ impl Builder<'_> {
                         } else {
                             imported
                         })
-                    },
+                    }
                     _ => None,
                 };
                 (receiver_type, resolution)
@@ -1332,36 +1335,57 @@ impl Builder<'_> {
     ) -> MemberResolution {
         let eligible_kind = |member: &ExternalMember| match kind {
             ReferenceKind::MethodCall => member.kind == SymbolKind::Method,
-            ReferenceKind::Variable => matches!(member.kind, SymbolKind::Field | SymbolKind::Property),
+            ReferenceKind::Variable => {
+                matches!(member.kind, SymbolKind::Field | SymbolKind::Property)
+            }
             ReferenceKind::Type => false,
         };
         let collect = |wildcard: bool| {
-            self.model.imports.iter()
+            self.model
+                .imports
+                .iter()
                 .filter(|binding| binding.is_static && binding.is_wildcard == wildcard)
                 .filter(|binding| wildcard || binding.name == name)
                 .flat_map(|binding| {
-                    let Some((owner, imported_name)) = binding.qualified_name.rsplit_once('.') else {
+                    let Some((owner, imported_name)) = binding.qualified_name.rsplit_once('.')
+                    else {
                         return Vec::new();
                     };
-                    provider.find_type(owner).into_iter().flat_map(|ty| {
-                        ty.members.into_iter().filter(|member| {
-                            member.is_static
-                                && member.visibility != MemberVisibility::Private
-                                && eligible_kind(member)
-                                && (if wildcard { member.name == name } else { member.name == imported_name })
-                        }).collect::<Vec<_>>()
-                    }).collect::<Vec<_>>()
+                    provider
+                        .find_type(owner)
+                        .into_iter()
+                        .flat_map(|ty| {
+                            ty.members
+                                .into_iter()
+                                .filter(|member| {
+                                    member.is_static
+                                        && member.visibility != MemberVisibility::Private
+                                        && eligible_kind(member)
+                                        && (if wildcard {
+                                            member.name == name
+                                        } else {
+                                            member.name == imported_name
+                                        })
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .collect::<Vec<_>>()
                 })
                 .collect::<Vec<_>>()
         };
         let explicit = collect(false);
         let used_wildcard = explicit.is_empty();
-        let mut members = if used_wildcard { collect(true) } else { explicit };
+        let mut members = if used_wildcard {
+            collect(true)
+        } else {
+            explicit
+        };
         if members.is_empty() {
             return MemberResolution::Unknown;
         }
         members.sort_by(|left, right| {
-            left.declaring_type.cmp(&right.declaring_type)
+            left.declaring_type
+                .cmp(&right.declaring_type)
                 .then_with(|| left.signature.cmp(&right.signature))
         });
         members.dedup_by(|left, right| {
@@ -2948,14 +2972,20 @@ mod tests {
         let document = GroovyDocument::new(
             "import static demo.Util.answer as response\nclass Demo { def run() { println response } }\n",
             PositionEncoding::Utf16,
-        ).unwrap();
+        )
+        .unwrap();
         let model = SemanticModel::analyze_with_provider(&document, &provider);
         assert!(model.imports.iter().any(|binding| {
-            binding.is_static && !binding.is_wildcard
+            binding.is_static
+                && !binding.is_wildcard
                 && binding.name == "response"
                 && binding.qualified_name == "demo.Util.answer"
         }));
-        let reference = model.references.iter().find(|reference| reference.name == "response").unwrap();
+        let reference = model
+            .references
+            .iter()
+            .find(|reference| reference.name == "response")
+            .unwrap();
         assert!(matches!(
             &reference.external_resolution,
             Some(MemberResolution::Resolved(members))
@@ -2987,8 +3017,15 @@ mod tests {
             PositionEncoding::Utf16,
         ).unwrap();
         let model = SemanticModel::analyze_with_provider(&document, &provider);
-        assert!(model.imports.iter().any(|binding| binding.is_static && binding.is_wildcard));
-        let reference = model.references.iter().find(|reference| reference.name == "answer").unwrap();
+        assert!(model
+            .imports
+            .iter()
+            .any(|binding| binding.is_static && binding.is_wildcard));
+        let reference = model
+            .references
+            .iter()
+            .find(|reference| reference.name == "answer")
+            .unwrap();
         assert!(matches!(
             &reference.external_resolution,
             Some(MemberResolution::Resolved(members)) if members.len() == 1
