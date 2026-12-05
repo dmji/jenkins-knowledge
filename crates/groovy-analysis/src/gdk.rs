@@ -436,14 +436,7 @@ fn builtin_methods() -> Vec<ExtensionMethod> {
             dgm,
             v1,
         ),
-        member(
-            "java.io.File",
-            "getText",
-            "java.lang.String",
-            &[],
-            rgm,
-            v1,
-        ),
+        member("java.io.File", "getText", "java.lang.String", &[], rgm, v1),
         member(
             "java.io.File",
             "getText",
@@ -476,14 +469,7 @@ fn builtin_methods() -> Vec<ExtensionMethod> {
             rgm,
             v1,
         ),
-        member(
-            "java.net.URL",
-            "getText",
-            "java.lang.String",
-            &[],
-            rgm,
-            v1,
-        ),
+        member("java.net.URL", "getText", "java.lang.String", &[], rgm, v1),
     ]
 }
 
