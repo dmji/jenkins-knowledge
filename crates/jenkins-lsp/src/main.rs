@@ -867,7 +867,7 @@ fn groovy_signature_help_with_knowledge(
         let documentation = index.knowledge_package()
             .and_then(|knowledge| knowledge.metadata_for_member(member)
                 .map(|symbol| knowledge_symbol_markdown(symbol, knowledge.profile(), knowledge.source_name_for_symbol(symbol["id"].as_str().unwrap_or_default()))))
-            .unwrap_or_else(|| external_member_documentation(member));
+            .unwrap_or_else(|| external_member_documentation(index, member));
         json!({"label":label,"parameters":parameters,"documentation":{
             "kind":"markdown","value":documentation
         }})
@@ -1560,6 +1560,15 @@ fn groovy_hover_with_knowledge(
                 member.declaring_type, signatures
             )}});
         }
+        if let Some(member) = members.first() {
+            if let Some((_, symbol)) = workspace_symbol_for_member(index, member) {
+                let signature = member.signature.as_deref().unwrap_or(&member.name);
+                return json!({"contents":{"kind":"markdown","value":format!(
+                    "**Groovy member**\n\nDeclared in: `{}`\n\n`{}`",
+                    member.declaring_type, signature
+                )}});
+            }
+        }
         if !members.is_empty()
             && index.java_classpath().types().any(|ty| ty.qualified_name == members[0].declaring_type)
         {
@@ -1761,12 +1770,75 @@ fn is_gdk_extension_member(member: &ExternalMember) -> bool {
     member.declaring_type.starts_with("org.codehaus.groovy.runtime.")
 }
 
-fn external_member_documentation(member: &ExternalMember) -> String {
+fn property_name_for_accessor(name: &str) -> Option<String> {
+    let suffix = name
+        .strip_prefix("get")
+        .or_else(|| name.strip_prefix("is"))
+        .or_else(|| name.strip_prefix("set"))?;
+    let mut characters = suffix.chars();
+    let first = characters.next()?;
+    if !first.is_uppercase() {
+        return None;
+    }
+    Some(first.to_lowercase().collect::<String>() + characters.as_str())
+}
+
+fn workspace_symbol_for_member(
+    index: &WorkspaceIndex,
+    member: &ExternalMember,
+) -> Option<(String, Symbol)> {
+    let property_name = property_name_for_accessor(&member.name);
+    for (uri, model) in index.documents() {
+        if let Some(symbol) = model.symbols.iter().find(|symbol| {
+            symbol.container.as_deref() == Some(member.declaring_type.as_str())
+                && symbol.name == member.name
+                && symbol.signature == member.signature
+        }) {
+            return Some((uri.to_owned(), symbol.clone()));
+        }
+        if let Some(property_name) = property_name.as_deref() {
+            if let Some(symbol) = model.symbols.iter().find(|symbol| {
+                symbol.container.as_deref() == Some(member.declaring_type.as_str())
+                    && symbol.kind == SymbolKind::Property
+                    && symbol.name == property_name
+            }) {
+                return Some((uri.to_owned(), symbol.clone()));
+            }
+        }
+    }
+    None
+}
+
+fn workspace_members_at(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+) -> Option<Vec<ExternalMember>> {
+    let model = semantic_model(index, uri, text)?;
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition { line: line as u32, character: character as u32 },
+        PositionEncoding::Utf16,
+    );
+    let reference = model.reference_at(byte_offset)?;
+    let members = resolved_members(reference.external_resolution.as_ref()?)?;
+    let members = members.iter()
+        .filter(|member| workspace_symbol_for_member(index, member).is_some())
+        .cloned()
+        .collect::<Vec<_>>();
+    (!members.is_empty()).then_some(members)
+}
+
+fn external_member_documentation(index: &WorkspaceIndex, member: &ExternalMember) -> String {
     if is_gdk_extension_member(member) {
         format!(
             "**Groovy GDK extension method**\n\nHelper class: `{}`\n\nThis declaration is exposed as an instance method for compatible receiver types.",
             member.declaring_type
         )
+    } else if workspace_symbol_for_member(index, member).is_some() {
+        format!("Groovy member declared in `{}`", member.declaring_type)
     } else {
         format!("Java classpath member declared in `{}`", member.declaring_type)
     }
