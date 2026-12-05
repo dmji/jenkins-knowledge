@@ -1964,11 +1964,15 @@ fn groovy_definition_with_knowledge(
                 }
             }
             let mut locations = members.iter().filter_map(|member| {
-                let (path, line) = index.java_classpath().materialize_definition_stub(
-                    &java_stub_root(),
+                let root = java_stub_root();
+                let stub = index.java_classpath().materialize_definition_stub(
+                    &root,
                     &member.declaring_type,
                     &member.name,
-                ).ok()??;
+                ).ok().flatten().or_else(|| {
+                    index.materialize_gdk_definition_stub(&root, member).ok().flatten()
+                })?;
+                let (path, line) = stub;
                 let uri = url::Url::from_file_path(&path).ok()?.to_string();
                 Some(json!({
                     "uri": uri,
