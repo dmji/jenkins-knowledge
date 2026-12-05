@@ -1,3 +1,4 @@
+use crossbeam_channel::RecvTimeoutError;
 use groovy_analysis::{index_classpath, ExternalMember, KnowledgePackageIndex, SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
 use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxRange, TextPosition};
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
@@ -1992,6 +1993,7 @@ struct WorkspaceIndexer {
     roots: Arc<Mutex<Vec<PathBuf>>>,
     config: Arc<Mutex<WorkspaceScanConfig>>,
     ready: Arc<AtomicBool>,
+    pending: Arc<std::sync::atomic::AtomicUsize>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
 }
@@ -2002,6 +2004,8 @@ impl WorkspaceIndexer {
         let stop = Arc::new(AtomicBool::new(false));
         let config = Arc::new(Mutex::new(config));
         let ready = Arc::new(AtomicBool::new(false));
+        let pending = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let worker_pending = Arc::clone(&pending);
         let worker_roots = Arc::clone(&roots);
         let worker_config = Arc::clone(&config);
         let worker_ready = Arc::clone(&ready);
@@ -2049,9 +2053,13 @@ impl WorkspaceIndexer {
                             if known.get(&path).is_some_and(|fingerprint| *fingerprint == (metadata.len(), modified)) {
                                 continue;
                             }
-                            known.insert(path.clone(), (metadata.len(), modified));
                             if let Ok(source) = fs::read_to_string(&path) {
-                                if sender.send((path_to_file_uri(&path), Some(source))).is_err() { return; }
+                                known.insert(path.clone(), (metadata.len(), modified));
+                                worker_pending.fetch_add(1, Ordering::Relaxed);
+                                if sender.send((path_to_file_uri(&path), Some(source))).is_err() {
+                                    worker_pending.fetch_sub(1, Ordering::Relaxed);
+                                    return;
+                                }
                             }
                         }
                     }
@@ -2060,7 +2068,11 @@ impl WorkspaceIndexer {
                 let removed = known.keys().filter(|path| !seen.contains(*path)).cloned().collect::<Vec<_>>();
                 for path in removed {
                     known.remove(&path);
-                    if sender.send((path_to_file_uri(&path), None)).is_err() { return; }
+                    worker_pending.fetch_add(1, Ordering::Relaxed);
+                    if sender.send((path_to_file_uri(&path), None)).is_err() {
+                        worker_pending.fetch_sub(1, Ordering::Relaxed);
+                        return;
+                    }
                 }
                 for _ in 0..10 {
                     if worker_stop.load(Ordering::Relaxed) { return; }
@@ -2068,7 +2080,7 @@ impl WorkspaceIndexer {
                 }
             }
         });
-        Self { receiver, roots, config, ready, stop, worker: Some(worker) }
+        Self { receiver, roots, config, ready, pending, stop, worker: Some(worker) }
     }
 
 }
@@ -2084,8 +2096,10 @@ fn apply_workspace_changes(
     receiver: &Receiver<WorkspaceChange>,
     index: &mut WorkspaceIndex,
     open_documents: &HashMap<String, String>,
+    pending: &std::sync::atomic::AtomicUsize,
 ) {
-    for (uri, source) in receiver.try_iter() {
+    for (uri, source) in receiver.try_iter().take(32) {
+        pending.fetch_sub(1, Ordering::Relaxed);
         if open_documents.contains_key(&uri) { continue; }
         match source {
             Some(source) if is_groovy_document_uri(&uri) => {
@@ -2114,8 +2128,13 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
     configure_java_classpath(&mut workspace_index, initialization.get("initializationOptions").unwrap_or(&Value::Null), &roots, &connection);
     let mut documents: HashMap<String, String> = HashMap::new();
 
-    while let Ok(message) = connection.receiver.recv() {
-        apply_workspace_changes(&indexer.receiver, &mut workspace_index, &documents);
+    loop {
+        apply_workspace_changes(&indexer.receiver, &mut workspace_index, &documents, &indexer.pending);
+        let message = match connection.receiver.recv_timeout(Duration::from_millis(100)) {
+            Ok(message) => message,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
         match message {
             Message::Request(request) if request.method == "jenkinsKnowledge/reload" => {
                 match select_runtime(settings(&request.params), &mut runtime, root.as_deref()) {
@@ -2140,9 +2159,10 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
             Message::Request(request) => {
                 let active_roots = indexer.roots.lock().map(|roots| roots.clone()).unwrap_or_default();
                 let index_ready = indexer.ready.load(Ordering::Acquire);
+                let pending_events = indexer.pending.load(Ordering::Relaxed);
                 handle_request(
                     &connection, request, runtime.as_ref(), &documents, &workspace_index,
-                    &active_roots, index_ready,
+                    &active_roots, index_ready, pending_events,
                 )?
             },
             Message::Notification(notification) => match notification.method.as_str() {
@@ -2320,6 +2340,7 @@ fn handle_request(
     workspace_index: &WorkspaceIndex,
     workspace_roots: &[PathBuf],
     index_ready: bool,
+    pending_events: usize,
 ) -> Result<(), Box<dyn Error>> {
     let result = match request.method.as_str() {
         "shutdown" => Value::Null,
@@ -2333,8 +2354,9 @@ fn handle_request(
             )
         },
         "jenkinsKnowledge/indexStatus" => json!({
-            "status": if index_ready { "ready" } else { "indexing" },
+            "status": if index_ready && pending_events == 0 { "ready" } else { "indexing" },
             "indexedDocuments": workspace_index.document_count(),
+            "pendingEvents": pending_events,
             "workspaceRoots": workspace_roots.len()
         }),
         "jenkinsKnowledge/coverage" => json!({
