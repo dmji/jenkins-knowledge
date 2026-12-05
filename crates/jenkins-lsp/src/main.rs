@@ -2193,7 +2193,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
         Err(error) => { log(&connection, error.to_string(), 1); None }
     };
     let indexer = WorkspaceIndexer::start(
-        roots,
+        roots.clone(),
         WorkspaceScanConfig::from_settings(initialization.get("initializationOptions").unwrap_or(&Value::Null)),
     );
     let mut workspace_indexes = WorkspaceIndexes::new(roots.clone(), runtime.as_ref());
