@@ -628,11 +628,18 @@ fn git_remote_repositories(config_path: &Path) -> Vec<String> {
 }
 
 fn is_shared_library_document(runtime: Option<&Runtime>, uri: &str, workspace_root: Option<&Path>) -> bool {
-    let (Some(runtime), Some(workspace_root)) = (runtime, workspace_root) else { return false; };
+    let roots = workspace_root.into_iter().map(Path::to_path_buf).collect::<Vec<_>>();
+    is_shared_library_document_in_roots(runtime, uri, &roots)
+}
+
+fn is_shared_library_document_in_roots(runtime: Option<&Runtime>, uri: &str, workspace_roots: &[PathBuf]) -> bool {
+    let Some(runtime) = runtime else { return false; };
     let Some(file_path) = file_uri_path(uri).and_then(|path| path.canonicalize().ok()) else { return false; };
-    let Ok(workspace_root) = workspace_root.canonicalize() else { return false; };
+    let belongs_to_workspace = workspace_roots.iter().any(|root| {
+        root.canonicalize().is_ok_and(|root| file_path.starts_with(root))
+    });
     if file_path.extension().and_then(|extension| extension.to_str()) != Some("groovy")
-        || !file_path.starts_with(&workspace_root)
+        || !belongs_to_workspace
     {
         return false;
     }
@@ -1468,8 +1475,9 @@ fn completion_for_document(
     character: usize,
     workspace_root: Option<&Path>,
 ) -> Value {
+    let roots = workspace_root.into_iter().map(Path::to_path_buf).collect::<Vec<_>>();
     completion_for_document_with_index(
-        runtime, uri, text, line, character, workspace_root, &WorkspaceIndex::default(),
+        runtime, uri, text, line, character, &roots, &WorkspaceIndex::default(),
     )
 }
 
@@ -1479,19 +1487,19 @@ fn completion_for_document_with_index(
     text: &str,
     line: usize,
     character: usize,
-    workspace_root: Option<&Path>,
+    workspace_roots: &[PathBuf],
     workspace_index: &WorkspaceIndex,
 ) -> Value {
     let base = if is_jenkinsfile_uri(uri) {
         completion(runtime, text, line, character)
-    } else if is_shared_library_document(runtime, uri, workspace_root) {
+    } else if is_shared_library_document_in_roots(runtime, uri, workspace_roots) {
         shared_library_completion(runtime, text, line, character)
     } else {
         json!({"isIncomplete": false, "items": []})
     };
     if is_groovy_document_uri(uri) {
         let include_knowledge_symbols =
-            is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root);
+            is_jenkinsfile_uri(uri) || is_shared_library_document_in_roots(runtime, uri, workspace_roots);
         merge_completion(
             base,
             groovy_completion_with_knowledge(
@@ -1940,6 +1948,7 @@ fn path_to_file_uri(path: &Path) -> String {
 }
 
 #[derive(Clone)]
+#[derive(Clone, Default)]
 struct WorkspaceScanConfig {
     max_files: usize,
     max_file_bytes: u64,
@@ -1976,6 +1985,7 @@ type WorkspaceChange = (String, Option<String>);
 struct WorkspaceIndexer {
     receiver: Receiver<WorkspaceChange>,
     roots: Arc<Mutex<Vec<PathBuf>>>,
+    config: Arc<Mutex<WorkspaceScanConfig>>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
 }
@@ -1984,13 +1994,16 @@ impl WorkspaceIndexer {
     fn start(roots: Vec<PathBuf>, config: WorkspaceScanConfig) -> Self {
         let roots = Arc::new(Mutex::new(roots));
         let stop = Arc::new(AtomicBool::new(false));
+        let config = Arc::new(Mutex::new(config));
         let worker_roots = Arc::clone(&roots);
+        let worker_config = Arc::clone(&config);
         let worker_stop = Arc::clone(&stop);
         let (sender, receiver) = mpsc::channel();
         let worker = thread::spawn(move || {
             let mut known = HashMap::<PathBuf, (u64, SystemTime)>::new();
             while !worker_stop.load(Ordering::Relaxed) {
                 let roots = worker_roots.lock().map(|roots| roots.clone()).unwrap_or_default();
+                let config = worker_config.lock().map(|config| config.clone()).unwrap_or_default();
                 let mut seen = HashSet::new();
                 let mut scanned = 0usize;
                 for root in roots {
@@ -2038,7 +2051,7 @@ impl WorkspaceIndexer {
                 }
             }
         });
-        Self { receiver, roots, stop, worker: Some(worker) }
+        Self { receiver, roots, config, stop, worker: Some(worker) }
     }
 
 }
@@ -2108,7 +2121,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                 }
             }
             Message::Request(request) => handle_request(
-                &connection, request, runtime.as_ref(), &documents, &workspace_index, root.as_deref(),
+                &connection, request, runtime.as_ref(), &documents, &workspace_index, &roots,
             )?,
             Message::Notification(notification) => match notification.method.as_str() {
                 "exit" => break,
@@ -2178,6 +2191,9 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     }
                 }
                 "workspace/didChangeConfiguration" => {
+                    if let Ok(mut config) = indexer.config.lock() {
+                        *config = WorkspaceScanConfig::from_settings(settings(&notification.params));
+                    }
                     configure_java_classpath(&mut workspace_index, settings(&notification.params), root.as_deref(), &connection);
                     match select_runtime(settings(&notification.params), &mut runtime, root.as_deref()) {
                         Ok(profile) => log(&connection, format!("Loaded Knowledge Package profile '{profile}'"), 3),
@@ -2267,7 +2283,7 @@ fn handle_request(
     runtime: Option<&Runtime>,
     documents: &HashMap<String, String>,
     workspace_index: &WorkspaceIndex,
-    workspace_root: Option<&Path>,
+    workspace_roots: &[PathBuf],
 ) -> Result<(), Box<dyn Error>> {
     let result = match request.method.as_str() {
         "shutdown" => Value::Null,
@@ -2277,7 +2293,7 @@ fn handle_request(
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
             completion_for_document_with_index(
-                runtime, uri, text, line, character, workspace_root, workspace_index,
+                runtime, uri, text, line, character, workspace_roots, workspace_index,
             )
         },
         "jenkinsKnowledge/coverage" => json!({
@@ -2328,7 +2344,7 @@ fn handle_request(
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
             let jenkinsfile = is_jenkinsfile_uri(uri);
-            let shared_library = !jenkinsfile && is_shared_library_document(runtime, uri, workspace_root);
+            let shared_library = !jenkinsfile && is_shared_library_document_in_roots(runtime, uri, workspace_roots);
             if jenkinsfile || shared_library {
                 let semantic = groovy_signature_help_with_knowledge(
                     workspace_index, text, line, character, jenkinsfile || shared_library,
