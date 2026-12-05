@@ -463,6 +463,7 @@ pub struct ImportBinding {
     pub name: String,
     pub qualified_name: String,
     pub range: SyntaxRange,
+    pub target_range: SyntaxRange,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1056,26 +1057,30 @@ impl Builder<'_> {
         let Some(qualified_name) = self.field_text(node_id, "name") else {
             return;
         };
+        let Some(qualified_name_node) = self.field_child(node_id, "name") else {
+            return;
+        };
+        let Some(target_name_node) = self.nodes[qualified_name_node]
+            .children
+            .iter()
+            .rev()
+            .copied()
+            .find(|child| self.nodes[*child].kind == "identifier")
+        else {
+            return;
+        };
         let alias = self
             .field_text(node_id, "alias")
             .or_else(|| qualified_name.rsplit('.').next().map(str::to_owned))
             .unwrap_or_default();
-        let name_node = self.field_child(node_id, "alias").or_else(|| {
-            let qualified_name_node = self.field_child(node_id, "name")?;
-            self.nodes[qualified_name_node]
-                .children
-                .iter()
-                .rev()
-                .copied()
-                .find(|child| self.nodes[*child].kind == "identifier")
-        });
-        let Some(name_node) = name_node else {
-            return;
-        };
+        let name_node = self
+            .field_child(node_id, "alias")
+            .unwrap_or(target_name_node);
         self.model.imports.push(ImportBinding {
             name: alias.clone(),
             qualified_name: qualified_name.clone(),
             range: self.nodes[name_node].range.clone(),
+            target_range: self.nodes[target_name_node].range.clone(),
         });
         self.add_symbol(
             node_id,
