@@ -1580,7 +1580,9 @@ fn is_valid_groovy_identifier(name: &str) -> bool {
         "default", "do", "else", "enum", "extends", "false", "finally", "for", "goto",
         "if", "implements", "import", "in", "instanceof", "interface", "new", "null",
         "package", "return", "super", "switch", "this", "throw", "throws", "trait",
-        "true", "try", "while",
+        "true", "try", "while", "abstract", "boolean", "byte", "char", "double", "final",
+        "float", "int", "long", "native", "private", "protected", "public", "short",
+        "static", "strictfp", "synchronized", "transient", "void", "volatile",
     ];
     let mut chars = name.chars();
     let Some(first) = chars.next() else { return false; };
