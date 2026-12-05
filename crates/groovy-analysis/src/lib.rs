@@ -2965,7 +2965,7 @@ mod tests {
 
         let resolved = index.model("file:///workspace/Consumer.groovy").unwrap()
             .references.iter().find(|reference| reference.name == "deploy").unwrap();
-        assert!(matches!(resolved.external_resolution, Some(MemberResolution::Resolved(_))));
+        assert!(matches!(resolved.external_resolution.as_ref(), Some(MemberResolution::Resolved(_))));
 
         index.update_source(
             "file:///workspace/Service.groovy",
@@ -2974,12 +2974,12 @@ mod tests {
         ).unwrap();
         let updated = index.model("file:///workspace/Consumer.groovy").unwrap()
             .references.iter().find(|reference| reference.name == "deploy").unwrap();
-        assert!(!matches!(updated.external_resolution, Some(MemberResolution::Resolved(_))));
+        assert!(!matches!(updated.external_resolution.as_ref(), Some(MemberResolution::Resolved(_))));
 
         index.remove("file:///workspace/Service.groovy");
         let removed = index.model("file:///workspace/Consumer.groovy").unwrap()
             .references.iter().find(|reference| reference.name == "deploy").unwrap();
-        assert!(!matches!(removed.external_resolution, Some(MemberResolution::Resolved(_))));
+        assert!(!matches!(removed.external_resolution.as_ref(), Some(MemberResolution::Resolved(_))));
     }
 
 }
