@@ -2793,7 +2793,7 @@ mod tests {
         index.update_source(uri, text, PositionEncoding::Utf16).unwrap();
 
         let completion = completion_for_document_with_index(
-            None, uri, text, 4, 0, None, &index,
+            None, uri, text, 4, 0, &[], &index,
         );
         let labels = completion["items"].as_array().unwrap().iter()
             .filter_map(|item| item["label"].as_str())
