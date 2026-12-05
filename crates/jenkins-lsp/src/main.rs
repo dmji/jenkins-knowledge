@@ -1186,6 +1186,53 @@ fn groovy_import_completions(
     json!({"isIncomplete": false, "items": items})
 }
 
+fn groovy_keyword_completions(
+    document: &GroovyDocument,
+    text: &str,
+    line: usize,
+    character: usize,
+    prefix: &str,
+) -> Vec<Value> {
+    if prefix.is_empty() {
+        return Vec::new();
+    }
+    let offset = position_to_byte(
+        text,
+        TextPosition { line: line as u32, character: character as u32 },
+        PositionEncoding::Utf16,
+    );
+    let before = text.get(..offset).unwrap_or_default().trim_end();
+    if before.ends_with('.') || before.ends_with("?.") || before.ends_with("*.") {
+        return Vec::new();
+    }
+    if document.nodes().iter().any(|node| {
+        (node.kind == "comment" || node.kind.contains("string"))
+            && node.range.bytes.start <= offset
+            && offset <= node.range.bytes.end
+    }) {
+        return Vec::new();
+    }
+    const KEYWORDS: &[&str] = &[
+        "abstract", "as", "assert", "boolean", "break", "byte", "case", "catch", "char",
+        "class", "continue", "def", "default", "do", "double", "else", "enum", "extends",
+        "false", "final", "finally", "float", "for", "if", "implements", "import", "in",
+        "instanceof", "int", "interface", "long", "native", "new", "null", "package",
+        "private", "protected", "public", "return", "short", "static", "strictfp",
+        "super", "switch", "synchronized", "this", "throw", "throws", "trait", "transient",
+        "true", "try", "void", "volatile", "while",
+    ];
+    KEYWORDS.iter().filter(|keyword| keyword.starts_with(prefix)).map(|keyword| {
+        json!({
+            "label": keyword,
+            "kind": 14,
+            "detail": "Groovy keyword",
+            "insertText": keyword,
+            "filterText": keyword,
+            "sortText": format!("1-keyword-{keyword}")
+        })
+    }).collect()
+}
+
 fn groovy_completion_with_knowledge(
     index: &WorkspaceIndex,
     uri: &str,
@@ -1195,6 +1242,9 @@ fn groovy_completion_with_knowledge(
     include_knowledge_symbols: bool,
 ) -> Value {
     let Some(model) = semantic_model(index, uri, text) else {
+        return json!({"isIncomplete": false, "items": []});
+    };
+    let Ok(document) = GroovyDocument::new(text, PositionEncoding::Utf16) else {
         return json!({"isIncomplete": false, "items": []});
     };
     let byte_offset = position_to_byte(
@@ -1286,6 +1336,11 @@ fn groovy_completion_with_knowledge(
         }
         item
     }).collect::<Vec<_>>();
+    let mut items = items;
+    items.extend(groovy_keyword_completions(
+        &document, text, line, character, &prefix,
+    ));
+    items.truncate(200);
 
     json!({"isIncomplete": false, "items": items})
 }
