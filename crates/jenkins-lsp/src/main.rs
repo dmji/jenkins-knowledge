@@ -1985,6 +1985,7 @@ struct WorkspaceIndexer {
     receiver: Receiver<WorkspaceChange>,
     roots: Arc<Mutex<Vec<PathBuf>>>,
     config: Arc<Mutex<WorkspaceScanConfig>>,
+    ready: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
 }
@@ -1994,8 +1995,10 @@ impl WorkspaceIndexer {
         let roots = Arc::new(Mutex::new(roots));
         let stop = Arc::new(AtomicBool::new(false));
         let config = Arc::new(Mutex::new(config));
+        let ready = Arc::new(AtomicBool::new(false));
         let worker_roots = Arc::clone(&roots);
         let worker_config = Arc::clone(&config);
+        let worker_ready = Arc::clone(&ready);
         let worker_stop = Arc::clone(&stop);
         let (sender, receiver) = mpsc::channel();
         let worker = thread::spawn(move || {
@@ -2039,6 +2042,7 @@ impl WorkspaceIndexer {
                         }
                     }
                 }
+                worker_ready.store(true, Ordering::Release);
                 let removed = known.keys().filter(|path| !seen.contains(*path)).cloned().collect::<Vec<_>>();
                 for path in removed {
                     known.remove(&path);
@@ -2050,7 +2054,7 @@ impl WorkspaceIndexer {
                 }
             }
         });
-        Self { receiver, roots, config, stop, worker: Some(worker) }
+        Self { receiver, roots, config, ready, stop, worker: Some(worker) }
     }
 
 }
@@ -2119,9 +2123,14 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     }
                 }
             }
-            Message::Request(request) => handle_request(
-                &connection, request, runtime.as_ref(), &documents, &workspace_index, &roots,
-            )?,
+            Message::Request(request) => {
+                let active_roots = indexer.roots.lock().map(|roots| roots.clone()).unwrap_or_default();
+                let index_ready = indexer.ready.load(Ordering::Acquire);
+                handle_request(
+                    &connection, request, runtime.as_ref(), &documents, &workspace_index,
+                    &active_roots, index_ready,
+                )?
+            },
             Message::Notification(notification) => match notification.method.as_str() {
                 "exit" => break,
                 "textDocument/didOpen" => {
@@ -2173,6 +2182,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                 }
                 "workspace/didChangeWorkspaceFolders" => {
                     if let Ok(mut roots) = indexer.roots.lock() {
+                        indexer.ready.store(false, Ordering::Release);
                         if let Some(removed) = notification.params.pointer("/event/removed").and_then(Value::as_array) {
                             for folder in removed {
                                 if let Some(path) = folder.get("uri").and_then(Value::as_str).and_then(file_uri_path) {
@@ -2283,6 +2293,7 @@ fn handle_request(
     documents: &HashMap<String, String>,
     workspace_index: &WorkspaceIndex,
     workspace_roots: &[PathBuf],
+    index_ready: bool,
 ) -> Result<(), Box<dyn Error>> {
     let result = match request.method.as_str() {
         "shutdown" => Value::Null,
@@ -2295,6 +2306,11 @@ fn handle_request(
                 runtime, uri, text, line, character, workspace_roots, workspace_index,
             )
         },
+        "jenkinsKnowledge/indexStatus" => json!({
+            "status": if index_ready { "ready" } else { "indexing" },
+            "indexedDocuments": workspace_index.document_count(),
+            "workspaceRoots": workspace_roots.len()
+        }),
         "jenkinsKnowledge/coverage" => json!({
             "profile": runtime.map(Runtime::profile),
             "coverage": runtime.map(Runtime::coverage).unwrap_or(&[])
