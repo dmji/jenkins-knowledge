@@ -734,12 +734,20 @@ fn groovy_signature_help(index: &WorkspaceIndex, text: &str, line: usize, charac
     groovy_signature_help_with_knowledge(index, text, line, character, true)
 }
 
+struct GroovyCallContext {
+    name: String,
+    callee_range: std::ops::Range<usize>,
+    active_parameter: usize,
+    named_parameter: Option<String>,
+    in_closure: bool,
+}
+
 fn groovy_call_context(
     document: &GroovyDocument,
     text: &str,
     line: usize,
     character: usize,
-) -> Option<(String, std::ops::Range<usize>, usize, Option<String>, bool)> {
+) -> Option<GroovyCallContext> {
     let offset = position_to_byte(text, TextPosition { line: line as u32, character: character as u32 }, PositionEncoding::Utf16);
     let nodes = document.nodes();
     let field = |parent: &SyntaxNode, name: &str| parent.children.iter().copied().find(|child| {
@@ -788,7 +796,13 @@ fn groovy_call_context(
             text.get(nodes[key].range.bytes.clone()).map(str::to_owned)
         });
     }
-    Some((name, callee.range.bytes.clone(), active, named, in_closure))
+    Some(GroovyCallContext {
+        name,
+        callee_range: callee.range.bytes.clone(),
+        active_parameter: active,
+        named_parameter: named,
+        in_closure,
+    })
 }
 
 fn groovy_signature_help_with_knowledge(
@@ -799,9 +813,10 @@ fn groovy_signature_help_with_knowledge(
     include_knowledge_symbols: bool,
 ) -> Value {
     let Ok(document) = GroovyDocument::new(text, PositionEncoding::Utf16) else { return Value::Null; };
-    let Some((name, callee_range, active_parameter, named_parameter, in_closure)) =
-        groovy_call_context(&document, text, line, character)
-    else { return Value::Null; };
+    let Some(context) = groovy_call_context(&document, text, line, character) else {
+        return Value::Null;
+    };
+    let GroovyCallContext { name, callee_range, active_parameter, named_parameter, in_closure } = context;
     let Some(model) = semantic_model(index, "", text) else { return Value::Null; };
     let reference = model.references.iter()
         .filter(|reference| {
@@ -4068,17 +4083,17 @@ mod tests {
         let nested = groovy_call_context(
             &document, source, 0, source[..nested_cursor].encode_utf16().count(),
         ).unwrap();
-        assert_eq!(nested.0, "retry");
-        assert_eq!(nested.2, 1);
-        assert_eq!(nested.3, None);
+        assert_eq!(nested.name, "retry");
+        assert_eq!(nested.active_parameter, 1);
+        assert_eq!(nested.named_parameter, None);
 
         let named_cursor = source.find("[:]").unwrap() + 1;
         let outer = groovy_call_context(
             &document, source, 0, source[..named_cursor].encode_utf16().count(),
         ).unwrap();
-        assert_eq!(outer.0, "deployApp");
-        assert_eq!(outer.2, 2);
-        assert_eq!(outer.3.as_deref(), Some("options"));
+        assert_eq!(outer.name, "deployApp");
+        assert_eq!(outer.active_parameter, 2);
+        assert_eq!(outer.named_parameter.as_deref(), Some("options"));
     }
 
     #[test]
