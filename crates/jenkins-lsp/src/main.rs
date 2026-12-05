@@ -2328,8 +2328,6 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     if let Ok(mut config) = indexer.config.lock() {
                         *config = WorkspaceScanConfig::from_settings(settings(&notification.params));
                     }
-                    let active_roots = indexer.roots.lock().map(|roots| roots.clone()).unwrap_or_default();
-                    let _ = active_roots;
                     configure_java_classpaths(&mut workspace_indexes, settings(&notification.params), &connection);
                     match select_runtime(settings(&notification.params), &mut runtime, root.as_deref()) {
                         Ok(profile) => log(&connection, format!("Loaded Knowledge Package profile '{profile}'"), 3),
@@ -3758,14 +3756,14 @@ mod tests {
     #[test]
     fn disk_index_updates_do_not_override_open_unsaved_buffers() {
         let uri = "file:///workspace/Example.groovy";
-        let mut index = WorkspaceIndex::default();
-        index.update_source(uri, "class InMemory {}", PositionEncoding::Utf16).unwrap();
+        let mut indexes = WorkspaceIndexes::new(vec![PathBuf::from("/workspace")], None);
+        indexes.for_uri_mut(uri).update_source(uri, "class InMemory {}", PositionEncoding::Utf16).unwrap();
         let open_documents = HashMap::from([(uri.to_owned(), "class InMemory {}".to_owned())]);
         let (sender, receiver) = mpsc::channel();
         sender.send((uri.to_owned(), Some("class OnDisk {}".to_owned()))).unwrap();
-        apply_workspace_changes(&receiver, &mut index, &open_documents, &std::sync::atomic::AtomicUsize::new(1));
-        assert_eq!(index.find_classes("InMemory").len(), 1);
-        assert!(index.find_classes("OnDisk").is_empty());
+        apply_workspace_changes(&receiver, &mut indexes, &open_documents, &std::sync::atomic::AtomicUsize::new(1));
+        assert_eq!(indexes.for_uri(uri).find_classes("InMemory").len(), 1);
+        assert!(indexes.for_uri(uri).find_classes("OnDisk").is_empty());
     }
 
 }
