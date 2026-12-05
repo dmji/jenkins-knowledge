@@ -2100,8 +2100,15 @@ impl WorkspaceIndexer {
         let (sender, receiver) = mpsc::channel();
         let worker = thread::spawn(move || {
             let mut known = HashMap::<PathBuf, (u64, SystemTime)>::new();
+            let mut previous_roots = Vec::new();
             while !worker_stop.load(Ordering::Relaxed) {
-                let roots = worker_roots.lock().map(|roots| roots.clone()).unwrap_or_default();
+                let mut roots = worker_roots.lock().map(|roots| roots.clone()).unwrap_or_default();
+                roots.sort();
+                roots.dedup();
+                if roots != previous_roots {
+                    known.clear();
+                    previous_roots = roots.clone();
+                }
                 let config = worker_config.lock().map(|config| config.clone()).unwrap_or_default();
                 let mut seen = HashSet::new();
                 let mut scanned = 0usize;
