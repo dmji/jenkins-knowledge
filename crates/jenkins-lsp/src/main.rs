@@ -2099,7 +2099,7 @@ impl WorkspaceIndexer {
                         let mut entries = entries.flatten().collect::<Vec<_>>();
                         entries.sort_by_key(|entry| entry.path());
                         for entry in entries {
-                            if scanned >= config.max_files { break; }
+                            if worker_stop.load(Ordering::Relaxed) || scanned >= config.max_files { break; }
                             let path = entry.path();
                             let Ok(kind) = entry.file_type() else { continue; };
                             if kind.is_dir() {
