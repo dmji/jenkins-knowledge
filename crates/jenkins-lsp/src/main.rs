@@ -2125,6 +2125,17 @@ fn groovy_definition_with_knowledge(
                     }
                 }
             }
+            let mut workspace_locations = members.iter().filter_map(|member| {
+                let (symbol_uri, symbol) = workspace_symbol_for_member(index, member)?;
+                Some(json!({
+                    "uri": symbol_uri,
+                    "range": lsp_range(&symbol.range)
+                }))
+            }).collect::<Vec<_>>();
+            workspace_locations.dedup();
+            if !workspace_locations.is_empty() {
+                return json!(workspace_locations);
+            }
             let mut locations = members.iter().filter_map(|member| {
                 let root = java_stub_root();
                 let stub = index.java_classpath().materialize_definition_stub(
