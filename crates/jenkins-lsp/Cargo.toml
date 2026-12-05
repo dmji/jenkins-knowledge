@@ -5,6 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
+crossbeam-channel = "0.5"
 groovy-analysis = { path = "../groovy-analysis" }
 groovy-syntax = { path = "../groovy-syntax" }
 jenkins-runtime = { path = "../jenkins-runtime" }
