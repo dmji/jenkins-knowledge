@@ -3897,7 +3897,12 @@ mod tests {
             4,
             None,
         );
-        assert_eq!(groovy, json!({"isIncomplete": false, "items": []}));
+        let groovy_labels = groovy["items"].as_array().unwrap().iter()
+            .filter_map(|item| item["label"].as_str()).collect::<HashSet<_>>();
+        assert!(groovy_labels.contains("def"));
+        assert!(groovy_labels.contains("default"));
+        assert!(!groovy_labels.contains("deployApp"));
+        assert!(!groovy_labels.contains("agent"));
     }
 
     #[test]
