@@ -59,6 +59,11 @@
           "default": "",
           "description": "Expected package profile. A mismatch disables catalog results."
         },
+        "jenkinsKnowledge.groovyVersion": {
+          "type": "string",
+          "default": "2.4.21",
+          "description": "Groovy compatibility version used to select built-in GDK extension methods."
+        },
         "jenkinsKnowledge.javaClasspath": {
           "type": "array",
           "items": {
