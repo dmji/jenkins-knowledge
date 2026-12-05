@@ -1823,7 +1823,7 @@ fn groovy_references(
             for member in &target_members {
                 if let Ok(Some((path, line))) = index.materialize_gdk_definition_stub(&java_stub_root(), member) {
                     if let Ok(uri) = url::Url::from_file_path(path) {
-                        let key = (uri.to_string(), line);
+                        let key = (uri.to_string(), line, 0, line, 0);
                         if seen.insert(key) {
                             locations.push(json!({"uri":uri.to_string(),"range":{
                                 "start":{"line":line,"character":0},
