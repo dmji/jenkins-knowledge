@@ -1057,6 +1057,133 @@ fn groovy_completion(index: &WorkspaceIndex, uri: &str, text: &str, line: usize,
     groovy_completion_with_knowledge(index, uri, text, line, character, true)
 }
 
+fn completion_position(source: &str, offset: usize) -> TextPosition {
+    let offset = offset.min(source.len());
+    let prefix = &source[..offset];
+    let line = prefix.bytes().filter(|byte| *byte == b'\n').count() as u32;
+    let line_start = prefix.rfind('\n').map_or(0, |index| index + 1);
+    TextPosition {
+        line,
+        character: prefix[line_start..].encode_utf16().count() as u32,
+    }
+}
+
+fn groovy_import_edit(text: &str, model: &SemanticModel, symbol: &Symbol) -> Option<Value> {
+    if symbol.kind != SymbolKind::Class {
+        return None;
+    }
+    let qualified_name = symbol.qualified_name.as_deref()?;
+    let package_name = qualified_name.rsplit_once('.')?.0;
+    if model.package_name.as_deref() == Some(package_name)
+        || model.imports.iter().any(|import| import.qualified_name == qualified_name)
+    {
+        return None;
+    }
+    let anchor = model.imports.iter().map(|import| import.range.bytes.end).max()
+        .or_else(|| {
+            let mut offset = 0usize;
+            for line in text.split_inclusive('\n') {
+                if line.trim_start().starts_with("package ") {
+                    offset += line.len();
+                    return Some(offset);
+                }
+                offset += line.len();
+            }
+            None
+        })
+        .unwrap_or(0);
+    let insertion = text.get(anchor..).and_then(|tail| tail.find('\n').map(|index| anchor + index + 1))
+        .unwrap_or_else(|| if anchor == 0 { 0 } else { text.len() });
+    let position = completion_position(text, insertion);
+    Some(json!({
+        "range": {
+            "start": {"line": position.line, "character": position.character},
+            "end": {"line": position.line, "character": position.character}
+        },
+        "newText": format!("import {qualified_name}\n")
+    }))
+}
+
+fn import_completion_prefix(text: &str, line: usize, character: usize) -> Option<String> {
+    let current = text.lines().nth(line)?;
+    let byte_column = current.char_indices()
+        .scan(0usize, |units, (index, ch)| {
+            let current_units = *units;
+            *units += ch.len_utf16();
+            Some((index, ch, current_units))
+        })
+        .take_while(|(_, ch, units)| *units + ch.len_utf16() <= character)
+        .map(|(index, ch, _)| index + ch.len_utf8())
+        .last().unwrap_or(0);
+    let before = current.get(..byte_column)?.trim_start();
+    before.strip_prefix("import ").filter(|prefix| !prefix.starts_with("static "))
+        .map(str::to_owned)
+}
+
+fn external_type_symbol(ty: &groovy_analysis::ExternalType) -> Symbol {
+    Symbol {
+        id: 0,
+        name: ty.qualified_name.rsplit('.').next().unwrap_or(&ty.qualified_name).to_owned(),
+        kind: SymbolKind::Class,
+        type_name: Some(ty.qualified_name.clone()),
+        signature: None,
+        qualified_name: Some(ty.qualified_name.clone()),
+        range: SyntaxRange {
+            bytes: 0..0,
+            start: TextPosition { line: 0, character: 0 },
+            end: TextPosition { line: 0, character: 0 },
+        },
+        full_range: SyntaxRange {
+            bytes: 0..0,
+            start: TextPosition { line: 0, character: 0 },
+            end: TextPosition { line: 0, character: 0 },
+        },
+        scope_id: 0,
+        container: None,
+        parameters: Vec::new(),
+        visibility: groovy_analysis::MemberVisibility::Public,
+        is_static: false,
+    }
+}
+
+fn groovy_import_completions(
+    index: &WorkspaceIndex,
+    prefix: &str,
+) -> Value {
+    let mut items = Vec::new();
+    let mut seen = HashSet::new();
+    for indexed in index.all_classes() {
+        let Some(qualified_name) = indexed.symbol.qualified_name.as_deref() else { continue; };
+        if !qualified_name.starts_with(prefix) || !seen.insert(qualified_name.to_owned()) {
+            continue;
+        }
+        items.push(json!({
+            "label": qualified_name,
+            "kind": 7,
+            "detail": "Workspace class",
+            "insertText": qualified_name,
+            "filterText": qualified_name,
+            "sortText": format!("0-{qualified_name}")
+        }));
+    }
+    for ty in index.java_classpath().types() {
+        if !ty.qualified_name.starts_with(prefix) || !seen.insert(ty.qualified_name.clone()) {
+            continue;
+        }
+        items.push(json!({
+            "label": ty.qualified_name,
+            "kind": 7,
+            "detail": "Java classpath",
+            "insertText": ty.qualified_name,
+            "filterText": ty.qualified_name,
+            "sortText": format!("1-{}", ty.qualified_name)
+        }));
+    }
+    items.sort_by(|left, right| left["sortText"].as_str().cmp(&right["sortText"].as_str()));
+    items.truncate(200);
+    json!({"isIncomplete": false, "items": items})
+}
+
 fn groovy_completion_with_knowledge(
     index: &WorkspaceIndex,
     uri: &str,
@@ -1073,6 +1200,9 @@ fn groovy_completion_with_knowledge(
         TextPosition { line: line as u32, character: character as u32 },
         PositionEncoding::Utf16,
     );
+    if let Some(import_prefix) = import_completion_prefix(text, line, character) {
+        return groovy_import_completions(index, &import_prefix);
+    }
     let prefix = prefix_at(text, line, character);
     let mut entries = model.visible_symbols_at(byte_offset).into_iter()
         .map(|symbol| (uri.to_owned(), symbol.clone()))
@@ -1085,6 +1215,12 @@ fn groovy_completion_with_knowledge(
     let external_members = index.external_members_at(text, byte_offset);
     for member in external_members {
         entries.push((format!("java-classpath:{}", member.declaring_type), external_member_symbol(member)));
+    }
+    for ty in index.java_classpath().types() {
+        let symbol = external_type_symbol(ty);
+        if prefix.is_empty() || symbol.name.starts_with(&prefix) {
+            entries.push((format!("java-classpath-type:{}", ty.qualified_name), symbol));
+        }
     }
     if include_knowledge_symbols {
         if let Some(knowledge) = index.knowledge_package() {
@@ -1102,7 +1238,14 @@ fn groovy_completion_with_knowledge(
         (prefix.is_empty() || symbol.name.starts_with(&prefix))
             && seen.insert((symbol.name.clone(), symbol.kind, symbol.signature.clone()))
     });
-    entries.sort_by(|left, right| left.1.name.cmp(&right.1.name)
+    let priority = |source: &str| {
+        if source == uri { 0u8 }
+        else if source == "knowledge-package" { 1 }
+        else if source.starts_with("java-classpath") { 3 }
+        else { 2 }
+    };
+    entries.sort_by(|left, right| priority(&left.0).cmp(&priority(&right.0))
+        .then_with(|| left.1.name.cmp(&right.1.name))
         .then_with(|| left.1.kind.as_str().cmp(right.1.kind.as_str()))
         .then_with(|| left.1.signature.cmp(&right.1.signature)));
 
@@ -1116,16 +1259,23 @@ fn groovy_completion_with_knowledge(
             symbol.signature.as_deref().unwrap_or(&symbol.name),
             symbol.type_name.as_ref().map(|type_name| format!("\n\nType: `{type_name}`")).unwrap_or_default()
         );
-        json!({
+        let rank = priority(&symbol_uri);
+        let mut item = json!({
             "label": symbol.name,
             "kind": completion_item_kind(symbol.kind),
             "detail": detail,
             "documentation": {"kind":"markdown", "value":documentation},
             "insertText": symbol.name,
             "filterText": symbol.name,
-            "sortText": format!("groovy-{}-{}", symbol.kind.as_str(), symbol.name),
+            "sortText": format!("{rank}-{}-{}", symbol.kind.as_str(), symbol.name),
             "data": {"uri":symbol_uri, "start":symbol.range.bytes.start}
-        })
+        });
+        if symbol.kind == SymbolKind::Class && symbol_uri != uri {
+            if let Some(edit) = groovy_import_edit(text, &model, &symbol) {
+                item["additionalTextEdits"] = json!([edit]);
+            }
+        }
+        item
     }).collect::<Vec<_>>();
 
     if let Ok(document) = GroovyDocument::new(text, PositionEncoding::Utf16) {
@@ -1159,7 +1309,7 @@ Type: `{type_name}`")).unwrap_or_default()
                 "documentation": {"kind":"markdown", "value":documentation},
                 "insertText": member.name,
                 "filterText": member.name,
-                "sortText": format!("groovy-{}-{}", member.kind.as_str(), member.name),
+                "sortText": format!("{}-{}-{}", if index.find_qualified_class(&member.declaring_type).is_empty() { 3 } else { 2 }, member.kind.as_str(), member.name),
                 "data": {"declaringType": member.declaring_type}
             }));
         }
