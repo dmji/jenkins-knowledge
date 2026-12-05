@@ -299,6 +299,7 @@ fn builtin_methods() -> Vec<ExtensionMethod> {
     let v24 = GroovyVersion::new(2, 4, 0);
     let dgm = "org.codehaus.groovy.runtime.DefaultGroovyMethods";
     let rgm = "org.codehaus.groovy.runtime.ResourceGroovyMethods";
+    let sgm = "org.codehaus.groovy.runtime.StringGroovyMethods";
     vec![
         member(
             "java.lang.Iterable<T>",
@@ -409,7 +410,7 @@ fn builtin_methods() -> Vec<ExtensionMethod> {
             "every",
             "boolean",
             &[("closure", "groovy.lang.Closure")],
-            dgm,
+            sgm,
             v1,
         ),
         member(
@@ -417,7 +418,7 @@ fn builtin_methods() -> Vec<ExtensionMethod> {
             "reverse",
             "java.lang.String",
             &[],
-            dgm,
+            sgm,
             v1,
         ),
         member(
@@ -425,7 +426,7 @@ fn builtin_methods() -> Vec<ExtensionMethod> {
             "tokenize",
             "java.util.List<java.lang.String>",
             &[],
-            dgm,
+            sgm,
             v1,
         ),
         member(
