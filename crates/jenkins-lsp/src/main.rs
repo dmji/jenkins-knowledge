@@ -632,6 +632,7 @@ fn git_remote_repositories(config_path: &Path) -> Vec<String> {
     remotes
 }
 
+#[cfg(test)]
 fn is_shared_library_document(runtime: Option<&Runtime>, uri: &str, workspace_root: Option<&Path>) -> bool {
     let roots = workspace_root.into_iter().map(Path::to_path_buf).collect::<Vec<_>>();
     is_shared_library_document_in_roots(runtime, uri, &roots)
