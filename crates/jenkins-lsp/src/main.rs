@@ -1309,7 +1309,7 @@ fn groovy_completion_with_knowledge(
         .then_with(|| left.1.kind.as_str().cmp(right.1.kind.as_str()))
         .then_with(|| left.1.signature.cmp(&right.1.signature)));
 
-    let mut items = entries.into_iter().take(200).map(|(symbol_uri, symbol)| {
+    let mut items = entries.into_iter().map(|(symbol_uri, symbol)| {
         let detail = symbol.signature.clone()
             .or_else(|| symbol.type_name.as_ref().map(|type_name| format!("{type_name} · {}", symbol.kind.as_str())))
             .unwrap_or_else(|| symbol.kind.as_str().to_owned());
@@ -1340,6 +1340,8 @@ fn groovy_completion_with_knowledge(
     items.extend(groovy_keyword_completions(
         &document, text, line, character, &prefix,
     ));
+    items.sort_by(|left, right| left["sortText"].as_str().cmp(&right["sortText"].as_str())
+        .then_with(|| left["label"].as_str().cmp(&right["label"].as_str())));
     items.truncate(200);
 
     json!({"isIncomplete": false, "items": items})
@@ -1362,6 +1364,9 @@ fn merge_completion(base: Value, extra: Value) -> Value {
             items.push(item.clone());
         }
     }
+    items.sort_by(|left, right| left["sortText"].as_str().cmp(&right["sortText"].as_str())
+        .then_with(|| left["label"].as_str().cmp(&right["label"].as_str())));
+    items.truncate(200);
     result["items"] = json!(items);
     result["isIncomplete"] = json!(
         result["isIncomplete"].as_bool().unwrap_or(false)
