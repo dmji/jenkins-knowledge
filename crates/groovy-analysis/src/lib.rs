@@ -2949,4 +2949,37 @@ mod tests {
         assert_eq!(index.document_count(), 0);
         assert!(index.find_classes("B").is_empty());
     }
+    #[test]
+    fn workspace_index_reanalyzes_dependents_when_a_type_changes_or_is_removed() {
+        let mut index = WorkspaceIndex::default();
+        index.update_source(
+            "file:///workspace/Service.groovy",
+            "class Service { void deploy() {} }",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        index.update_source(
+            "file:///workspace/Consumer.groovy",
+            "class Consumer { void run() { Service service = new Service(); service.deploy() } }",
+            PositionEncoding::Utf16,
+        ).unwrap();
+
+        let resolved = index.model("file:///workspace/Consumer.groovy").unwrap()
+            .references.iter().find(|reference| reference.name == "deploy").unwrap();
+        assert!(matches!(resolved.external_resolution, Some(MemberResolution::Resolved(_))));
+
+        index.update_source(
+            "file:///workspace/Service.groovy",
+            "class Service { void shutdown() {} }",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        let updated = index.model("file:///workspace/Consumer.groovy").unwrap()
+            .references.iter().find(|reference| reference.name == "deploy").unwrap();
+        assert!(!matches!(updated.external_resolution, Some(MemberResolution::Resolved(_))));
+
+        index.remove("file:///workspace/Service.groovy");
+        let removed = index.model("file:///workspace/Consumer.groovy").unwrap()
+            .references.iter().find(|reference| reference.name == "deploy").unwrap();
+        assert!(!matches!(removed.external_resolution, Some(MemberResolution::Resolved(_))));
+    }
+
 }
