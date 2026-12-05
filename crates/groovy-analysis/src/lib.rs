@@ -2657,7 +2657,13 @@ impl TypeProvider for WorkspaceIndex {
                     })
                     .collect::<Vec<_>>();
                 for symbol in symbols {
-                    members.extend(property_accessor_members(&qualified_name, symbol));
+                    for accessor in property_accessor_members(&qualified_name, symbol) {
+                        if !members.iter().any(|member| {
+                            member.name == accessor.name && member.signature == accessor.signature
+                        }) {
+                            members.push(accessor);
+                        }
+                    }
                 }
                 Some(ExternalType {
                     qualified_name,
