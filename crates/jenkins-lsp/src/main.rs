@@ -4032,6 +4032,42 @@ mod tests {
     }
 
     #[test]
+    fn trait_members_support_workspace_navigation_references_rename_and_signature_help() {
+        let uri = "file:///workspace/Traits.groovy";
+        let text = "trait Named { String greet(String who) { who }; String name }\nclass Person implements Named {}\ndef person = new Person()\nperson.greet('Ada')\nperson.name\n";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(uri, text, PositionEncoding::Utf16).unwrap();
+
+        let greet_character = text.lines().nth(3).unwrap().find("greet").unwrap() + 2;
+        let hover = groovy_hover(&index, uri, text, 3, greet_character);
+        assert!(hover["contents"]["value"].as_str().unwrap().contains("Groovy member"));
+        assert!(hover["contents"]["value"].as_str().unwrap().contains("Named"));
+
+        let definition = groovy_definition(&index, uri, text, 3, greet_character);
+        assert_eq!(definition[0]["uri"], uri);
+        assert_eq!(definition[0]["range"]["start"]["line"], 0);
+
+        let references = groovy_references(&index, uri, text, 3, greet_character, true);
+        assert_eq!(references.as_array().unwrap().len(), 2);
+
+        let prepare = groovy_prepare_rename(&index, uri, text, 3, greet_character);
+        assert_eq!(prepare["placeholder"], "greet");
+        let rename = groovy_rename(&index, uri, text, 3, greet_character, "welcome");
+        assert_eq!(rename["changes"][uri].as_array().unwrap().len(), 2);
+        assert!(rename["changes"][uri].as_array().unwrap().iter().all(|edit| edit["newText"] == "welcome"));
+
+        let signature = groovy_signature_help(
+            &index,
+            text,
+            3,
+            text.lines().nth(3).unwrap().len() - 1,
+        );
+        assert!(signature["signatures"].as_array().unwrap().iter().any(|item| {
+            item["documentation"]["value"].as_str().unwrap().contains("Groovy member declared in")
+        }));
+    }
+
+    #[test]
     fn exposes_collection_completeness_without_changing_symbol_confidence() {
         let runtime = fixture_runtime("fixture");
         let collection = collection_outcome(Some(&runtime));
