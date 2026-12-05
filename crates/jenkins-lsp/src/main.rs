@@ -3808,4 +3808,53 @@ mod tests {
         assert!(indexes.for_uri(first).find_classes("Consumer").is_empty());
     }
 
+    #[test]
+    fn workspace_indexer_rescans_files_when_root_scope_changes() {
+        let root = std::env::temp_dir().join(format!(
+            "jenkins-knowledge-workspace-roots-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let child = root.join("child");
+        fs::create_dir_all(&child).unwrap();
+        let source = child.join("Example.groovy");
+        fs::write(&source, "class Example {}").unwrap();
+        let uri = path_to_file_uri(&source);
+        let indexer = WorkspaceIndexer::start(
+            vec![child],
+            WorkspaceScanConfig {
+                max_files: 10,
+                max_file_bytes: 1024,
+                max_total_bytes: 4096,
+                include: vec![".groovy".into()],
+                exclude: Vec::new(),
+            },
+        );
+        let mut initially_indexed = false;
+        for _ in 0..10 {
+            if let Ok((event_uri, Some(_))) = indexer.receiver.recv_timeout(Duration::from_millis(500)) {
+                if event_uri == uri {
+                    initially_indexed = true;
+                    break;
+                }
+            }
+        }
+        assert!(initially_indexed, "initial child-root scan did not publish the source");
+
+        *indexer.roots.lock().unwrap() = vec![root.clone()];
+        let mut rescanned = false;
+        for _ in 0..10 {
+            if let Ok((event_uri, Some(text))) = indexer.receiver.recv_timeout(Duration::from_millis(500)) {
+                if event_uri == uri {
+                    assert_eq!(text, "class Example {}");
+                    rescanned = true;
+                    break;
+                }
+            }
+        }
+        assert!(rescanned, "expanded root scope did not republish existing sources");
+        drop(indexer);
+        fs::remove_dir_all(root).unwrap();
+    }
+
 }
