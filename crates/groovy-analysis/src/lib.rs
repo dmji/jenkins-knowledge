@@ -9,7 +9,9 @@ use std::collections::{HashMap, HashSet};
 use groovy_syntax::{GroovyDocument, PositionEncoding, SyntaxNode, SyntaxRange};
 
 pub mod java_classpath;
+pub mod gdk;
 pub mod knowledge_package;
+pub use gdk::{ExtensionMethod, GdkIndex, GroovyVersion};
 pub use java_classpath::{index_classpath, ClasspathDiagnostic, JavaClasspathIndex};
 pub use knowledge_package::KnowledgePackageIndex;
 
@@ -139,6 +141,11 @@ pub trait TypeProvider {
     fn classify_members(&self, members: Vec<ExternalMember>) -> MemberResolution {
         MemberResolution::Resolved(members)
     }
+
+    /// Instance extension methods supplied by the selected Groovy/GDK semantic source.
+    fn extension_methods(&self, _receiver_type: &str) -> Vec<ExternalMember> {
+        Vec::new()
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -161,7 +168,7 @@ pub fn resolve_members(
     }
     let roots = provider.find_type(&root_name);
     if roots.is_empty() {
-        return MemberResolution::Unknown;
+        return extension_method_resolution(provider, receiver_type, member_name, static_access);
     }
     if roots.len() != 1 {
         return MemberResolution::Ambiguous(Vec::new());
@@ -270,11 +277,10 @@ pub fn resolve_members(
     }
 
     if inherited_callables.is_empty() {
-        return if ambiguous_parent {
-            MemberResolution::Ambiguous(Vec::new())
-        } else {
-            MemberResolution::Unknown
-        };
+        if ambiguous_parent {
+            return MemberResolution::Ambiguous(Vec::new());
+        }
+        return extension_method_resolution(provider, receiver_type, member_name, static_access);
     }
     inherited_callables.sort_by(|left, right| {
         left.signature
@@ -285,6 +291,26 @@ pub fn resolve_members(
         MemberResolution::Ambiguous(inherited_callables)
     } else {
         provider.classify_members(inherited_callables)
+    }
+}
+
+fn extension_method_resolution(
+    provider: &dyn TypeProvider,
+    receiver_type: &str,
+    member_name: &str,
+    static_access: Option<bool>,
+) -> MemberResolution {
+    if static_access == Some(true) {
+        return MemberResolution::Unknown;
+    }
+    let members = provider.extension_methods(receiver_type)
+        .into_iter()
+        .filter(|member| member.name == member_name && member.kind == SymbolKind::Method)
+        .collect::<Vec<_>>();
+    if members.is_empty() {
+        MemberResolution::Unknown
+    } else {
+        provider.classify_members(members)
     }
 }
 
@@ -355,6 +381,13 @@ pub fn members_of_type(
     use std::collections::VecDeque;
     let (root_name, root_args) = parse_type_reference(receiver_type);
     let roots = provider.find_type(&root_name);
+    if roots.is_empty() {
+        return if static_access == Some(true) {
+            Vec::new()
+        } else {
+            provider.extension_methods(receiver_type)
+        };
+    }
     if roots.len() != 1 {
         return Vec::new();
     }
@@ -408,6 +441,18 @@ pub fn members_of_type(
         left.name
             .cmp(&right.name)
             .then_with(|| left.signature.cmp(&right.signature))
+    });
+    if static_access != Some(true) {
+        let declared_names = members.iter().map(|member| member.name.clone()).collect::<HashSet<_>>();
+        members.extend(
+            provider.extension_methods(receiver_type).into_iter()
+                .filter(|member| !declared_names.contains(&member.name)),
+        );
+    }
+    members.sort_by(|left, right| {
+        left.name.cmp(&right.name)
+            .then_with(|| left.signature.cmp(&right.signature))
+            .then_with(|| left.declaring_type.cmp(&right.declaring_type))
     });
     members.dedup_by(|left, right| {
         left.name == right.name
@@ -2218,6 +2263,7 @@ pub struct IndexedSymbol {
 pub struct WorkspaceIndex {
     java_classpath: JavaClasspathIndex,
     knowledge_package: Option<KnowledgePackageIndex>,
+    gdk_index: GdkIndex,
     documents: HashMap<String, SemanticModel>,
     sources: HashMap<String, (String, PositionEncoding)>,
     classes_by_name: HashMap<String, Vec<IndexedSymbol>>,
@@ -2246,6 +2292,14 @@ impl WorkspaceIndex {
         self.knowledge_package = None;
     }
 
+    pub fn set_groovy_version(&mut self, version: GroovyVersion) {
+        self.gdk_index.set_version(version);
+    }
+
+    pub fn add_extension_method(&mut self, method: ExtensionMethod) {
+        self.gdk_index.add_extension_method(method);
+    }
+
     pub fn external_members_at(&self, source: &str, byte_offset: usize) -> Vec<ExternalMember> {
         let Ok(document) = GroovyDocument::new(source, PositionEncoding::Utf16) else {
             return Vec::new();
@@ -2260,6 +2314,7 @@ impl WorkspaceIndex {
         let mut index = Self {
             java_classpath: JavaClasspathIndex::default(),
             knowledge_package: None,
+            gdk_index: GdkIndex::default(),
             documents: documents.into_iter().collect(),
             sources: HashMap::new(),
             classes_by_name: HashMap::new(),
@@ -2497,6 +2552,35 @@ impl WorkspaceIndex {
 }
 
 impl TypeProvider for WorkspaceIndex {
+    fn extension_methods(&self, receiver_type: &str) -> Vec<ExternalMember> {
+        use std::collections::VecDeque;
+        let (root, args) = parse_type_reference(receiver_type);
+        let mut queue = VecDeque::from([(root, args)]);
+        let mut visited = HashSet::new();
+        let mut receiver_types = Vec::new();
+        while let Some((name, type_args)) = queue.pop_front() {
+            if name.is_empty() || !visited.insert(format!("{name}<{type_args:?}>")) {
+                continue;
+            }
+            receiver_types.push(if type_args.is_empty() {
+                name.clone()
+            } else {
+                format!("{name}<{}>", type_args.join(","))
+            });
+            for ty in self.find_type(&name) {
+                let substitutions = type_substitutions(&ty, &type_args);
+                for parent in ty.super_class.into_iter().chain(ty.interfaces) {
+                    let parent = substitute_type(&parent, &substitutions);
+                    queue.push_back(parse_type_reference(&parent));
+                }
+            }
+            if visited.len() >= 64 {
+                break;
+            }
+        }
+        self.gdk_index.extension_methods(&receiver_types)
+    }
+
     fn find_type(&self, name: &str) -> Vec<ExternalType> {
         let entries = if name.contains('.') {
             self.find_qualified_class(name)
