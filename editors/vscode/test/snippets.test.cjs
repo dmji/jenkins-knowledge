@@ -7,7 +7,7 @@ const groups = [require("../snippets/groovy.json"), require("../snippets/jenkins
 test("snippets cover the standard Groovy and Jenkins Pipeline constructs", () => {
   const snippets = groups.flatMap((group) => Object.values(group));
   const prefixes = new Set(snippets.map((snippet) => snippet.prefix));
-  for (const prefix of ["g-if", "g-ife", "g-switch", "g-for", "g-each", "g-closure", "g-def", "g-try", "g-list", "g-map", "g-find", "g-collect", "j-pipeline", "j-stage", "j-post", "j-parallel", "j-node", "j-credentials"]) {
+  for (const prefix of ["g-if", "g-ife", "g-switch", "g-for", "g-while", "g-do-while", "g-each", "g-closure", "g-def", "g-class", "g-constructor", "g-try", "g-list", "g-map", "g-find", "g-collect", "j-pipeline", "j-stage", "j-post", "j-parallel", "j-node", "j-credentials"]) {
     assert.ok(prefixes.has(prefix), "missing snippet prefix: " + prefix);
   }
   for (const snippet of snippets) {
