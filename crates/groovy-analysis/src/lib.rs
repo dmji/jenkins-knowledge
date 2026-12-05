@@ -2919,6 +2919,75 @@ mod tests {
     }
 
     #[test]
+    fn static_import_alias_resolves_a_static_field_from_the_type_provider() {
+        let provider = FixtureTypeProvider(vec![ExternalType {
+            qualified_name: "demo.Util".into(),
+            kind: ExternalTypeKind::Class,
+            super_class: None,
+            interfaces: Vec::new(),
+            type_parameters: Vec::new(),
+            members: vec![ExternalMember {
+                name: "answer".into(),
+                kind: SymbolKind::Field,
+                declaring_type: "demo.Util".into(),
+                type_name: Some("Integer".into()),
+                signature: None,
+                parameters: Vec::new(),
+                visibility: MemberVisibility::Public,
+                is_static: true,
+            }],
+        }]);
+        let document = GroovyDocument::new(
+            "import static demo.Util.answer as response\nclass Demo { def run() { println response } }\n",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        let model = SemanticModel::analyze_with_provider(&document, &provider);
+        assert!(model.imports.iter().any(|binding| {
+            binding.is_static && !binding.is_wildcard
+                && binding.name == "response"
+                && binding.qualified_name == "demo.Util.answer"
+        }));
+        let reference = model.references.iter().find(|reference| reference.name == "response").unwrap();
+        assert!(matches!(
+            &reference.external_resolution,
+            Some(MemberResolution::Resolved(members))
+                if members.len() == 1 && members[0].declaring_type == "demo.Util"
+        ));
+    }
+
+    #[test]
+    fn static_star_import_resolves_matching_static_members() {
+        let provider = FixtureTypeProvider(vec![ExternalType {
+            qualified_name: "demo.Util".into(),
+            kind: ExternalTypeKind::Class,
+            super_class: None,
+            interfaces: Vec::new(),
+            type_parameters: Vec::new(),
+            members: vec![ExternalMember {
+                name: "answer".into(),
+                kind: SymbolKind::Field,
+                declaring_type: "demo.Util".into(),
+                type_name: Some("Integer".into()),
+                signature: None,
+                parameters: Vec::new(),
+                visibility: MemberVisibility::Public,
+                is_static: true,
+            }],
+        }]);
+        let document = GroovyDocument::new(
+            "import static demo.Util.*\nclass Demo { def run() { println answer } }\n",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        let model = SemanticModel::analyze_with_provider(&document, &provider);
+        assert!(model.imports.iter().any(|binding| binding.is_static && binding.is_wildcard));
+        let reference = model.references.iter().find(|reference| reference.name == "answer").unwrap();
+        assert!(matches!(
+            &reference.external_resolution,
+            Some(MemberResolution::Resolved(members)) if members.len() == 1
+        ));
+    }
+
+    #[test]
     fn imports_and_nested_classes_have_qualified_names() {
         let source =
             "package demo\nimport java.util.Date as Clock\nclass Outer { class Inner {} }\n";
