@@ -4816,4 +4816,28 @@ mod tests {
         assert!(edits.iter().any(|edit| edit["range"]["start"]["character"] == character as u64));
     }
 
+    #[test]
+    fn type_definition_navigates_declared_workspace_types_and_rejects_unknowns() {
+        let service_uri = "file:///workspace/Service.groovy";
+        let service = "package demo\\nclass Service {}\\n";
+        let client_uri = "file:///workspace/Client.groovy";
+        let client = "package demo\\nclass Client {\\n  Service field\\n  Service create(Service input) {\\n    def local = input\\n    local\\n  }\\n}\\n";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(service_uri, service, PositionEncoding::Utf16).unwrap();
+        index.update_source(client_uri, client, PositionEncoding::Utf16).unwrap();
+
+        let local_line = client.lines().nth(4).unwrap();
+        let local_character = local_line.find("local").unwrap() + 2;
+        let local = groovy_type_definition(&index, client_uri, client, 4, local_character);
+        assert_eq!(local[0]["uri"], service_uri);
+
+        let parameter_line = client.lines().nth(3).unwrap();
+        let parameter_character = parameter_line.find("input").unwrap() + 2;
+        let parameter = groovy_type_definition(&index, client_uri, client, 3, parameter_character);
+        assert_eq!(parameter[0]["uri"], service_uri);
+
+        let unknown = groovy_type_definition(&index, client_uri, client, 5, 0);
+        assert!(unknown.as_array().unwrap().is_empty());
+    }
+
 }
