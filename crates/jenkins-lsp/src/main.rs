@@ -4072,6 +4072,16 @@ mod tests {
         assert_eq!(rename["changes"][uri].as_array().unwrap().len(), 2);
         assert!(rename["changes"][uri].as_array().unwrap().iter().all(|edit| edit["newText"] == "welcome"));
 
+        let completion_text = text.to_owned() + "person.gr\n";
+        let completion = groovy_completion(
+            &index,
+            uri,
+            &completion_text,
+            5,
+            completion_text.lines().nth(5).unwrap().len(),
+        );
+        assert!(completion["items"].as_array().unwrap().iter().any(|item| item["label"] == "greet"));
+
         let signature = groovy_signature_help(
             &index,
             text,
