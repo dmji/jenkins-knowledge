@@ -221,7 +221,8 @@ pub fn resolve_members(
                         .filter(|member| {
                             member.name == member_name
                                 && member.visibility != MemberVisibility::Private
-                                && static_access.is_none_or(|is_static| member.is_static == is_static)
+                                && static_access
+                                    .is_none_or(|is_static| member.is_static == is_static)
                         })
                         .cloned()
                         .map(|mut member| {
@@ -3392,7 +3393,12 @@ mod tests {
                 super_class: None,
                 interfaces: Vec::new(),
                 type_parameters: Vec::new(),
-                members: vec![trait_method("parent", "demo.ParentTrait", "parent()", "String")],
+                members: vec![trait_method(
+                    "parent",
+                    "demo.ParentTrait",
+                    "parent()",
+                    "String",
+                )],
             },
             ExternalType {
                 qualified_name: "demo.ChildTrait".into(),
@@ -3400,7 +3406,12 @@ mod tests {
                 super_class: None,
                 interfaces: vec!["demo.ParentTrait".into()],
                 type_parameters: Vec::new(),
-                members: vec![trait_method("child", "demo.ChildTrait", "child()", "String")],
+                members: vec![trait_method(
+                    "child",
+                    "demo.ChildTrait",
+                    "child()",
+                    "String",
+                )],
             },
             ExternalType {
                 qualified_name: "demo.WorkTrait".into(),
@@ -3416,7 +3427,12 @@ mod tests {
                 super_class: None,
                 interfaces: Vec::new(),
                 type_parameters: Vec::new(),
-                members: vec![trait_method("work", "demo.JavaContract", "work()", "Boolean")],
+                members: vec![trait_method(
+                    "work",
+                    "demo.JavaContract",
+                    "work()",
+                    "Boolean",
+                )],
             },
             ExternalType {
                 qualified_name: "demo.Base".into(),
@@ -3509,11 +3525,13 @@ mod tests {
     fn groovy_trait_properties_expose_inherited_accessors() {
         let mut index = WorkspaceIndex::default();
         let uri = "file:///workspace/Traits.groovy";
-        index.update_source(
-            uri,
-            "trait Named { String name; boolean active }\nclass Person implements Named {}\n",
-            PositionEncoding::Utf16,
-        ).unwrap();
+        index
+            .update_source(
+                uri,
+                "trait Named { String name; boolean active }\nclass Person implements Named {}\n",
+                PositionEncoding::Utf16,
+            )
+            .unwrap();
         assert!(matches!(
             resolve_members(&index, "Person", "name", Some(false)),
             MemberResolution::Resolved(members)
