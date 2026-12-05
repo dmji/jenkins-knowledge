@@ -1,9 +1,10 @@
+use crossbeam_channel::RecvTimeoutError;
 use groovy_analysis::{index_classpath, ExternalMember, KnowledgePackageIndex, SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
 use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxRange, TextPosition};
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde_json::{json, Value};
-use std::{collections::{HashMap, HashSet}, error::Error, fs, path::{Path, PathBuf}, process};
+use std::{collections::{HashMap, HashSet}, error::Error, fs, path::{Path, PathBuf}, process, sync::{atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver}, Arc, Mutex}, thread::{self, JoinHandle}, time::{Duration, SystemTime, UNIX_EPOCH}};
 
 fn log(connection: &Connection, message: impl Into<String>, kind: i64) {
     let notification = Notification::new(
@@ -52,14 +53,18 @@ fn java_stub_root() -> PathBuf {
 fn configure_java_classpath(
     workspace_index: &mut WorkspaceIndex,
     settings: &Value,
-    workspace_root: Option<&Path>,
+    workspace_roots: &[PathBuf],
     connection: &Connection,
 ) {
     let paths = settings.get("javaClasspath").and_then(Value::as_array)
         .into_iter().flatten().filter_map(Value::as_str)
-        .map(|path| {
+        .flat_map(|path| {
             let path = PathBuf::from(path);
-            if path.is_absolute() { path } else { workspace_root.map_or(path.clone(), |root| root.join(path)) }
+            if path.is_absolute() || workspace_roots.is_empty() {
+                vec![path]
+            } else {
+                workspace_roots.iter().map(|root| root.join(&path)).collect()
+            }
         }).collect::<Vec<_>>();
     let release = settings.get("javaTargetRelease").and_then(Value::as_u64)
         .and_then(|value| u16::try_from(value).ok()).unwrap_or(21);
@@ -627,12 +632,20 @@ fn git_remote_repositories(config_path: &Path) -> Vec<String> {
     remotes
 }
 
+#[cfg(test)]
 fn is_shared_library_document(runtime: Option<&Runtime>, uri: &str, workspace_root: Option<&Path>) -> bool {
-    let (Some(runtime), Some(workspace_root)) = (runtime, workspace_root) else { return false; };
+    let roots = workspace_root.into_iter().map(Path::to_path_buf).collect::<Vec<_>>();
+    is_shared_library_document_in_roots(runtime, uri, &roots)
+}
+
+fn is_shared_library_document_in_roots(runtime: Option<&Runtime>, uri: &str, workspace_roots: &[PathBuf]) -> bool {
+    let Some(runtime) = runtime else { return false; };
     let Some(file_path) = file_uri_path(uri).and_then(|path| path.canonicalize().ok()) else { return false; };
-    let Ok(workspace_root) = workspace_root.canonicalize() else { return false; };
+    let belongs_to_workspace = workspace_roots.iter().any(|root| {
+        root.canonicalize().is_ok_and(|root| file_path.starts_with(root))
+    });
     if file_path.extension().and_then(|extension| extension.to_str()) != Some("groovy")
-        || !file_path.starts_with(&workspace_root)
+        || !belongs_to_workspace
     {
         return false;
     }
@@ -1468,8 +1481,9 @@ fn completion_for_document(
     character: usize,
     workspace_root: Option<&Path>,
 ) -> Value {
+    let roots = workspace_root.into_iter().map(Path::to_path_buf).collect::<Vec<_>>();
     completion_for_document_with_index(
-        runtime, uri, text, line, character, workspace_root, &WorkspaceIndex::default(),
+        runtime, uri, text, line, character, &roots, &WorkspaceIndex::default(),
     )
 }
 
@@ -1479,19 +1493,19 @@ fn completion_for_document_with_index(
     text: &str,
     line: usize,
     character: usize,
-    workspace_root: Option<&Path>,
+    workspace_roots: &[PathBuf],
     workspace_index: &WorkspaceIndex,
 ) -> Value {
     let base = if is_jenkinsfile_uri(uri) {
         completion(runtime, text, line, character)
-    } else if is_shared_library_document(runtime, uri, workspace_root) {
+    } else if is_shared_library_document_in_roots(runtime, uri, workspace_roots) {
         shared_library_completion(runtime, text, line, character)
     } else {
         json!({"isIncomplete": false, "items": []})
     };
     if is_groovy_document_uri(uri) {
         let include_knowledge_symbols =
-            is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root);
+            is_jenkinsfile_uri(uri) || is_shared_library_document_in_roots(runtime, uri, workspace_roots);
         merge_completion(
             base,
             groovy_completion_with_knowledge(
@@ -1895,12 +1909,23 @@ fn percent_decode_path(value: &str) -> String {
     String::from_utf8_lossy(&decoded).into_owned()
 }
 
-fn workspace_root(initialization: &Value) -> Option<PathBuf> {
-    initialization.pointer("/initializationOptions/workspaceRoot").and_then(Value::as_str).map(PathBuf::from)
-        .or_else(|| initialization.get("rootPath").and_then(Value::as_str).map(PathBuf::from))
-        .or_else(|| initialization.get("rootUri").and_then(Value::as_str).and_then(file_uri_path))
-        .or_else(|| initialization.pointer("/workspaceFolders/0/uri").and_then(Value::as_str).and_then(file_uri_path))
+fn workspace_roots(initialization: &Value) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(folders) = initialization.pointer("/workspaceFolders").and_then(Value::as_array) {
+        roots.extend(folders.iter().filter_map(|folder| {
+            folder.get("uri").and_then(Value::as_str).and_then(file_uri_path)
+        }));
+    }
+    for root in [
+        initialization.pointer("/initializationOptions/workspaceRoot").and_then(Value::as_str).map(PathBuf::from),
+        initialization.get("rootPath").and_then(Value::as_str).map(PathBuf::from),
+        initialization.get("rootUri").and_then(Value::as_str).and_then(file_uri_path),
+    ].into_iter().flatten() {
+        if !roots.contains(&root) { roots.push(root); }
+    }
+    roots
 }
+
 fn select_runtime(settings: &Value, runtime: &mut Option<Runtime>, root: Option<&Path>) -> Result<String, String> {
     match open_runtime(settings, root) {
         Ok(next) => {
@@ -1913,47 +1938,6 @@ fn select_runtime(settings: &Value, runtime: &mut Option<Runtime>, root: Option<
             Err(error.to_string())
         }
     }
-}
-
-fn index_workspace(root: &Path) -> WorkspaceIndex {
-    const MAX_FILES: usize = 2_000;
-    const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
-    const SKIP_DIRECTORIES: &[&str] = &[
-        ".git", ".gradle", ".idea", ".vscode", "build", "dist", "node_modules",
-        "target", "vendor", ".venv",
-    ];
-
-    let mut directories = vec![root.to_path_buf()];
-    let mut documents = Vec::new();
-    while let Some(directory) = directories.pop() {
-        let Ok(entries) = fs::read_dir(directory) else { continue; };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(file_type) = entry.file_type() else { continue; };
-            if file_type.is_dir() {
-                if path.file_name().and_then(|name| name.to_str())
-                    .is_some_and(|name| !SKIP_DIRECTORIES.contains(&name))
-                {
-                    directories.push(path);
-                }
-                continue;
-            }
-            if !file_type.is_file() || documents.len() >= MAX_FILES {
-                continue;
-            }
-            if !is_groovy_path(&path)
-                || fs::metadata(&path).map_or(true, |metadata| metadata.len() > MAX_FILE_BYTES) {
-                continue;
-            }
-            let Ok(source) = fs::read_to_string(&path) else { continue; };
-            let Ok(document) = GroovyDocument::new(&source, PositionEncoding::Utf16) else { continue; };
-            documents.push((path_to_file_uri(&path), SemanticModel::analyze(&document)));
-        }
-        if documents.len() >= MAX_FILES {
-            break;
-        }
-    }
-    WorkspaceIndex::from_documents(documents)
 }
 
 fn path_to_file_uri(path: &Path) -> String {
@@ -1969,24 +1953,292 @@ fn path_to_file_uri(path: &Path) -> String {
     uri
 }
 
+#[derive(Clone, Default)]
+struct WorkspaceScanConfig {
+    max_files: usize,
+    max_file_bytes: u64,
+    max_total_bytes: u64,
+    include: Vec<String>,
+    exclude: Vec<String>,
+}
+
+impl WorkspaceScanConfig {
+    fn from_settings(settings: &Value) -> Self {
+        let config = settings.get("workspaceIndex").unwrap_or(&Value::Null);
+        let strings = |key: &str| config.get(key).and_then(Value::as_array)
+            .into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();
+        Self {
+            max_files: config.get("maxFiles").and_then(Value::as_u64).unwrap_or(2_000).clamp(1, 20_000) as usize,
+            max_file_bytes: config.get("maxFileBytes").and_then(Value::as_u64).unwrap_or(2 * 1024 * 1024).clamp(1, 16 * 1024 * 1024),
+            max_total_bytes: config.get("maxTotalBytes").and_then(Value::as_u64).unwrap_or(64 * 1024 * 1024).clamp(1, 512 * 1024 * 1024),
+            include: {
+                let configured = strings("include");
+                if configured.is_empty() { vec![".groovy".into(), "Jenkinsfile".into()] } else { configured }
+            },
+            exclude: strings("exclude"),
+        }
+    }
+
+    fn includes(&self, path: &Path, root: &Path) -> bool {
+        let relative = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/");
+        let file_name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        self.include.iter().any(|pattern| relative.ends_with(pattern) || file_name == pattern)
+            && !self.exclude.iter().any(|pattern| relative == *pattern || relative.starts_with(&format!("{pattern}/")))
+    }
+}
+
+type WorkspaceChange = (String, Option<String>);
+
+struct WorkspaceIndexes {
+    roots: Vec<PathBuf>,
+    indexes: HashMap<PathBuf, WorkspaceIndex>,
+    fallback: WorkspaceIndex,
+}
+
+impl WorkspaceIndexes {
+    fn new(roots: Vec<PathBuf>, runtime: Option<&Runtime>) -> Self {
+        let mut indexes = Self {
+            roots: Vec::new(),
+            indexes: HashMap::new(),
+            fallback: WorkspaceIndex::default(),
+        };
+        indexes.update_roots(roots);
+        indexes.configure_knowledge_package(runtime);
+        indexes
+    }
+
+    fn update_roots(&mut self, roots: Vec<PathBuf>) {
+        self.roots = roots;
+        self.roots.sort();
+        self.roots.dedup();
+        self.indexes.retain(|root, _| self.roots.contains(root));
+        for root in &self.roots {
+            self.indexes.entry(root.clone()).or_default();
+        }
+    }
+
+    fn root_for_uri(&self, uri: &str) -> Option<&PathBuf> {
+        let path = file_uri_path(uri)?;
+        self.roots.iter().filter(|root| path.starts_with(root))
+            .max_by_key(|root| root.components().count())
+    }
+
+    fn for_uri(&self, uri: &str) -> &WorkspaceIndex {
+        self.root_for_uri(uri).and_then(|root| self.indexes.get(root)).unwrap_or(&self.fallback)
+    }
+
+    fn for_uri_mut(&mut self, uri: &str) -> &mut WorkspaceIndex {
+        let root = self.root_for_uri(uri).cloned();
+        if let Some(root) = root {
+            if let Some(index) = self.indexes.get_mut(&root) { return index; }
+        }
+        &mut self.fallback
+    }
+
+    fn configure_knowledge_package(&mut self, runtime: Option<&Runtime>) {
+        for index in self.indexes.values_mut() {
+            configure_knowledge_package(index, runtime);
+        }
+        configure_knowledge_package(&mut self.fallback, runtime);
+    }
+
+    fn restore_open_documents(&mut self, documents: &HashMap<String, String>) {
+        for (uri, source) in documents {
+            let target_root = self.root_for_uri(uri).cloned();
+            for (root, index) in &mut self.indexes {
+                if target_root.as_ref() != Some(root) { index.remove(uri); }
+            }
+            if target_root.is_some() { self.fallback.remove(uri); }
+            let index = self.for_uri_mut(uri);
+            if index.update_source(uri, source, PositionEncoding::Utf16).is_err() {
+                index.remove(uri);
+            }
+        }
+    }
+
+    fn document_count(&self) -> usize {
+        self.indexes.values().map(WorkspaceIndex::document_count).sum::<usize>()
+            + self.fallback.document_count()
+    }
+}
+
+fn configure_java_classpaths(
+    indexes: &mut WorkspaceIndexes,
+    settings: &Value,
+    connection: &Connection,
+) {
+    for root in &indexes.roots.clone() {
+        if let Some(index) = indexes.indexes.get_mut(root) {
+            configure_java_classpath(index, settings, std::slice::from_ref(root), connection);
+        }
+    }
+    configure_java_classpath(&mut indexes.fallback, settings, &[], connection);
+}
+
+struct WorkspaceIndexer {
+    receiver: Receiver<WorkspaceChange>,
+    roots: Arc<Mutex<Vec<PathBuf>>>,
+    config: Arc<Mutex<WorkspaceScanConfig>>,
+    ready: Arc<AtomicBool>,
+    pending: Arc<std::sync::atomic::AtomicUsize>,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl WorkspaceIndexer {
+    fn start(roots: Vec<PathBuf>, config: WorkspaceScanConfig) -> Self {
+        let roots = Arc::new(Mutex::new(roots));
+        let stop = Arc::new(AtomicBool::new(false));
+        let config = Arc::new(Mutex::new(config));
+        let ready = Arc::new(AtomicBool::new(false));
+        let pending = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let worker_pending = Arc::clone(&pending);
+        let worker_roots = Arc::clone(&roots);
+        let worker_config = Arc::clone(&config);
+        let worker_ready = Arc::clone(&ready);
+        let worker_stop = Arc::clone(&stop);
+        let (sender, receiver) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            let mut known = HashMap::<PathBuf, (u64, SystemTime)>::new();
+            let mut previous_roots = Vec::new();
+            while !worker_stop.load(Ordering::Relaxed) {
+                let mut roots = worker_roots.lock().map(|roots| roots.clone()).unwrap_or_default();
+                roots.sort();
+                roots.dedup();
+                if roots != previous_roots {
+                    known.clear();
+                    previous_roots = roots.clone();
+                }
+                let config = worker_config.lock().map(|config| config.clone()).unwrap_or_default();
+                let mut seen = HashSet::new();
+                let mut scanned = 0usize;
+                let mut scanned_bytes = 0u64;
+                for root in roots {
+                    let mut directories = vec![root.clone()];
+                    while let Some(directory) = directories.pop() {
+                        if worker_stop.load(Ordering::Relaxed) || scanned >= config.max_files { break; }
+                        let Ok(entries) = fs::read_dir(&directory) else { continue; };
+                        let mut entries = entries.flatten().collect::<Vec<_>>();
+                        entries.sort_by_key(|entry| entry.path());
+                        for entry in entries {
+                            if worker_stop.load(Ordering::Relaxed) || scanned >= config.max_files { break; }
+                            let path = entry.path();
+                            let Ok(kind) = entry.file_type() else { continue; };
+                            if kind.is_dir() {
+                                let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+                                if ![".git", ".gradle", ".idea", ".vscode", "build", "dist", "node_modules", "target", "vendor", ".venv"]
+                                    .contains(&name) && !config.exclude.iter().any(|excluded| name == excluded)
+                                {
+                                    directories.push(path);
+                                }
+                                continue;
+                            }
+                            if !kind.is_file() || !config.includes(&path, &root) { continue; }
+                            let Ok(metadata) = fs::metadata(&path) else { continue; };
+                            if metadata.len() > config.max_file_bytes
+                                || scanned_bytes.saturating_add(metadata.len()) > config.max_total_bytes
+                            {
+                                continue;
+                            }
+                            let modified = metadata.modified().unwrap_or(UNIX_EPOCH);
+                            seen.insert(path.clone());
+                            scanned += 1;
+                            scanned_bytes += metadata.len();
+                            if known.get(&path).is_some_and(|fingerprint| *fingerprint == (metadata.len(), modified)) {
+                                continue;
+                            }
+                            if let Ok(source) = fs::read_to_string(&path) {
+                                known.insert(path.clone(), (metadata.len(), modified));
+                                worker_pending.fetch_add(1, Ordering::Relaxed);
+                                if sender.send((path_to_file_uri(&path), Some(source))).is_err() {
+                                    worker_pending.fetch_sub(1, Ordering::Relaxed);
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+                worker_ready.store(true, Ordering::Release);
+                let removed = known.keys().filter(|path| !seen.contains(*path)).cloned().collect::<Vec<_>>();
+                for path in removed {
+                    known.remove(&path);
+                    worker_pending.fetch_add(1, Ordering::Relaxed);
+                    if sender.send((path_to_file_uri(&path), None)).is_err() {
+                        worker_pending.fetch_sub(1, Ordering::Relaxed);
+                        return;
+                    }
+                }
+                for _ in 0..10 {
+                    if worker_stop.load(Ordering::Relaxed) { return; }
+                    thread::sleep(Duration::from_millis(100));
+                }
+            }
+        });
+        Self { receiver, roots, config, ready, pending, stop, worker: Some(worker) }
+    }
+
+}
+
+impl Drop for WorkspaceIndexer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(worker) = self.worker.take() { let _ = worker.join(); }
+    }
+}
+
+fn apply_workspace_changes(
+    receiver: &Receiver<WorkspaceChange>,
+    indexes: &mut WorkspaceIndexes,
+    open_documents: &HashMap<String, String>,
+    pending: &std::sync::atomic::AtomicUsize,
+) {
+    for (uri, source) in receiver.try_iter().take(32) {
+        pending.fetch_sub(1, Ordering::Relaxed);
+        if open_documents.contains_key(&uri) { continue; }
+        let index = indexes.for_uri_mut(&uri);
+        match source {
+            Some(source) if is_groovy_document_uri(&uri) => {
+                if index.update_source(&uri, &source, PositionEncoding::Utf16).is_err() {
+                    index.remove(&uri);
+                }
+            }
+            _ => { index.remove(&uri); }
+        }
+    }
+}
+
 fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Error>> {
-    let root = workspace_root(&initialization);
+    let roots = workspace_roots(&initialization);
+    let root = roots.first().cloned();
     let mut runtime = match open_runtime(initialization.get("initializationOptions").unwrap_or(&Value::Null), root.as_deref()) {
         Ok(runtime) => Some(runtime),
         Err(error) => { log(&connection, error.to_string(), 1); None }
     };
-    let mut workspace_index = root.as_deref().map(index_workspace).unwrap_or_default();
-    configure_knowledge_package(&mut workspace_index, runtime.as_ref());
-    configure_java_classpath(&mut workspace_index, initialization.get("initializationOptions").unwrap_or(&Value::Null), root.as_deref(), &connection);
+    let indexer = WorkspaceIndexer::start(
+        roots.clone(),
+        WorkspaceScanConfig::from_settings(initialization.get("initializationOptions").unwrap_or(&Value::Null)),
+    );
+    let mut workspace_indexes = WorkspaceIndexes::new(roots.clone(), runtime.as_ref());
+    configure_java_classpaths(
+        &mut workspace_indexes,
+        initialization.get("initializationOptions").unwrap_or(&Value::Null),
+        &connection,
+    );
     let mut documents: HashMap<String, String> = HashMap::new();
 
-    while let Ok(message) = connection.receiver.recv() {
+    loop {
+        apply_workspace_changes(&indexer.receiver, &mut workspace_indexes, &documents, &indexer.pending);
+        let message = match connection.receiver.recv_timeout(Duration::from_millis(100)) {
+            Ok(message) => message,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
         match message {
             Message::Request(request) if request.method == "jenkinsKnowledge/reload" => {
                 match select_runtime(settings(&request.params), &mut runtime, root.as_deref()) {
                     Ok(profile) => {
                         log(&connection, format!("Loaded Knowledge Package profile '{profile}'"), 3);
-                        configure_knowledge_package(&mut workspace_index, runtime.as_ref());
+                        workspace_indexes.configure_knowledge_package(runtime.as_ref());
                         for (uri, text) in &documents { publish_diagnostics(&connection, uri, runtime.as_ref(), text); }
                         connection.sender.send(Message::Response(Response::new_ok(
                             request.id, json!({"status":"loaded","profile":profile})
@@ -1994,7 +2246,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     }
                     Err(error) => {
                         log(&connection, error.clone(), 1);
-                        configure_knowledge_package(&mut workspace_index, None);
+                        workspace_indexes.configure_knowledge_package(None);
                         for (uri, text) in &documents { publish_diagnostics(&connection, uri, None, text); }
                         connection.sender.send(Message::Response(Response::new_err(
                             request.id, lsp_server::ErrorCode::InvalidParams as i32, error
@@ -2002,9 +2254,27 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     }
                 }
             }
-            Message::Request(request) => handle_request(
-                &connection, request, runtime.as_ref(), &documents, &workspace_index, root.as_deref(),
-            )?,
+            Message::Request(request) => {
+                let active_roots = indexer.roots.lock().map(|roots| roots.clone()).unwrap_or_default();
+                let request_uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+                let workspace_index = workspace_indexes.for_uri(request_uri);
+                let index_ready = indexer.ready.load(Ordering::Acquire);
+                let pending_events = indexer.pending.load(Ordering::Relaxed);
+                let indexed_documents = workspace_indexes.document_count();
+                handle_request(
+                    &connection,
+                    request,
+                    RequestContext {
+                        runtime: runtime.as_ref(),
+                        documents: &documents,
+                        workspace_index,
+                        workspace_roots: &active_roots,
+                        index_ready,
+                        pending_events,
+                        indexed_documents,
+                    },
+                )?
+            },
             Message::Notification(notification) => match notification.method.as_str() {
                 "exit" => break,
                 "textDocument/didOpen" => {
@@ -2014,9 +2284,9 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     ) {
                         documents.insert(uri.into(), text.into());
                         if is_groovy_document_uri(uri)
-                            && workspace_index.update_source(uri, text, PositionEncoding::Utf16).is_err()
+                            && workspace_indexes.for_uri_mut(uri).update_source(uri, text, PositionEncoding::Utf16).is_err()
                         {
-                            workspace_index.remove(uri);
+                            workspace_indexes.for_uri_mut(uri).remove(uri);
                         }
                         publish_diagnostics(&connection, uri, runtime.as_ref(), text);
                     }
@@ -2028,9 +2298,9 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     ) {
                         documents.insert(uri.into(), text.into());
                         if is_groovy_document_uri(uri)
-                            && workspace_index.update_source(uri, text, PositionEncoding::Utf16).is_err()
+                            && workspace_indexes.for_uri_mut(uri).update_source(uri, text, PositionEncoding::Utf16).is_err()
                         {
-                            workspace_index.remove(uri);
+                            workspace_indexes.for_uri_mut(uri).remove(uri);
                         }
                         publish_diagnostics(&connection, uri, runtime.as_ref(), text);
                     }
@@ -2041,26 +2311,61 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         if is_groovy_document_uri(uri) {
                             if let Some(path) = file_uri_path(uri) {
                                 if let Ok(text) = fs::read_to_string(path) {
-                                    if workspace_index.update_source(uri, &text, PositionEncoding::Utf16).is_err() {
-                                        workspace_index.remove(uri);
+                                    if workspace_indexes.for_uri_mut(uri).update_source(uri, &text, PositionEncoding::Utf16).is_err() {
+                                        workspace_indexes.for_uri_mut(uri).remove(uri);
                                     }
                                 } else {
-                                    workspace_index.remove(uri);
+                                    workspace_indexes.for_uri_mut(uri).remove(uri);
                                 }
                             } else {
-                                workspace_index.remove(uri);
+                                workspace_indexes.for_uri_mut(uri).remove(uri);
                             }
                         }
                         publish_diagnostics(&connection, uri, None, "");
                     }
                 }
+                "workspace/didChangeWorkspaceFolders" => {
+                    let active_roots = if let Ok(mut roots) = indexer.roots.lock() {
+                        indexer.ready.store(false, Ordering::Release);
+                        if let Some(removed) = notification.params.pointer("/event/removed").and_then(Value::as_array) {
+                            for folder in removed {
+                                if let Some(path) = folder.get("uri").and_then(Value::as_str).and_then(file_uri_path) {
+                                    roots.retain(|root| root != &path);
+                                }
+                            }
+                        }
+                        if let Some(added) = notification.params.pointer("/event/added").and_then(Value::as_array) {
+                            for folder in added {
+                                if let Some(path) = folder.get("uri").and_then(Value::as_str).and_then(file_uri_path) {
+                                    if !roots.contains(&path) { roots.push(path); }
+                                }
+                            }
+                        }
+                        Some(roots.clone())
+                    } else {
+                        None
+                    };
+                    if let Some(active_roots) = active_roots {
+                        workspace_indexes.update_roots(active_roots);
+                        workspace_indexes.configure_knowledge_package(runtime.as_ref());
+                        workspace_indexes.restore_open_documents(&documents);
+                        configure_java_classpaths(
+                            &mut workspace_indexes,
+                            initialization.get("initializationOptions").unwrap_or(&Value::Null),
+                            &connection,
+                        );
+                    }
+                }
                 "workspace/didChangeConfiguration" => {
-                    configure_java_classpath(&mut workspace_index, settings(&notification.params), root.as_deref(), &connection);
+                    if let Ok(mut config) = indexer.config.lock() {
+                        *config = WorkspaceScanConfig::from_settings(settings(&notification.params));
+                    }
+                    configure_java_classpaths(&mut workspace_indexes, settings(&notification.params), &connection);
                     match select_runtime(settings(&notification.params), &mut runtime, root.as_deref()) {
                         Ok(profile) => log(&connection, format!("Loaded Knowledge Package profile '{profile}'"), 3),
                         Err(error) => log(&connection, error, 1),
                     }
-                    configure_knowledge_package(&mut workspace_index, runtime.as_ref());
+                    workspace_indexes.configure_knowledge_package(runtime.as_ref());
                     for (uri, text) in &documents { publish_diagnostics(&connection, uri, runtime.as_ref(), text); }
                 }
                 _ => {}
@@ -2138,14 +2443,30 @@ fn dispatch_knowledge_request(runtime: &Runtime, method: &str, params: &Value) -
     }
 }
 
+struct RequestContext<'a> {
+    runtime: Option<&'a Runtime>,
+    documents: &'a HashMap<String, String>,
+    workspace_index: &'a WorkspaceIndex,
+    workspace_roots: &'a [PathBuf],
+    index_ready: bool,
+    pending_events: usize,
+    indexed_documents: usize,
+}
+
 fn handle_request(
     connection: &Connection,
     request: Request,
-    runtime: Option<&Runtime>,
-    documents: &HashMap<String, String>,
-    workspace_index: &WorkspaceIndex,
-    workspace_root: Option<&Path>,
+    context: RequestContext<'_>,
 ) -> Result<(), Box<dyn Error>> {
+    let RequestContext {
+        runtime,
+        documents,
+        workspace_index,
+        workspace_roots,
+        index_ready,
+        pending_events,
+        indexed_documents,
+    } = context;
     let result = match request.method.as_str() {
         "shutdown" => Value::Null,
         "textDocument/completion" => {
@@ -2154,9 +2475,15 @@ fn handle_request(
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
             completion_for_document_with_index(
-                runtime, uri, text, line, character, workspace_root, workspace_index,
+                runtime, uri, text, line, character, workspace_roots, workspace_index,
             )
         },
+        "jenkinsKnowledge/indexStatus" => json!({
+            "status": if index_ready && pending_events == 0 { "ready" } else { "indexing" },
+            "indexedDocuments": indexed_documents,
+            "pendingEvents": pending_events,
+            "workspaceRoots": workspace_roots.len()
+        }),
         "jenkinsKnowledge/coverage" => json!({
             "profile": runtime.map(Runtime::profile),
             "coverage": runtime.map(Runtime::coverage).unwrap_or(&[])
@@ -2205,7 +2532,7 @@ fn handle_request(
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
             let jenkinsfile = is_jenkinsfile_uri(uri);
-            let shared_library = !jenkinsfile && is_shared_library_document(runtime, uri, workspace_root);
+            let shared_library = !jenkinsfile && is_shared_library_document_in_roots(runtime, uri, workspace_roots);
             if jenkinsfile || shared_library {
                 let semantic = groovy_signature_help_with_knowledge(
                     workspace_index, text, line, character, jenkinsfile || shared_library,
@@ -2225,7 +2552,7 @@ fn handle_request(
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
             let include_knowledge_symbols =
-                is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root);
+                is_jenkinsfile_uri(uri) || is_shared_library_document_in_roots(runtime, uri, workspace_roots);
             let semantic = if is_groovy_document_uri(uri) {
                 groovy_hover_with_knowledge(
                     workspace_index, uri, text, line, character, include_knowledge_symbols,
@@ -2236,7 +2563,7 @@ fn handle_request(
             if !semantic.is_null() {
                 semantic
             } else {
-                let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
+                let word = if is_jenkinsfile_uri(uri) || is_shared_library_document_in_roots(runtime, uri, workspace_roots) {
                     documents.get(uri).and_then(|text| word_at(text, line, character))
                 } else { None };
                 hover(runtime, word)
@@ -2268,7 +2595,7 @@ fn handle_request(
             let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
             let include_knowledge_symbols =
-                is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root);
+                is_jenkinsfile_uri(uri) || is_shared_library_document_in_roots(runtime, uri, workspace_roots);
             let semantic = if is_groovy_document_uri(uri) {
                 groovy_definition_with_knowledge(
                     workspace_index, uri, text, line, character, include_knowledge_symbols,
@@ -2279,7 +2606,7 @@ fn handle_request(
             if !semantic.is_null() {
                 semantic
             } else {
-                let word = if is_jenkinsfile_uri(uri) || is_shared_library_document(runtime, uri, workspace_root) {
+                let word = if is_jenkinsfile_uri(uri) || is_shared_library_document_in_roots(runtime, uri, workspace_roots) {
                     documents.get(uri).and_then(|text| word_at(text, line, character))
                 } else { None };
                 definition(runtime, word)
@@ -2324,6 +2651,7 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
             "definitionProvider": true,
             "referencesProvider": true,
             "documentSymbolProvider": true,
+            "workspace": {"workspaceFolders": {"supported": true, "changeNotifications": true}},
             "positionEncoding": "utf-16"
         },
         "serverInfo": {"name": "jenkins-knowledge", "version": env!("CARGO_PKG_VERSION")}
@@ -2494,7 +2822,7 @@ mod tests {
         index.update_source(uri, text, PositionEncoding::Utf16).unwrap();
 
         let completion = completion_for_document_with_index(
-            None, uri, text, 4, 0, None, &index,
+            None, uri, text, 4, 0, &[], &index,
         );
         let labels = completion["items"].as_array().unwrap().iter()
             .filter_map(|item| item["label"].as_str())
@@ -3387,6 +3715,168 @@ mod tests {
         assert!(signature["signatures"].as_array().is_some_and(|items| !items.is_empty()));
 
         fs::remove_dir_all(package).unwrap();
+    }
+
+    #[test]
+    fn workspace_roots_collect_multiple_folders_and_deduplicate_legacy_roots() {
+        let initialization = json!({
+            "workspaceFolders": [
+                {"uri":"file:///workspace/one"},
+                {"uri":"file:///workspace/two"}
+            ],
+            "rootUri":"file:///workspace/one",
+            "initializationOptions":{"workspaceRoot":"/workspace/three"}
+        });
+        let roots = workspace_roots(&initialization);
+        assert_eq!(roots, vec![
+            PathBuf::from("/workspace/one"),
+            PathBuf::from("/workspace/two"),
+            PathBuf::from("/workspace/three"),
+        ]);
+    }
+
+    #[test]
+    fn workspace_scan_config_applies_file_size_and_path_filters() {
+        let config = WorkspaceScanConfig {
+            max_files: 10,
+            max_file_bytes: 128,
+            max_total_bytes: 1024,
+            include: vec![".groovy".into(), "Jenkinsfile".into()],
+            exclude: vec!["generated".into()],
+        };
+        let root = Path::new("/workspace");
+        assert!(config.includes(Path::new("/workspace/src/Build.groovy"), root));
+        assert!(config.includes(Path::new("/workspace/Jenkinsfile"), root));
+        assert!(!config.includes(Path::new("/workspace/src/Build.java"), root));
+        assert!(!config.includes(Path::new("/workspace/generated/Build.groovy"), root));
+    }
+
+    #[test]
+    fn workspace_indexer_publishes_added_and_deleted_disk_files() {
+        let root = std::env::temp_dir().join(format!(
+            "jenkins-knowledge-workspace-indexer-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("Example.groovy");
+        fs::write(&source, "class Example {}").unwrap();
+        let indexer = WorkspaceIndexer::start(
+            vec![root.clone()],
+            WorkspaceScanConfig {
+                max_files: 10,
+                max_file_bytes: 1024,
+                max_total_bytes: 4096,
+                include: vec![".groovy".into(), "Jenkinsfile".into()],
+                exclude: Vec::new(),
+            },
+        );
+        let uri = path_to_file_uri(&source);
+        let mut added = false;
+        for _ in 0..10 {
+            if let Ok((event_uri, Some(text))) = indexer.receiver.recv_timeout(Duration::from_millis(500)) {
+                if event_uri == uri {
+                    assert_eq!(text, "class Example {}");
+                    added = true;
+                    break;
+                }
+            }
+        }
+        assert!(added, "initial disk scan did not publish the source file");
+        fs::remove_file(&source).unwrap();
+        let mut removed = false;
+        for _ in 0..10 {
+            if let Ok((event_uri, None)) = indexer.receiver.recv_timeout(Duration::from_millis(500)) {
+                if event_uri == uri {
+                    removed = true;
+                    break;
+                }
+            }
+        }
+        assert!(removed, "workspace indexer did not publish the deleted source file");
+        drop(indexer);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn disk_index_updates_do_not_override_open_unsaved_buffers() {
+        let uri = "file:///workspace/Example.groovy";
+        let mut indexes = WorkspaceIndexes::new(vec![PathBuf::from("/workspace")], None);
+        indexes.for_uri_mut(uri).update_source(uri, "class InMemory {}", PositionEncoding::Utf16).unwrap();
+        let open_documents = HashMap::from([(uri.to_owned(), "class InMemory {}".to_owned())]);
+        let (sender, receiver) = mpsc::channel();
+        sender.send((uri.to_owned(), Some("class OnDisk {}".to_owned()))).unwrap();
+        apply_workspace_changes(&receiver, &mut indexes, &open_documents, &std::sync::atomic::AtomicUsize::new(1));
+        assert_eq!(indexes.for_uri(uri).find_classes("InMemory").len(), 1);
+        assert!(indexes.for_uri(uri).find_classes("OnDisk").is_empty());
+    }
+
+    #[test]
+    fn workspace_roots_keep_semantic_indexes_isolated() {
+        let first = "file:///workspace/one/src/Service.groovy";
+        let second = "file:///workspace/two/src/Consumer.groovy";
+        let mut indexes = WorkspaceIndexes::new(
+            vec![PathBuf::from("/workspace/one"), PathBuf::from("/workspace/two")],
+            None,
+        );
+        indexes.for_uri_mut(first)
+            .update_source(first, "class Service {}", PositionEncoding::Utf16).unwrap();
+        indexes.for_uri_mut(second)
+            .update_source(second, "class Consumer {}", PositionEncoding::Utf16).unwrap();
+
+        assert_eq!(indexes.for_uri(first).find_classes("Service").len(), 1);
+        assert!(indexes.for_uri(second).find_classes("Service").is_empty());
+        assert_eq!(indexes.for_uri(second).find_classes("Consumer").len(), 1);
+        assert!(indexes.for_uri(first).find_classes("Consumer").is_empty());
+    }
+
+    #[test]
+    fn workspace_indexer_rescans_files_when_root_scope_changes() {
+        let root = std::env::temp_dir().join(format!(
+            "jenkins-knowledge-workspace-roots-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let child = root.join("child");
+        fs::create_dir_all(&child).unwrap();
+        let source = child.join("Example.groovy");
+        fs::write(&source, "class Example {}").unwrap();
+        let uri = path_to_file_uri(&source);
+        let indexer = WorkspaceIndexer::start(
+            vec![child],
+            WorkspaceScanConfig {
+                max_files: 10,
+                max_file_bytes: 1024,
+                max_total_bytes: 4096,
+                include: vec![".groovy".into()],
+                exclude: Vec::new(),
+            },
+        );
+        let mut initially_indexed = false;
+        for _ in 0..10 {
+            if let Ok((event_uri, Some(_))) = indexer.receiver.recv_timeout(Duration::from_millis(500)) {
+                if event_uri == uri {
+                    initially_indexed = true;
+                    break;
+                }
+            }
+        }
+        assert!(initially_indexed, "initial child-root scan did not publish the source");
+
+        *indexer.roots.lock().unwrap() = vec![root.clone()];
+        let mut rescanned = false;
+        for _ in 0..10 {
+            if let Ok((event_uri, Some(text))) = indexer.receiver.recv_timeout(Duration::from_millis(500)) {
+                if event_uri == uri {
+                    assert_eq!(text, "class Example {}");
+                    rescanned = true;
+                    break;
+                }
+            }
+        }
+        assert!(rescanned, "expanded root scope did not republish existing sources");
+        drop(indexer);
+        fs::remove_dir_all(root).unwrap();
     }
 
 }

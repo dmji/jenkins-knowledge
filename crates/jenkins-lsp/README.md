@@ -39,3 +39,25 @@ Hover resolves exact-name overloads through Runtime and shows parameter/return d
 Push diagnostics are published for open Jenkinsfiles. They report Declarative directive context mismatches, explicitly unavailable plugin symbols, CPS-incompatible symbols, and sandbox-rejected symbols only when symbol confidence is `verified` and `fieldEvidence` marks the relevant `contexts`, `availability`, or `executionConstraints` field as `verified`. Missing, `unknown`, or `not-inspected` values never produce an error. Each diagnostic carries symbol/source IDs, source revision, provenance, confidence, and profile in `data`.
 
 The `jenkinsKnowledge/reload` request accepts `packagePath` and optional `profile` (or a `settings` wrapper). `workspace/didChangeConfiguration` is handled the same way. Relative paths resolve against the LSP workspace root. A successful selection replaces the Runtime and republishes diagnostics for open documents; a failed selection unloads the prior Runtime and clears diagnostics, so completion, hover, and diagnostics cannot retain symbols from the previous profile. Reload only opens a local package; it does not run collection or contact Jenkins/Git.
+
+
+## Workspace indexing
+
+The LSP creates an isolated semantic index for each folder supplied through LSP `workspaceFolders` (with `rootUri`/`rootPath` as a single-root fallback), so declarations from one root do not leak into another. Java classpaths are resolved relative to their owning root. A background polling worker detects file additions, edits, deletions, and workspace-folder changes; changes are applied to the semantic index between LSP messages. Open editor buffers take precedence over disk snapshots and are restored from disk when closed.
+
+The default scan limits are 2,000 files, 2 MiB per file, and 64 MiB total per scan. They can be adjusted through `initializationOptions.workspaceIndex`:
+
+```json
+{
+  "workspaceIndex": {
+    "maxFiles": 2000,
+    "maxFileBytes": 2097152,
+    "maxTotalBytes": 67108864,
+    "maxTotalBytes": 67108864,
+    "include": [".groovy", "Jenkinsfile"],
+    "exclude": ["generated", "fixtures/large"]
+  }
+}
+```
+
+The `include` entries are filename matches or path suffixes; `exclude` entries are relative paths or directory names. Common generated, build, dependency, and VCS directories remain excluded by default. Configuration changes are picked up through `workspace/didChangeConfiguration`. Clients can query `jenkinsKnowledge/indexStatus` for readiness, indexed document count, pending event count, and active workspace-root count.
