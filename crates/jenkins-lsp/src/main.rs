@@ -2040,7 +2040,27 @@ fn groovy_prepare_rename(
     character: usize,
 ) -> Value {
     let Some(target) = groovy_symbol_target_at(index, uri, text, line, character) else {
-        return Value::Null;
+        let Some(members) = workspace_members_at(index, uri, text, line, character) else {
+            return Value::Null;
+        };
+        if members.len() != 1 {
+            return Value::Null;
+        }
+        let Some(model) = semantic_model(index, uri, text) else {
+            return Value::Null;
+        };
+        let byte_offset = position_to_byte(
+            text,
+            TextPosition { line: line as u32, character: character as u32 },
+            PositionEncoding::Utf16,
+        );
+        let Some(reference) = model.reference_at(byte_offset) else {
+            return Value::Null;
+        };
+        return json!({
+            "range": lsp_range(&reference.range),
+            "placeholder": members[0].name
+        });
     };
     json!({
         "range": lsp_range(&target.selection_range),
