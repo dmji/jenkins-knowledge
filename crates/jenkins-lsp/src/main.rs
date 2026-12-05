@@ -1215,7 +1215,12 @@ fn groovy_completion_with_knowledge(
     }
     let external_members = index.external_members_at(text, byte_offset);
     for member in external_members {
-        entries.push((format!("java-classpath:{}", member.declaring_type), external_member_symbol(member)));
+        let source = if index.find_qualified_class(&member.declaring_type).is_empty() {
+            format!("java-classpath:{}", member.declaring_type)
+        } else {
+            format!("workspace-member:{}", member.declaring_type)
+        };
+        entries.push((source, external_member_symbol(member)));
     }
     for ty in index.java_classpath().types() {
         let symbol = external_type_symbol(ty);
@@ -1252,7 +1257,7 @@ fn groovy_completion_with_knowledge(
         .then_with(|| left.1.kind.as_str().cmp(right.1.kind.as_str()))
         .then_with(|| left.1.signature.cmp(&right.1.signature)));
 
-    let mut items = entries.into_iter().take(200).map(|(symbol_uri, symbol)| {
+    let items = entries.into_iter().take(200).map(|(symbol_uri, symbol)| {
         let detail = symbol.signature.clone()
             .or_else(|| symbol.type_name.as_ref().map(|type_name| format!("{type_name} · {}", symbol.kind.as_str())))
             .unwrap_or_else(|| symbol.kind.as_str().to_owned());
@@ -1281,43 +1286,6 @@ fn groovy_completion_with_knowledge(
         item
     }).collect::<Vec<_>>();
 
-    if let Ok(document) = GroovyDocument::new(text, PositionEncoding::Utf16) {
-        for member in SemanticModel::external_members_at(&document, index, byte_offset) {
-            let key = (
-                member.name.clone(),
-                member.kind,
-                member.signature.clone(),
-            );
-            if !seen.insert(key) {
-                continue;
-            }
-            let detail = member.signature.clone()
-                .or_else(|| member.type_name.as_ref().map(|type_name| format!("{type_name} · {}", member.kind.as_str())))
-                .unwrap_or_else(|| member.kind.as_str().to_owned());
-            let documentation = format!(
-                "**Groovy {}**\n\n{}
-
-Declared in: `{}`{}",
-                member.kind.as_str(),
-                member.signature.as_deref().unwrap_or(&member.name),
-                member.declaring_type,
-                member.type_name.as_ref().map(|type_name| format!("
-
-Type: `{type_name}`")).unwrap_or_default()
-            );
-            items.push(json!({
-                "label": member.name,
-                "kind": completion_item_kind(member.kind),
-                "detail": detail,
-                "documentation": {"kind":"markdown", "value":documentation},
-                "insertText": member.name,
-                "filterText": member.name,
-                "sortText": format!("{}-{}-{}", if index.find_qualified_class(&member.declaring_type).is_empty() { 3 } else { 2 }, member.kind.as_str(), member.name),
-                "data": {"declaringType": member.declaring_type}
-            }));
-        }
-    }
-    items.truncate(200);
     json!({"isIncomplete": false, "items": items})
 }
 
@@ -3391,7 +3359,7 @@ mod tests {
         let helper_uri = "file:///workspace/library/Helper.groovy";
         let helper = "package library\nclass Helper {}\n";
         let app_uri = "file:///workspace/app/App.groovy";
-        let app = "package app\nclass App { def run() { Hel } }\n";
+        let app = "package app\nclass App { def run() { def local = 1; Hel } }\n";
         let mut index = WorkspaceIndex::default();
         index.update_source(helper_uri, helper, PositionEncoding::Utf16).unwrap();
         index.update_source(app_uri, app, PositionEncoding::Utf16).unwrap();
@@ -3404,6 +3372,10 @@ mod tests {
             .find(|item| item["label"] == "Helper").expect("workspace class completion");
         assert_eq!(item["additionalTextEdits"][0]["newText"], "import library.Helper\n");
         assert_eq!(item["additionalTextEdits"][0]["range"]["start"]["line"], 1);
+        let local = completion["items"].as_array().unwrap().iter()
+            .find(|item| item["label"] == "local").expect("local variable completion");
+        assert!(local["sortText"].as_str().unwrap().starts_with("0-"));
+        assert!(item["sortText"].as_str().unwrap().starts_with("2-"));
 
         let import_source = "package app\nimport library.He";
         let import_cursor = import_source.lines().nth(1).unwrap().encode_utf16().count();
