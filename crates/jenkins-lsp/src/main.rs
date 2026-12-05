@@ -1991,6 +1991,75 @@ fn groovy_definition_with_knowledge(
     json!([{"uri":symbol_uri, "range":lsp_range(&symbol.range)}])
 }
 
+fn groovy_type_definition(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+) -> Value {
+    let Some(model) = semantic_model(index, uri, text) else { return json!([]); };
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition { line: line as u32, character: character as u32 },
+        PositionEncoding::Utf16,
+    );
+
+    let type_name = if let Some(symbol) = model.declaration_at(byte_offset) {
+        if symbol.kind == SymbolKind::Class {
+            symbol.qualified_name.clone().or_else(|| Some(symbol.name.clone()))
+        } else {
+            symbol.type_name.clone()
+        }
+    } else if let Some(reference) = model.reference_at(byte_offset) {
+        if reference.kind == groovy_analysis::ReferenceKind::Type {
+            Some(reference.name.clone())
+        } else if let Some(symbol_id) = reference.resolved_symbol {
+            model.symbol(symbol_id).and_then(|symbol| symbol.type_name.clone())
+        } else if let Some(
+            groovy_analysis::MemberResolution::Resolved(members)
+        ) = &reference.external_resolution {
+            if members.len() == 1 { members[0].type_name.clone() } else { None }
+        } else {
+            reference.receiver_type.clone()
+        }
+    } else {
+        None
+    };
+    let Some(type_name) = type_name else { return json!([]); };
+    let normalized = type_name.trim()
+        .trim_end_matches("[]")
+        .split('<').next().unwrap_or_default()
+        .trim()
+        .trim_start_matches('?')
+        .trim();
+    if normalized.is_empty() || matches!(normalized, "def" | "var" | "Object" | "java.lang.Object" | "void" | "null") {
+        return json!([]);
+    }
+
+    let mut candidates = if normalized.contains('.') {
+        index.find_qualified_class(normalized)
+    } else if let Some(import) = model.imports.iter().find(|import| import.name == normalized) {
+        index.find_qualified_class(&import.qualified_name)
+    } else {
+        let same_package = model.package_name.as_deref()
+            .map(|package| format!("{package}.{normalized}"));
+        let mut found = same_package.as_deref()
+            .map(|name| index.find_qualified_class(name))
+            .unwrap_or_default();
+        if found.is_empty() {
+            found = index.find_classes(normalized);
+        }
+        found
+    };
+    if candidates.len() != 1 { return json!([]); }
+    let candidate = candidates.pop().unwrap();
+    json!([{
+        "uri": candidate.uri,
+        "range": lsp_range(&candidate.symbol.range)
+    }])
+}
+
 fn groovy_workspace_symbols<'a>(
     indexes: impl IntoIterator<Item = &'a WorkspaceIndex>,
     query: &str,
@@ -3191,6 +3260,17 @@ fn handle_request(
                 groovy_rename(workspace_index, uri, text, line, character, new_name)
             } else {
                 Value::Null
+            }
+        }
+        "textDocument/typeDefinition" => {
+            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+            let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            if is_groovy_document_uri(uri) {
+                groovy_type_definition(workspace_index, uri, text, line, character)
+            } else {
+                json!([])
             }
         }
         "textDocument/definition" => {
