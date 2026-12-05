@@ -1359,8 +1359,7 @@ impl Builder<'_> {
                     let (owner, imported_name) = if wildcard {
                         (binding.qualified_name.as_str(), "")
                     } else {
-                        let Some((owner, member)) = binding.qualified_name.rsplit_once('.')
-                        else {
+                        let Some((owner, member)) = binding.qualified_name.rsplit_once('.') else {
                             return Vec::new();
                         };
                         (owner, member)
