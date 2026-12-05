@@ -1991,6 +1991,45 @@ fn groovy_definition_with_knowledge(
     json!([{"uri":symbol_uri, "range":lsp_range(&symbol.range)}])
 }
 
+fn groovy_workspace_symbols<'a>(
+    indexes: impl IntoIterator<Item = &'a WorkspaceIndex>,
+    query: &str,
+    limit: usize,
+) -> Value {
+    let query = query.trim().to_lowercase();
+    let mut symbols = Vec::new();
+    for index in indexes {
+        for (uri, model) in index.documents() {
+            for symbol in model.document_symbols() {
+                let qualified_name = symbol.qualified_name.as_deref().unwrap_or(&symbol.name);
+                let searchable = format!(
+                    "{} {} {}",
+                    symbol.name,
+                    qualified_name,
+                    symbol.container.as_deref().unwrap_or_default()
+                ).to_lowercase();
+                if !query.is_empty() && !searchable.contains(&query) { continue; }
+                let mut item = json!({
+                    "name": symbol.name,
+                    "kind": document_symbol_kind(symbol.kind),
+                    "location": {"uri": uri, "range": lsp_range(&symbol.range)}
+                });
+                if let Some(container) = symbol.container.as_deref() {
+                    item["containerName"] = json!(container);
+                }
+                if let Some(qualified_name) = symbol.qualified_name.as_deref() {
+                    item["detail"] = json!(qualified_name);
+                }
+                symbols.push((qualified_name.to_lowercase(), uri.to_owned(), symbol.range.bytes.start, item));
+            }
+        }
+    }
+    symbols.sort_by(|left, right| left.0.cmp(&right.0)
+        .then_with(|| left.1.cmp(&right.1))
+        .then_with(|| left.2.cmp(&right.2)));
+    json!(symbols.into_iter().take(limit).map(|(_, _, _, item)| item).collect::<Vec<_>>())
+}
+
 fn groovy_document_symbols(index: &WorkspaceIndex, uri: &str, text: &str) -> Value {
     let Some(model) = semantic_model(index, uri, text) else { return json!([]); };
     let symbols = model.document_symbols().into_iter().map(|symbol| {
@@ -2807,6 +2846,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         runtime: runtime.as_ref(),
                         documents: &documents,
                         workspace_index,
+                        workspace_indexes: &workspace_indexes,
                         workspace_roots: &active_roots,
                         index_ready,
                         pending_events,
@@ -2986,6 +3026,7 @@ struct RequestContext<'a> {
     runtime: Option<&'a Runtime>,
     documents: &'a HashMap<String, String>,
     workspace_index: &'a WorkspaceIndex,
+    workspace_indexes: &'a WorkspaceIndexes,
     workspace_roots: &'a [PathBuf],
     index_ready: bool,
     pending_events: usize,
@@ -3001,6 +3042,7 @@ fn handle_request(
         runtime,
         documents,
         workspace_index,
+        workspace_indexes,
         workspace_roots,
         index_ready,
         pending_events,
@@ -3174,6 +3216,16 @@ fn handle_request(
                 definition(runtime, word)
             }
         }
+        "workspace/symbol" => {
+            let query = request.params.get("query").and_then(Value::as_str).unwrap_or("");
+            let limit = request.params.get("limit").and_then(Value::as_u64)
+                .unwrap_or(200).clamp(1, 1_000) as usize;
+            groovy_workspace_symbols(
+                workspace_indexes.indexes.values().chain(std::iter::once(&workspace_indexes.fallback)),
+                query,
+                limit,
+            )
+        }
         "textDocument/documentSymbol" => {
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
@@ -3214,6 +3266,7 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
             "referencesProvider": true,
             "renameProvider": {"prepareProvider": true},
             "documentSymbolProvider": true,
+            "workspaceSymbolProvider": {"resolveProvider": false},
             "workspace": {"workspaceFolders": {"supported": true, "changeNotifications": true}},
             "positionEncoding": "utf-16"
         },
@@ -3375,6 +3428,54 @@ mod tests {
         manifest["checksums"][package_path] = json!(digest);
         fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
         (Runtime::open(&package).unwrap(), package)
+    }
+
+    #[test]
+    fn workspace_symbols_search_all_indexes_and_keep_duplicate_qualified_names_distinct() {
+        let mut first = WorkspaceIndex::default();
+        let mut second = WorkspaceIndex::default();
+        first.update_source("file:///workspace/one/Service.groovy",
+            "package app.one\nclass Service { String endpoint; void start() {} }",
+            PositionEncoding::Utf16).unwrap();
+        second.update_source("file:///workspace/two/Service.groovy",
+            "package app.two\nclass Service { String endpoint; void stop() {} }",
+            PositionEncoding::Utf16).unwrap();
+
+        let all = groovy_workspace_symbols([&first, &second], "", 200);
+        let all = all.as_array().unwrap();
+        assert!(all.iter().any(|item| item["name"] == "start"));
+        assert!(all.iter().any(|item| item["name"] == "stop"));
+        let services = all.iter().filter(|item| item["name"] == "Service").collect::<Vec<_>>();
+        assert_eq!(services.len(), 2);
+        assert_ne!(services[0]["location"]["uri"], services[1]["location"]["uri"]);
+        assert!(services.iter().all(|item| item["detail"].as_str().unwrap().starts_with("app.")));
+
+        let partial = groovy_workspace_symbols([&first, &second], "APP.ONE.SER", 200);
+        let partial = partial.as_array().unwrap();
+        assert!(!partial.is_empty());
+        assert!(partial.iter().any(|item| item["name"] == "Service"));
+        assert!(partial.iter().all(|item| {
+            item["location"]["uri"] == "file:///workspace/one/Service.groovy"
+        }));
+        assert!(groovy_workspace_symbols([&first, &second], "not-found", 200).as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn workspace_symbols_follow_incremental_updates_and_result_limits() {
+        let mut index = WorkspaceIndex::default();
+        let first_uri = "file:///workspace/First.groovy";
+        let second_uri = "file:///workspace/Second.groovy";
+        index.update_source(first_uri, "class First {}", PositionEncoding::Utf16).unwrap();
+        index.update_source(second_uri, "class Second {}", PositionEncoding::Utf16).unwrap();
+
+        assert_eq!(groovy_workspace_symbols([&index], "", 1).as_array().unwrap().len(), 1);
+        index.update_source(second_uri, "class Renamed {}", PositionEncoding::Utf16).unwrap();
+        assert!(groovy_workspace_symbols([&index], "Second", 10).as_array().unwrap().is_empty());
+        assert_eq!(groovy_workspace_symbols([&index], "Renamed", 10).as_array().unwrap().len(), 1);
+        index.remove(first_uri);
+        let remaining = groovy_workspace_symbols([&index], "", 10);
+        assert_eq!(remaining.as_array().unwrap().len(), 1);
+        assert_eq!(remaining[0]["name"], "Renamed");
     }
 
     #[test]
