@@ -3593,6 +3593,7 @@ mod tests {
         let config = WorkspaceScanConfig {
             max_files: 10,
             max_file_bytes: 128,
+            max_total_bytes: 1024,
             include: vec![".groovy".into(), "Jenkinsfile".into()],
             exclude: vec!["generated".into()],
         };
@@ -3618,6 +3619,7 @@ mod tests {
             WorkspaceScanConfig {
                 max_files: 10,
                 max_file_bytes: 1024,
+                max_total_bytes: 4096,
                 include: vec![".groovy".into(), "Jenkinsfile".into()],
                 exclude: Vec::new(),
             },
