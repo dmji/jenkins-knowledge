@@ -1,5 +1,5 @@
 use crossbeam_channel::RecvTimeoutError;
-use groovy_analysis::{index_classpath, ExternalMember, KnowledgePackageIndex, SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
+use groovy_analysis::{index_classpath, ExternalMember, GroovyVersion, KnowledgePackageIndex, SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
 use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxNode, SyntaxRange, TextPosition};
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
@@ -56,6 +56,9 @@ fn configure_java_classpath(
     workspace_roots: &[PathBuf],
     connection: &Connection,
 ) {
+    if let Some(version) = settings.get("groovyVersion").and_then(Value::as_str).and_then(GroovyVersion::parse) {
+        workspace_index.set_groovy_version(version);
+    }
     let paths = settings.get("javaClasspath").and_then(Value::as_array)
         .into_iter().flatten().filter_map(Value::as_str)
         .flat_map(|path| {
