@@ -3360,7 +3360,7 @@ mod tests {
         let helper_uri = "file:///workspace/library/Helper.groovy";
         let helper = "package library\nclass Helper {}\n";
         let app_uri = "file:///workspace/app/App.groovy";
-        let app = "package app\nclass App { def run() { def local = 1; Hel } }\n";
+        let app = "package app\nclass App { def run() { def HelloLocal = 1; Hel } }\n";
         let mut index = WorkspaceIndex::default();
         index.update_source(helper_uri, helper, PositionEncoding::Utf16).unwrap();
         index.update_source(app_uri, app, PositionEncoding::Utf16).unwrap();
@@ -3374,7 +3374,7 @@ mod tests {
         assert_eq!(item["additionalTextEdits"][0]["newText"], "import library.Helper\n");
         assert_eq!(item["additionalTextEdits"][0]["range"]["start"]["line"], 1);
         let local = completion["items"].as_array().unwrap().iter()
-            .find(|item| item["label"] == "local").expect("local variable completion");
+            .find(|item| item["label"] == "HelloLocal").expect("local variable completion");
         assert!(local["sortText"].as_str().unwrap().starts_with("0-"));
         assert!(item["sortText"].as_str().unwrap().starts_with("2-"));
 
