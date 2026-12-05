@@ -3386,6 +3386,15 @@ mod tests {
         assert!(import_completion["items"].as_array().unwrap().iter().any(|item| {
             item["label"] == "library.Helper" && item["insertText"] == "library.Helper"
         }));
+
+        let already_imported = "package app\nimport library.Helper\nclass App { def run() { Hel } }\n";
+        let already_cursor = already_imported.lines().nth(2).unwrap().find("Hel").unwrap() + 3;
+        let existing = groovy_completion_with_knowledge(
+            &index, app_uri, already_imported, 2, already_cursor, false,
+        );
+        let existing_item = existing["items"].as_array().unwrap().iter()
+            .find(|item| item["label"] == "Helper").expect("existing import completion");
+        assert!(existing_item.get("additionalTextEdits").is_none());
     }
 
     #[test]
