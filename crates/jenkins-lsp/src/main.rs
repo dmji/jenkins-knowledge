@@ -3852,6 +3852,54 @@ mod tests {
     }
 
     #[test]
+    fn gdk_extensions_support_hover_definition_references_completion_and_signature_help() {
+        let uri = "file:///workspace/GdkConsumer.groovy";
+        let text = "List<String> names = []\ndef matches = names.findAll { it }\ndef value = 'abc'\ndef reversed = value.reverse()\n";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(uri, text, PositionEncoding::Utf16).unwrap();
+
+        let find_all_character = text.lines().nth(1).unwrap().find("findAll").unwrap() + 2;
+        let hover = groovy_hover(&index, uri, text, 1, find_all_character);
+        assert!(hover["contents"]["value"].as_str().unwrap().contains("Groovy GDK extension method"));
+        let definition = groovy_definition(&index, uri, text, 1, find_all_character);
+        assert!(definition[0]["uri"].as_str().unwrap().contains("DefaultGroovyMethods.java"));
+
+        let references = groovy_references(
+            &index,
+            uri,
+            text,
+            1,
+            find_all_character,
+            true,
+        );
+        assert_eq!(references.as_array().unwrap().len(), 2);
+
+        let completion_text = "def value = 'abc'\nvalue.re\n";
+        let completion_uri = "file:///workspace/GdkCompletion.groovy";
+        index.update_source(completion_uri, completion_text, PositionEncoding::Utf16).unwrap();
+        let completion_character = completion_text.lines().nth(1).unwrap().len();
+        let completion = groovy_completion(
+            &index,
+            completion_uri,
+            completion_text,
+            1,
+            completion_character,
+        );
+        assert!(completion["items"].as_array().unwrap().iter().any(|item| item["label"] == "reverse"));
+
+        let call_text = "File file = new File('example.txt')\nfile.getText('UTF-8'\n";
+        let signature = groovy_signature_help(
+            &index,
+            call_text,
+            1,
+            call_text.lines().nth(1).unwrap().len(),
+        );
+        assert!(signature["signatures"].as_array().unwrap().iter().any(|item| {
+            item["documentation"]["value"].as_str().unwrap().contains("Groovy GDK extension method")
+        }));
+    }
+
+    #[test]
     fn exposes_collection_completeness_without_changing_symbol_confidence() {
         let runtime = fixture_runtime("fixture");
         let collection = collection_outcome(Some(&runtime));
