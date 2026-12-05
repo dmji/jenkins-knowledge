@@ -4060,6 +4060,28 @@ mod tests {
 
 
     #[test]
+    fn groovy_call_context_uses_nested_ast_calls_and_named_arguments() {
+        let source = "deployApp('staging', retry(3, 4), options: [:])";
+        let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
+
+        let nested_cursor = source.find("4").unwrap() + 1;
+        let nested = groovy_call_context(
+            &document, source, 0, source[..nested_cursor].encode_utf16().count(),
+        ).unwrap();
+        assert_eq!(nested.0, "retry");
+        assert_eq!(nested.2, 1);
+        assert_eq!(nested.3, None);
+
+        let named_cursor = source.find("[:]").unwrap() + 1;
+        let outer = groovy_call_context(
+            &document, source, 0, source[..named_cursor].encode_utf16().count(),
+        ).unwrap();
+        assert_eq!(outer.0, "deployApp");
+        assert_eq!(outer.2, 2);
+        assert_eq!(outer.3.as_deref(), Some("options"));
+    }
+
+    #[test]
     fn knowledge_package_drives_shared_library_semantics_and_source_definition() {
         let (runtime, package) = fixture_runtime_with_shared_source();
         let uri = "file:///workspace/Jenkinsfile";
