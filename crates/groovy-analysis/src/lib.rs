@@ -2296,6 +2296,14 @@ impl WorkspaceIndex {
         self.gdk_index.set_version(version);
     }
 
+    pub fn materialize_gdk_definition_stub(
+        &self,
+        root: &std::path::Path,
+        member: &ExternalMember,
+    ) -> Result<Option<(std::path::PathBuf, u32)>, String> {
+        self.gdk_index.materialize_definition_stub(root, member)
+    }
+
     pub fn add_extension_method(&mut self, method: ExtensionMethod) {
         self.gdk_index.add_extension_method(method);
     }
