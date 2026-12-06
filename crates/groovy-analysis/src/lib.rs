@@ -1986,13 +1986,13 @@ impl Builder<'_> {
                     "resolveStrategy" => {
                         context.strategy =
                             match self.node_text(right).rsplit('.').next().unwrap_or_default() {
-                            "OWNER_FIRST" => closure::ClosureResolveStrategy::OwnerFirst,
-                            "DELEGATE_FIRST" => closure::ClosureResolveStrategy::DelegateFirst,
-                            "OWNER_ONLY" => closure::ClosureResolveStrategy::OwnerOnly,
-                            "DELEGATE_ONLY" => closure::ClosureResolveStrategy::DelegateOnly,
-                            "TO_SELF" => closure::ClosureResolveStrategy::ToSelf,
-                            _ => closure::ClosureResolveStrategy::Unknown,
-                        };
+                                "OWNER_FIRST" => closure::ClosureResolveStrategy::OwnerFirst,
+                                "DELEGATE_FIRST" => closure::ClosureResolveStrategy::DelegateFirst,
+                                "OWNER_ONLY" => closure::ClosureResolveStrategy::OwnerOnly,
+                                "DELEGATE_ONLY" => closure::ClosureResolveStrategy::DelegateOnly,
+                                "TO_SELF" => closure::ClosureResolveStrategy::ToSelf,
+                                _ => closure::ClosureResolveStrategy::Unknown,
+                            };
                     }
                     _ => {}
                 }
