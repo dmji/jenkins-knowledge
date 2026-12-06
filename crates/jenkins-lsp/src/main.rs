@@ -1095,8 +1095,9 @@ fn groovy_import_edit(text: &str, model: &SemanticModel, symbol: &Symbol) -> Opt
         package_end.unwrap_or(0)
     };
     let position = completion_position(text, insertion);
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let prefix = if insertion == text.len() && !text.is_empty() && !text.ends_with('\n') {
-        "\n"
+        newline
     } else {
         ""
     };
@@ -1105,7 +1106,7 @@ fn groovy_import_edit(text: &str, model: &SemanticModel, symbol: &Symbol) -> Opt
             "start": {"line": position.line, "character": position.character},
             "end": {"line": position.line, "character": position.character}
         },
-        "newText": format!("{prefix}import {qualified_name}\n")
+        "newText": format!("{prefix}import {qualified_name}{newline}")
     }))
 }
 
