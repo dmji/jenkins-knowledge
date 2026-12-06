@@ -4396,12 +4396,18 @@ mod tests {
             "package demo.types\r\nclass Other {}\r\n",
             PositionEncoding::Utf16,
         ).unwrap();
-        let source = "package demo.app\r\nimport demo.types.Widget as W\r\n\r\n// keep this comment\r\nclass Use { Other value }\r\n";
+        let source = "package demo.app\r\nimport demo.types.Widget as W\r\n\r\n// keep this comment\r\nclass Use { String label = \"😀\"; Other value }\r\n";
         index.update_source(source_uri, source, PositionEncoding::Utf16).unwrap();
 
         let diagnostics = groovy_missing_import_diagnostics(&index, source_uri, source);
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0]["code"], "groovy.missing-import");
+        let use_line = source.lines().nth(4).unwrap();
+        let expected_utf16_column = use_line[..use_line.find("Other").unwrap()].encode_utf16().count();
+        assert_eq!(
+            diagnostics[0]["range"]["start"]["character"],
+            expected_utf16_column as u64
+        );
         let actions = groovy_code_actions(
             &index,
             source_uri,
