@@ -2208,6 +2208,139 @@ fn groovy_document_highlights(
     highlights
 }
 
+fn groovy_organize_imports_edit(text: &str, model: &SemanticModel) -> Option<Value> {
+    if model.imports.len() < 2 {
+        return None;
+    }
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut imports = model.imports.iter().collect::<Vec<_>>();
+    imports.sort_by_key(|import| import.range.bytes.start);
+
+    let mut lines = Vec::with_capacity(imports.len());
+    let mut block_start = None;
+    let mut block_end = None;
+    for import in imports {
+        let start = import.range.bytes.start;
+        let line_start = text.get(..start)?.rfind('\n').map_or(0, |offset| offset + 1);
+        let newline_at = text.get(start..)?.find('\n').map(|offset| start + offset);
+        let line_end = newline_at.map_or(text.len(), |offset| offset + 1);
+        let line = text.get(line_start..newline_at.unwrap_or(text.len()))?;
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if !line.trim_start().starts_with("import ")
+            || line.contains("//")
+            || line.contains("/*")
+            || line.contains("*/")
+        {
+            return None;
+        }
+        if block_end.is_some_and(|previous_end| previous_end != line_start) {
+            return None;
+        }
+        block_start.get_or_insert(line_start);
+        block_end = Some(line_end);
+        lines.push(line.to_owned());
+    }
+    let mut sorted = lines.clone();
+    sorted.sort();
+    if sorted == lines {
+        return None;
+    }
+    let block_start = block_start?;
+    let block_end = block_end?;
+    let has_trailing_newline = text.get(..block_end)?.ends_with('\n');
+    let mut new_text = sorted.join(newline);
+    if has_trailing_newline {
+        new_text.push_str(newline);
+    }
+    let range = SyntaxRange::new(block_start..block_end, text, PositionEncoding::Utf16);
+    Some(json!({
+        "range": lsp_range(&range),
+        "newText": new_text
+    }))
+}
+
+fn groovy_code_actions(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    version: Option<i64>,
+    params: &Value,
+) -> Value {
+    let Some(version) = version else {
+        return json!([]);
+    };
+    let Some(model) = semantic_model(index, uri, text) else {
+        return json!([]);
+    };
+    let diagnostics = params
+        .pointer("/context/diagnostics")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut actions = Vec::new();
+    let mut imported = HashSet::new();
+    for diagnostic in diagnostics {
+        if diagnostic.get("code").and_then(Value::as_str) != Some("groovy.missing-import") {
+            continue;
+        }
+        let Some(reference) = model.references.iter().find(|reference| {
+            reference.kind == groovy_analysis::ReferenceKind::Type
+                && lsp_range(&reference.range) == diagnostic["range"]
+        }) else {
+            continue;
+        };
+        let classes = index.find_classes(&reference.name);
+        if classes.len() != 1 {
+            continue;
+        }
+        let class = &classes[0];
+        let Some(qualified_name) = class.symbol.qualified_name.as_deref() else {
+            continue;
+        };
+        if !imported.insert(qualified_name.to_owned()) {
+            continue;
+        }
+        let Some(edit) = groovy_import_edit(text, &model, &class.symbol) else {
+            continue;
+        };
+        actions.push(json!({
+            "title": format!("Add import {qualified_name}"),
+            "kind": "quickfix",
+            "diagnostics": [diagnostic],
+            "isPreferred": true,
+            "edit": {
+                "documentChanges": [{
+                    "textDocument": {"uri": uri, "version": version},
+                    "edits": [edit]
+                }]
+            }
+        }));
+    }
+
+    let only = params
+        .pointer("/context/only")
+        .and_then(Value::as_array);
+    let allow_organize = only.is_none_or(|kinds| {
+        kinds.is_empty()
+            || kinds.iter().any(|kind| kind.as_str() == Some("source.organizeImports"))
+    });
+    if allow_organize {
+        if let Some(edit) = groovy_organize_imports_edit(text, &model) {
+            actions.push(json!({
+                "title": "Sort imports",
+                "kind": "source.organizeImports",
+                "edit": {
+                    "documentChanges": [{
+                        "textDocument": {"uri": uri, "version": version},
+                        "edits": [edit]
+                    }]
+                }
+            }));
+        }
+    }
+    Value::Array(actions)
+}
+
 fn groovy_prepare_rename(
     index: &WorkspaceIndex,
     uri: &str,
