@@ -1561,7 +1561,7 @@ fn groovy_hover_with_knowledge(
             )}});
         }
         if let Some(member) = members.first() {
-            if let Some((_, symbol)) = workspace_symbol_for_member(index, member) {
+            if workspace_symbol_for_member(index, member).is_some() {
                 let signature = member.signature.as_deref().unwrap_or(&member.name);
                 let heading = if member.kind.is_callable() {
                     "Groovy method"
