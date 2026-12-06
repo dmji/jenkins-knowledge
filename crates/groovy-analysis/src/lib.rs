@@ -556,12 +556,19 @@ pub struct Scope {
     pub symbols: Vec<usize>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReferenceAccess {
+    Read,
+    Write,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Reference {
     pub name: String,
     pub kind: ReferenceKind,
     pub range: SyntaxRange,
     pub scope_id: usize,
+    pub access: ReferenceAccess,
     pub resolved_symbol: Option<usize>,
     pub candidates: Vec<usize>,
     pub argument_count: Option<usize>,
@@ -1483,6 +1490,11 @@ impl Builder<'_> {
                 kind,
                 range: node.range.clone(),
                 scope_id,
+                access: if self.is_write_access(node_id) {
+                    ReferenceAccess::Write
+                } else {
+                    ReferenceAccess::Read
+                },
                 resolved_symbol,
                 candidates,
                 argument_count,
@@ -1622,14 +1634,20 @@ impl Builder<'_> {
     }
 
     fn is_write_access(&self, node_id: usize) -> bool {
-        let Some(field_access) = self.nodes[node_id].parent else {
+        let Some(parent) = self.nodes[node_id].parent else {
             return false;
         };
-        let Some(assignment) = self.nodes[field_access].parent else {
+        if self.nodes[parent].kind == "assignment_expression" {
+            return self.nodes[node_id].field_name.as_deref() == Some("left");
+        }
+        if self.nodes[parent].kind != "field_access"
+            || self.nodes[parent].field_name.as_deref() != Some("left")
+        {
             return false;
-        };
-        self.nodes[assignment].kind == "assignment_expression"
-            && self.nodes[field_access].field_name.as_deref() == Some("left")
+        }
+        self.nodes[parent]
+            .parent
+            .is_some_and(|assignment| self.nodes[assignment].kind == "assignment_expression")
     }
 
     fn resolve_constructor(
