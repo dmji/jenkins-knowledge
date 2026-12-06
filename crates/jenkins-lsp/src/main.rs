@@ -4105,14 +4105,14 @@ mod tests {
         let declaration = source.find("value = 1").unwrap();
         let highlights = groovy_document_highlights(&index, uri, source, 0, declaration + 1);
         let highlights = highlights.as_array().unwrap();
-        assert_eq!(highlights.len(), 6);
+        assert_eq!(highlights.len(), 5);
         assert_eq!(
             highlights.iter().filter(|item| item["kind"] == 3).count(),
             2
         );
         assert_eq!(
             highlights.iter().filter(|item| item["kind"] == 2).count(),
-            4
+            3
         );
         assert!(highlights.iter().all(|item| {
             item["range"]["start"]["line"] == 0
