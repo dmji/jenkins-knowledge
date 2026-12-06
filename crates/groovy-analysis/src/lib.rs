@@ -2934,11 +2934,15 @@ mod tests {
         assert_eq!(child_type[0].super_class.as_deref(), Some("Base<String>"));
         assert_eq!(child_type[0].type_parameters.len(), 0);
 
-        assert!(matches!(
-            resolve_members(&index, "demo.Child", "getValue", Some(false)),
-            MemberResolution::Resolved(members)
-                if members.len() == 1 && members[0].type_name.as_deref() == Some("String")
-        ));
+        let inherited_getter = resolve_members(&index, "demo.Child", "getValue", Some(false));
+        assert!(
+            matches!(
+                &inherited_getter,
+                MemberResolution::Resolved(members)
+                    if members.len() == 1 && members[0].type_name.as_deref() == Some("String")
+            ),
+            "unexpected inherited getter resolution: {inherited_getter:?}"
+        );
         assert!(matches!(
             resolve_members(&index, "demo.Child", "version", Some(true)),
             MemberResolution::Resolved(members)
