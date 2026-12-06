@@ -30,11 +30,17 @@ pub struct ClosureReceiver {
 
 impl ClosureReceiver {
     pub fn known(type_name: impl Into<String>) -> Self {
-        Self { type_name: Some(type_name.into()), statically_known: true }
+        Self {
+            type_name: Some(type_name.into()),
+            statically_known: true,
+        }
     }
 
     pub fn unknown() -> Self {
-        Self { type_name: None, statically_known: false }
+        Self {
+            type_name: None,
+            statically_known: false,
+        }
     }
 
     fn members(
@@ -64,8 +70,12 @@ pub struct ClosureContext {
 impl ClosureContext {
     pub fn resolution_order(&self) -> &[ClosureReceiverKind] {
         match self.strategy {
-            ClosureResolveStrategy::OwnerFirst => &[ClosureReceiverKind::Owner, ClosureReceiverKind::Delegate],
-            ClosureResolveStrategy::DelegateFirst => &[ClosureReceiverKind::Delegate, ClosureReceiverKind::Owner],
+            ClosureResolveStrategy::OwnerFirst => {
+                &[ClosureReceiverKind::Owner, ClosureReceiverKind::Delegate]
+            }
+            ClosureResolveStrategy::DelegateFirst => {
+                &[ClosureReceiverKind::Delegate, ClosureReceiverKind::Owner]
+            }
             ClosureResolveStrategy::OwnerOnly => &[ClosureReceiverKind::Owner],
             ClosureResolveStrategy::DelegateOnly => &[ClosureReceiverKind::Delegate],
             // A closure's own members are not currently indexed, so TO_SELF
@@ -117,7 +127,13 @@ pub fn resolve_closure_member(
         match resolution {
             MemberResolution::Resolved(members) if !members.is_empty() => {
                 return ClosureMemberResolution::Resolved(
-                    members.into_iter().map(|member| ClosureMember { member, receiver: *receiver_kind }).collect()
+                    members
+                        .into_iter()
+                        .map(|member| ClosureMember {
+                            member,
+                            receiver: *receiver_kind,
+                        })
+                        .collect()
                 );
             }
             MemberResolution::Ambiguous(members) => {
@@ -134,7 +150,10 @@ pub fn resolve_closure_member(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ExternalType, ExternalTypeKind, MemberVisibility, Parameter, PositionEncoding, SemanticModel, SymbolKind};
+    use crate::{
+        ExternalType, ExternalTypeKind, MemberVisibility, Parameter, PositionEncoding,
+        SemanticModel, SymbolKind,
+    };
     use groovy_syntax::GroovyDocument;
     use std::collections::HashMap;
 
@@ -153,13 +172,38 @@ mod tests {
             declaring_type: owner.into(),
             type_name: Some("String".into()),
             signature: Some("deploy(String)".into()),
-            parameters: vec![Parameter { name: "target".into(), type_name: Some("String".into()), required: true, varargs: false }],
+            parameters: vec![Parameter {
+                name: "target".into(),
+                type_name: Some("String".into()),
+                required: true,
+                varargs: false,
+            }],
             visibility: MemberVisibility::Public,
             is_static: false,
         };
         Provider(HashMap::from([
-            ("Owner".into(), ExternalType { qualified_name: "Owner".into(), kind: ExternalTypeKind::Class, super_class: None, interfaces: Vec::new(), type_parameters: Vec::new(), members: vec![member("Owner")] }),
-            ("Delegate".into(), ExternalType { qualified_name: "Delegate".into(), kind: ExternalTypeKind::Class, super_class: None, interfaces: Vec::new(), type_parameters: Vec::new(), members: vec![member("Delegate")] }),
+            (
+                "Owner".into(),
+                ExternalType {
+                    qualified_name: "Owner".into(),
+                    kind: ExternalTypeKind::Class,
+                    super_class: None,
+                    interfaces: Vec::new(),
+                    type_parameters: Vec::new(),
+                    members: vec![member("Owner")],
+                },
+            ),
+            (
+                "Delegate".into(),
+                ExternalType {
+                    qualified_name: "Delegate".into(),
+                    kind: ExternalTypeKind::Class,
+                    super_class: None,
+                    interfaces: Vec::new(),
+                    type_parameters: Vec::new(),
+                    members: vec![member("Delegate")],
+                },
+            ),
         ]))
     }
 
@@ -177,19 +221,40 @@ mod tests {
         let source = "class Build { def run() { def action = { String target -> target } } }";
         let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
         let model = SemanticModel::analyze(&document);
-        let parameter = model.symbols.iter().find(|symbol| symbol.name == "target").unwrap();
+        let parameter = model
+            .symbols
+            .iter()
+            .find(|symbol| symbol.name == "target")
+            .unwrap();
         assert_eq!(parameter.kind, SymbolKind::Parameter);
         assert_eq!(parameter.type_name.as_deref(), Some("String"));
-        assert_eq!(model.scopes[parameter.scope_id].kind, crate::ScopeKind::Closure);
+        assert_eq!(
+            model.scopes[parameter.scope_id].kind,
+            crate::ScopeKind::Closure
+        );
     }
 
     #[test]
     fn owner_first_and_delegate_first_preserve_resolution_provenance() {
         let provider = provider();
-        let owner = resolve_closure_member(&provider, &context(ClosureResolveStrategy::OwnerFirst), "deploy", Some(false));
-        let delegate = resolve_closure_member(&provider, &context(ClosureResolveStrategy::DelegateFirst), "deploy", Some(false));
-        let ClosureMemberResolution::Resolved(owner) = owner else { panic!("expected owner resolution") };
-        let ClosureMemberResolution::Resolved(delegate) = delegate else { panic!("expected delegate resolution") };
+        let owner = resolve_closure_member(
+            &provider,
+            &context(ClosureResolveStrategy::OwnerFirst),
+            "deploy",
+            Some(false),
+        );
+        let delegate = resolve_closure_member(
+            &provider,
+            &context(ClosureResolveStrategy::DelegateFirst),
+            "deploy",
+            Some(false),
+        );
+        let ClosureMemberResolution::Resolved(owner) = owner else {
+            panic!("expected owner resolution")
+        };
+        let ClosureMemberResolution::Resolved(delegate) = delegate else {
+            panic!("expected delegate resolution")
+        };
         assert_eq!(owner[0].receiver, ClosureReceiverKind::Owner);
         assert_eq!(delegate[0].receiver, ClosureReceiverKind::Delegate);
     }
@@ -197,8 +262,18 @@ mod tests {
     #[test]
     fn owner_only_and_delegate_only_do_not_fall_back() {
         let provider = provider();
-        let owner_only = resolve_closure_member(&provider, &context(ClosureResolveStrategy::OwnerOnly), "missing", Some(false));
-        let delegate_only = resolve_closure_member(&provider, &context(ClosureResolveStrategy::DelegateOnly), "missing", Some(false));
+        let owner_only = resolve_closure_member(
+            &provider,
+            &context(ClosureResolveStrategy::OwnerOnly),
+            "missing",
+            Some(false),
+        );
+        let delegate_only = resolve_closure_member(
+            &provider,
+            &context(ClosureResolveStrategy::DelegateOnly),
+            "missing",
+            Some(false),
+        );
         assert_eq!(owner_only, ClosureMemberResolution::Unknown);
         assert_eq!(delegate_only, ClosureMemberResolution::Unknown);
     }
@@ -208,12 +283,26 @@ mod tests {
         let provider = provider();
         let mut dynamic = context(ClosureResolveStrategy::DelegateFirst);
         dynamic.delegate = ClosureReceiver::unknown();
-        assert_eq!(resolve_closure_member(&provider, &dynamic, "deploy", Some(false)), ClosureMemberResolution::Unknown);
+        assert_eq!(
+            resolve_closure_member(&provider, &dynamic, "deploy", Some(false)),
+            ClosureMemberResolution::Unknown
+        );
 
         let mut dynamic_owner = context(ClosureResolveStrategy::OwnerFirst);
         dynamic_owner.owner = ClosureReceiver::unknown();
-        assert_eq!(resolve_closure_member(&provider, &dynamic_owner, "deploy", Some(false)), ClosureMemberResolution::Unknown);
+        assert_eq!(
+            resolve_closure_member(&provider, &dynamic_owner, "deploy", Some(false)),
+            ClosureMemberResolution::Unknown
+        );
 
-        assert_eq!(resolve_closure_member(&provider, &context(ClosureResolveStrategy::ToSelf), "deploy", Some(false)), ClosureMemberResolution::Unknown);
+        assert_eq!(
+            resolve_closure_member(
+                &provider,
+                &context(ClosureResolveStrategy::ToSelf),
+                "deploy",
+                Some(false)
+            ),
+            ClosureMemberResolution::Unknown
+        );
     }
 }
