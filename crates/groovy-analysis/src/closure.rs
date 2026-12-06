@@ -94,7 +94,6 @@ impl ClosureContext {
     }
 }
 
-
 /// Semantic receiver and strategy information for one closure expression.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ClosureSemanticContext {
