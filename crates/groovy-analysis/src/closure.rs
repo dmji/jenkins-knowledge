@@ -133,15 +133,24 @@ pub fn resolve_closure_member(
                             member,
                             receiver: *receiver_kind,
                         })
-                        .collect()
+                        .collect(),
                 );
             }
             MemberResolution::Ambiguous(members) => {
                 return ClosureMemberResolution::Ambiguous(
-                    members.into_iter().map(|member| ClosureMember { member, receiver: *receiver_kind }).collect()
+                    members
+                        .into_iter()
+                        .map(|member| ClosureMember {
+                            member,
+                            receiver: *receiver_kind,
+                        })
+                        .collect(),
                 );
             }
-            MemberResolution::Resolved(_) | MemberResolution::Unknown => {}
+            MemberResolution::Resolved(_) => {}
+            // An unknown lookup is not evidence that the preferred receiver
+            // lacks the member, so lower-precedence receivers must not win.
+            MemberResolution::Unknown => return ClosureMemberResolution::Unknown,
         }
     }
     ClosureMemberResolution::Unknown
@@ -276,6 +285,17 @@ mod tests {
         );
         assert_eq!(owner_only, ClosureMemberResolution::Unknown);
         assert_eq!(delegate_only, ClosureMemberResolution::Unknown);
+    }
+
+    #[test]
+    fn unknown_preferred_receiver_blocks_lower_precedence_fallback() {
+        let provider = provider();
+        let mut context = context(ClosureResolveStrategy::OwnerFirst);
+        context.owner = ClosureReceiver::known("UnindexedOwner");
+        assert_eq!(
+            resolve_closure_member(&provider, &context, "deploy", Some(false)),
+            ClosureMemberResolution::Unknown
+        );
     }
 
     #[test]
