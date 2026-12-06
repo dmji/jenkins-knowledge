@@ -1071,6 +1071,29 @@ fn completion_position(source: &str, offset: usize) -> TextPosition {
     }
 }
 
+fn leading_comment_block_end(text: &str, start: usize) -> usize {
+    let start = start.min(text.len());
+    let mut offset = start;
+    let mut saw_comment = false;
+    for line in text[offset..].split_inclusive('\n') {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            offset += line.len();
+        } else if trimmed.starts_with("//")
+            || trimmed.starts_with("/*")
+            || trimmed.starts_with('*')
+            || trimmed.starts_with("*/")
+            || trimmed.starts_with("#!")
+        {
+            saw_comment = true;
+            offset += line.len();
+        } else {
+            break;
+        }
+    }
+    if saw_comment { offset } else { start }
+}
+
 fn groovy_import_edit(text: &str, model: &SemanticModel, symbol: &Symbol) -> Option<Value> {
     if symbol.kind != SymbolKind::Class {
         return None;
@@ -1092,11 +1115,12 @@ fn groovy_import_edit(text: &str, model: &SemanticModel, symbol: &Symbol) -> Opt
         text.get(import_end..).and_then(|tail| tail.find('\n').map(|index| import_end + index + 1))
             .unwrap_or(text.len())
     } else {
-        package_end.unwrap_or(0)
+        leading_comment_block_end(text, package_end.unwrap_or(0))
     };
     let position = completion_position(text, insertion);
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let prefix = if insertion == text.len() && !text.is_empty() && !text.ends_with('\n') {
-        "\n"
+        newline
     } else {
         ""
     };
@@ -1105,7 +1129,7 @@ fn groovy_import_edit(text: &str, model: &SemanticModel, symbol: &Symbol) -> Opt
             "start": {"line": position.line, "character": position.character},
             "end": {"line": position.line, "character": position.character}
         },
-        "newText": format!("{prefix}import {qualified_name}\n")
+        "newText": format!("{prefix}import {qualified_name}{newline}")
     }))
 }
 
@@ -2153,6 +2177,197 @@ fn groovy_references(
     json!(locations)
 }
 
+fn groovy_document_highlights(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+) -> Value {
+    let Some(model) = semantic_model(index, uri, text) else {
+        return json!([]);
+    };
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition {
+            line: line as u32,
+            character: character as u32,
+        },
+        PositionEncoding::Utf16,
+    );
+    let target_id = model
+        .declaration_at(byte_offset)
+        .map(|symbol| symbol.id)
+        .or_else(|| model.reference_at(byte_offset).and_then(|reference| reference.resolved_symbol));
+    let Some(target_id) = target_id else {
+        return json!([]);
+    };
+    let Some(target) = model.symbol(target_id) else {
+        return json!([]);
+    };
+
+    let mut highlights = vec![json!({
+        "range": lsp_range(&target.range),
+        "kind": 3
+    })];
+    for reference in &model.references {
+        if reference.resolved_symbol != Some(target_id) {
+            continue;
+        }
+        highlights.push(json!({
+            "range": lsp_range(&reference.range),
+            "kind": match reference.access {
+                groovy_analysis::ReferenceAccess::Read => 2,
+                groovy_analysis::ReferenceAccess::Write => 3,
+            }
+        }));
+    }
+    highlights.sort_by_key(|highlight| {
+        (
+            highlight["range"]["start"]["line"].as_u64().unwrap_or(0),
+            highlight["range"]["start"]["character"].as_u64().unwrap_or(0),
+        )
+    });
+    Value::Array(highlights)
+}
+
+fn groovy_organize_imports_edit(text: &str, model: &SemanticModel) -> Option<Value> {
+    if model.imports.len() < 2 {
+        return None;
+    }
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut imports = model.imports.iter().collect::<Vec<_>>();
+    imports.sort_by_key(|import| import.range.bytes.start);
+
+    let mut lines = Vec::with_capacity(imports.len());
+    let mut block_start = None;
+    let mut block_end = None;
+    for import in imports {
+        let start = import.range.bytes.start;
+        let line_start = text.get(..start)?.rfind('\n').map_or(0, |offset| offset + 1);
+        let newline_at = text.get(start..)?.find('\n').map(|offset| start + offset);
+        let line_end = newline_at.map_or(text.len(), |offset| offset + 1);
+        let line = text.get(line_start..newline_at.unwrap_or(text.len()))?;
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if !line.trim_start().starts_with("import ")
+            || line.contains("//")
+            || line.contains("/*")
+            || line.contains("*/")
+        {
+            return None;
+        }
+        if block_end.is_some_and(|previous_end| previous_end != line_start) {
+            return None;
+        }
+        block_start.get_or_insert(line_start);
+        block_end = Some(line_end);
+        lines.push(line.to_owned());
+    }
+    let mut sorted = lines.clone();
+    sorted.sort();
+    if sorted == lines {
+        return None;
+    }
+    let block_start = block_start?;
+    let block_end = block_end?;
+    let has_trailing_newline = text.get(..block_end)?.ends_with('\n');
+    let mut new_text = sorted.join(newline);
+    if has_trailing_newline {
+        new_text.push_str(newline);
+    }
+    let start = completion_position(text, block_start);
+    let end = completion_position(text, block_end);
+    Some(json!({
+        "range": {
+            "start": {"line": start.line, "character": start.character},
+            "end": {"line": end.line, "character": end.character}
+        },
+        "newText": new_text
+    }))
+}
+
+fn groovy_code_actions(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    version: Option<i64>,
+    params: &Value,
+) -> Value {
+    let Some(version) = version else {
+        return json!([]);
+    };
+    let Some(model) = semantic_model(index, uri, text) else {
+        return json!([]);
+    };
+    let diagnostics = params
+        .pointer("/context/diagnostics")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut actions = Vec::new();
+    let mut imported = HashSet::new();
+    for diagnostic in diagnostics {
+        if diagnostic.get("code").and_then(Value::as_str) != Some("groovy.missing-import") {
+            continue;
+        }
+        let Some(reference) = model.references.iter().find(|reference| {
+            reference.kind == groovy_analysis::ReferenceKind::Type
+                && lsp_range(&reference.range) == diagnostic["range"]
+        }) else {
+            continue;
+        };
+        let classes = index.find_classes(&reference.name);
+        if classes.len() != 1 {
+            continue;
+        }
+        let class = &classes[0];
+        let Some(qualified_name) = class.symbol.qualified_name.as_deref() else {
+            continue;
+        };
+        if !imported.insert(qualified_name.to_owned()) {
+            continue;
+        }
+        let Some(edit) = groovy_import_edit(text, &model, &class.symbol) else {
+            continue;
+        };
+        actions.push(json!({
+            "title": format!("Add import {qualified_name}"),
+            "kind": "quickfix",
+            "diagnostics": [diagnostic],
+            "isPreferred": true,
+            "edit": {
+                "documentChanges": [{
+                    "textDocument": {"uri": uri, "version": version},
+                    "edits": [edit]
+                }]
+            }
+        }));
+    }
+
+    let only = params
+        .pointer("/context/only")
+        .and_then(Value::as_array);
+    let allow_organize = only.is_none_or(|kinds| {
+        kinds.is_empty()
+            || kinds.iter().any(|kind| kind.as_str() == Some("source.organizeImports"))
+    });
+    if allow_organize {
+        if let Some(edit) = groovy_organize_imports_edit(text, &model) {
+            actions.push(json!({
+                "title": "Sort imports",
+                "kind": "source.organizeImports",
+                "edit": {
+                    "documentChanges": [{
+                        "textDocument": {"uri": uri, "version": version},
+                        "edits": [edit]
+                    }]
+                }
+            }));
+        }
+    }
+    Value::Array(actions)
+}
+
 fn groovy_prepare_rename(
     index: &WorkspaceIndex,
     uri: &str,
@@ -2913,10 +3128,82 @@ fn diagnostics_for_document(runtime: Option<&Runtime>, uri: &str, text: &str) ->
     diagnostics
 }
 
-fn publish_diagnostics(connection: &Connection, uri: &str, runtime: Option<&Runtime>, text: &str) {
+fn groovy_missing_import_diagnostics(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+) -> Vec<Value> {
+    let Some(model) = semantic_model(index, uri, text) else {
+        return Vec::new();
+    };
+    let mut diagnostics = Vec::new();
+    let mut seen = HashSet::new();
+    for reference in &model.references {
+        if reference.kind != groovy_analysis::ReferenceKind::Type
+            || reference.resolved_symbol.is_some()
+            || !reference.candidates.is_empty()
+            || !seen.insert(reference.range.bytes.start)
+        {
+            continue;
+        }
+        let classes = index.find_classes(&reference.name);
+        if classes.len() != 1 {
+            continue;
+        }
+        let class = &classes[0];
+        if class.uri == uri {
+            continue;
+        }
+        let Some(qualified_name) = class.symbol.qualified_name.as_deref() else {
+            continue;
+        };
+        let Some((package_name, _)) = qualified_name.rsplit_once('.') else {
+            continue;
+        };
+        if model.package_name.as_deref() == Some(package_name)
+            || model.imports.iter().any(|import| {
+                import.name == reference.name
+                    || import.qualified_name.strip_suffix(".*") == Some(package_name)
+            })
+            || model.type_declarations.iter().any(|ty| {
+                model
+                    .symbol(ty.symbol_id)
+                    .is_some_and(|symbol| symbol.name == reference.name)
+            })
+        {
+            continue;
+        }
+        if groovy_import_edit(text, &model, &class.symbol).is_none() {
+            continue;
+        }
+        diagnostics.push(json!({
+            "range": lsp_range(&reference.range),
+            "severity": 2,
+            "code": "groovy.missing-import",
+            "source": "Groovy",
+            "message": format!(
+                "Type '{}' is available as '{}'; add an import.",
+                reference.name, qualified_name
+            )
+        }));
+    }
+    diagnostics
+}
+
+fn publish_diagnostics(
+    connection: &Connection,
+    index: &WorkspaceIndex,
+    uri: &str,
+    runtime: Option<&Runtime>,
+    text: &str,
+) {
+    let mut diagnostics = diagnostics_for_document(runtime, uri, text);
+    if is_groovy_document_uri(uri) {
+        diagnostics.extend(groovy_missing_import_diagnostics(index, uri, text));
+    }
     let notification = Notification::new(
         "textDocument/publishDiagnostics".into(),
-        json!({"uri":uri,"diagnostics":diagnostics_for_document(runtime, uri, text)}),
+        json!({"uri":uri,"diagnostics":diagnostics}),
     );
     let _ = connection.sender.send(Message::Notification(notification));
 }
@@ -3270,6 +3557,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
         &connection,
     );
     let mut documents: HashMap<String, String> = HashMap::new();
+    let mut document_versions: HashMap<String, i64> = HashMap::new();
 
     loop {
         apply_workspace_changes(&indexer.receiver, &mut workspace_indexes, &documents, &indexer.pending);
@@ -3284,7 +3572,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     Ok(profile) => {
                         log(&connection, format!("Loaded Knowledge Package profile '{profile}'"), 3);
                         workspace_indexes.configure_knowledge_package(runtime.as_ref());
-                        for (uri, text) in &documents { publish_diagnostics(&connection, uri, runtime.as_ref(), text); }
+                        for (uri, text) in &documents { publish_diagnostics(&connection, workspace_indexes.for_uri(uri), uri, runtime.as_ref(), text); }
                         connection.sender.send(Message::Response(Response::new_ok(
                             request.id, json!({"status":"loaded","profile":profile})
                         )))?;
@@ -3292,7 +3580,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     Err(error) => {
                         log(&connection, error.clone(), 1);
                         workspace_indexes.configure_knowledge_package(None);
-                        for (uri, text) in &documents { publish_diagnostics(&connection, uri, None, text); }
+                        for (uri, text) in &documents { publish_diagnostics(&connection, workspace_indexes.for_uri(uri), uri, None, text); }
                         connection.sender.send(Message::Response(Response::new_err(
                             request.id, lsp_server::ErrorCode::InvalidParams as i32, error
                         )))?;
@@ -3312,6 +3600,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     RequestContext {
                         runtime: runtime.as_ref(),
                         documents: &documents,
+                        document_versions: &document_versions,
                         workspace_index,
                         workspace_indexes: &workspace_indexes,
                         workspace_roots: &active_roots,
@@ -3329,12 +3618,15 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         notification.params.pointer("/textDocument/text").and_then(Value::as_str),
                     ) {
                         documents.insert(uri.into(), text.into());
+                        if let Some(version) = notification.params.pointer("/textDocument/version").and_then(Value::as_i64) {
+                            document_versions.insert(uri.into(), version);
+                        }
                         if is_groovy_document_uri(uri)
                             && workspace_indexes.for_uri_mut(uri).update_source(uri, text, PositionEncoding::Utf16).is_err()
                         {
                             workspace_indexes.for_uri_mut(uri).remove(uri);
                         }
-                        publish_diagnostics(&connection, uri, runtime.as_ref(), text);
+                        publish_diagnostics(&connection, workspace_indexes.for_uri(uri), uri, runtime.as_ref(), text);
                     }
                 }
                 "textDocument/didChange" => {
@@ -3343,17 +3635,21 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         notification.params.pointer("/contentChanges/0/text").and_then(Value::as_str),
                     ) {
                         documents.insert(uri.into(), text.into());
+                        if let Some(version) = notification.params.pointer("/textDocument/version").and_then(Value::as_i64) {
+                            document_versions.insert(uri.into(), version);
+                        }
                         if is_groovy_document_uri(uri)
                             && workspace_indexes.for_uri_mut(uri).update_source(uri, text, PositionEncoding::Utf16).is_err()
                         {
                             workspace_indexes.for_uri_mut(uri).remove(uri);
                         }
-                        publish_diagnostics(&connection, uri, runtime.as_ref(), text);
+                        publish_diagnostics(&connection, workspace_indexes.for_uri(uri), uri, runtime.as_ref(), text);
                     }
                 }
                 "textDocument/didClose" => {
                     if let Some(uri) = notification.params.pointer("/textDocument/uri").and_then(Value::as_str) {
                         documents.remove(uri);
+                        document_versions.remove(uri);
                         if is_groovy_document_uri(uri) {
                             if let Some(path) = file_uri_path(uri) {
                                 if let Ok(text) = fs::read_to_string(path) {
@@ -3367,7 +3663,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                                 workspace_indexes.for_uri_mut(uri).remove(uri);
                             }
                         }
-                        publish_diagnostics(&connection, uri, None, "");
+                        publish_diagnostics(&connection, workspace_indexes.for_uri(uri), uri, None, "");
                     }
                 }
                 "workspace/didChangeWorkspaceFolders" => {
@@ -3412,7 +3708,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         Err(error) => log(&connection, error, 1),
                     }
                     workspace_indexes.configure_knowledge_package(runtime.as_ref());
-                    for (uri, text) in &documents { publish_diagnostics(&connection, uri, runtime.as_ref(), text); }
+                    for (uri, text) in &documents { publish_diagnostics(&connection, workspace_indexes.for_uri(uri), uri, runtime.as_ref(), text); }
                 }
                 _ => {}
             },
@@ -3492,6 +3788,7 @@ fn dispatch_knowledge_request(runtime: &Runtime, method: &str, params: &Value) -
 struct RequestContext<'a> {
     runtime: Option<&'a Runtime>,
     documents: &'a HashMap<String, String>,
+    document_versions: &'a HashMap<String, i64>,
     workspace_index: &'a WorkspaceIndex,
     workspace_indexes: &'a WorkspaceIndexes,
     workspace_roots: &'a [PathBuf],
@@ -3508,6 +3805,7 @@ fn handle_request(
     let RequestContext {
         runtime,
         documents,
+        document_versions,
         workspace_index,
         workspace_indexes,
         workspace_roots,
@@ -3615,6 +3913,32 @@ fn handle_request(
                     documents.get(uri).and_then(|text| word_at(text, line, character))
                 } else { None };
                 hover(runtime, word)
+            }
+        }
+        "textDocument/codeAction" => {
+            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            if is_groovy_document_uri(uri) {
+                groovy_code_actions(
+                    workspace_index,
+                    uri,
+                    text,
+                    document_versions.get(uri).copied(),
+                    &request.params,
+                )
+            } else {
+                json!([])
+            }
+        }
+        "textDocument/documentHighlight" => {
+            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+            let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            if is_groovy_document_uri(uri) {
+                groovy_document_highlights(workspace_index, uri, text, line, character)
+            } else {
+                json!([])
             }
         }
         "textDocument/references" => {
@@ -3742,6 +4066,11 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
             "hoverProvider": true,
             "definitionProvider": true,
             "typeDefinitionProvider": true,
+            "codeActionProvider": {
+                "codeActionKinds": ["quickfix", "source.organizeImports"],
+                "resolveProvider": false
+            },
+            "documentHighlightProvider": true,
             "referencesProvider": true,
             "renameProvider": {"prepareProvider": true},
             "documentSymbolProvider": true,
@@ -4027,6 +4356,130 @@ mod tests {
             member_start + 1,
         );
         assert_eq!(definition[0]["uri"], delegate_uri);
+    }
+
+    #[test]
+    fn document_highlights_are_symbol_aware_and_distinguish_reads_and_writes() {
+        let uri = "file:///workspace/Highlights.groovy";
+        let source = "class Demo { def run() { def value = 1; value = value + 1; println value; if (true) { def value = 2; println value }; value } }";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(uri, source, PositionEncoding::Utf16).unwrap();
+
+        let declaration = source.find("value = 1").unwrap();
+        let highlights = groovy_document_highlights(&index, uri, source, 0, declaration + 1);
+        let highlights = highlights.as_array().unwrap();
+        assert_eq!(highlights.len(), 5);
+        assert_eq!(
+            highlights.iter().filter(|item| item["kind"] == 3).count(),
+            2
+        );
+        assert_eq!(
+            highlights.iter().filter(|item| item["kind"] == 2).count(),
+            3
+        );
+        assert!(highlights.iter().all(|item| {
+            item["range"]["start"]["line"] == 0
+        }));
+
+        let unresolved = "class Demo { def run() { missing } }";
+        index.update_source(uri, unresolved, PositionEncoding::Utf16).unwrap();
+        let missing = unresolved.find("missing").unwrap();
+        assert!(groovy_document_highlights(&index, uri, unresolved, 0, missing + 1)
+            .as_array()
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn missing_import_code_action_is_versioned_and_preserves_crlf_aliases_and_comments() {
+        let library_uri = "file:///workspace/demo/types/Other.groovy";
+        let source_uri = "file:///workspace/demo/app/Use.groovy";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(
+            library_uri,
+            "package demo.types\r\nclass Other {}\r\n",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        let source = "package demo.app\r\nimport demo.types.Widget as W\r\n\r\n// keep this comment\r\nclass Use { String label = \"😀\"; Other value }\r\n";
+        index.update_source(source_uri, source, PositionEncoding::Utf16).unwrap();
+
+        let diagnostics = groovy_missing_import_diagnostics(&index, source_uri, source);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0]["code"], "groovy.missing-import");
+        let use_line = source.lines().nth(4).unwrap();
+        let expected_utf16_column = use_line[..use_line.find("Other").unwrap()].encode_utf16().count();
+        assert_eq!(
+            diagnostics[0]["range"]["start"]["character"],
+            expected_utf16_column as u64
+        );
+        let actions = groovy_code_actions(
+            &index,
+            source_uri,
+            source,
+            Some(12),
+            &json!({"context":{"diagnostics":diagnostics}}),
+        );
+        let actions = actions.as_array().unwrap();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0]["kind"], "quickfix");
+        let document_change = &actions[0]["edit"]["documentChanges"][0];
+        assert_eq!(document_change["textDocument"]["version"], 12);
+        let edit = &document_change["edits"][0];
+        assert_eq!(edit["newText"], "import demo.types.Other\r\n");
+        assert_eq!(edit["range"]["start"]["line"], 2);
+        assert!(source.contains("import demo.types.Widget as W\r\n"));
+        assert!(source.contains("// keep this comment\r\n"));
+    }
+
+    #[test]
+    fn organize_imports_sorts_only_uncommented_contiguous_blocks_and_preserves_crlf() {
+        let uri = "file:///workspace/Imports.groovy";
+        let source = "// keep this comment\r\nimport zeta.Zed as Z\r\nimport alpha.Alpha\r\nclass Imports {}\r\n";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(uri, source, PositionEncoding::Utf16).unwrap();
+        let actions = groovy_code_actions(
+            &index,
+            uri,
+            source,
+            Some(4),
+            &json!({"context":{"diagnostics":[],"only":["source.organizeImports"]}}),
+        );
+        let actions = actions.as_array().unwrap();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0]["kind"], "source.organizeImports");
+        let edit = &actions[0]["edit"]["documentChanges"][0]["edits"][0];
+        assert_eq!(
+            edit["newText"],
+            "import alpha.Alpha\r\nimport zeta.Zed as Z\r\n"
+        );
+        assert!(source.starts_with("// keep this comment\r\n"));
+    }
+
+    #[test]
+    fn missing_import_diagnostics_ignore_duplicate_alias_and_ambiguous_types() {
+        let uri = "file:///workspace/Use.groovy";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(
+            "file:///workspace/a/Widget.groovy",
+            "package a\nclass Widget {}",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        index.update_source(
+            "file:///workspace/b/Widget.groovy",
+            "package b\nclass Widget {}",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        let ambiguous = "class Use { Widget value }";
+        index.update_source(uri, ambiguous, PositionEncoding::Utf16).unwrap();
+        assert!(groovy_missing_import_diagnostics(&index, uri, ambiguous).is_empty());
+
+        index.remove("file:///workspace/b/Widget.groovy");
+        index.update_source(uri, "import a.Widget as W\nclass Use { Widget value }", PositionEncoding::Utf16).unwrap();
+        assert!(groovy_missing_import_diagnostics(
+            &index,
+            uri,
+            "import a.Widget as W\nclass Use { Widget value }"
+        ).is_empty());
     }
 
     #[test]
