@@ -3998,7 +3998,7 @@ mod tests {
     #[test]
     fn closure_completion_uses_explicit_delegate_and_resolution_strategy() {
         let owner_uri = "file:///workspace/Owner.groovy";
-        let owner = "class Owner {\n void ownerOnly() {}\n void run() {\n  def action = { delegate = new Delegate(); resolveStrategy = Closure.DELEGATE_FIRST; del }\n }\n}\n";
+        let owner = "class Owner {\n void ownerOnly() {}\n void run() {\n  def action = { delegate = new Delegate(); resolveStrategy = Closure.DELEGATE_FIRST; delegateOnly() }\n }\n}\n";
         let delegate_uri = "file:///workspace/Delegate.groovy";
         let delegate = "class Delegate { void delegateOnly() {} }\n";
         let mut index = WorkspaceIndex::default();
@@ -4006,7 +4006,8 @@ mod tests {
         index.update_source(delegate_uri, delegate, PositionEncoding::Utf16).unwrap();
 
         let line = owner.lines().nth(3).unwrap();
-        let character = line.find("del }").unwrap() + 3;
+        let member_start = line.find("delegateOnly").unwrap();
+        let character = member_start + 5;
         let completion =
             groovy_completion_with_knowledge(&index, owner_uri, owner, 3, character, false);
         let labels = completion["items"]
@@ -4017,6 +4018,15 @@ mod tests {
             .collect::<HashSet<_>>();
         assert!(labels.contains("delegateOnly"));
         assert!(!labels.contains("ownerOnly"));
+
+        let definition = groovy_definition(
+            &index,
+            owner_uri,
+            owner,
+            3,
+            member_start + 1,
+        );
+        assert_eq!(definition[0]["uri"], delegate_uri);
     }
 
     #[test]
