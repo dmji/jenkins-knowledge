@@ -1297,7 +1297,7 @@ fn groovy_completion_with_knowledge(
                     .as_deref()
                 {
                     candidate_names.extend(
-                        members_of_type(&index, receiver_type, Some(false))
+                        members_of_type(index, receiver_type, Some(false))
                             .into_iter()
                             .map(|member| member.name),
                     );
@@ -1308,7 +1308,7 @@ fn groovy_completion_with_knowledge(
                     continue;
                 }
                 let resolution =
-                    resolve_closure_member(&index, context, &name, Some(false));
+                    resolve_closure_member(index, context, &name, Some(false));
                 let members = match resolution {
                     ClosureMemberResolution::Resolved(members)
                     | ClosureMemberResolution::Ambiguous(members) => members,
