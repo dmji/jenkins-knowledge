@@ -1072,22 +1072,26 @@ fn completion_position(source: &str, offset: usize) -> TextPosition {
 }
 
 fn leading_comment_block_end(text: &str, start: usize) -> usize {
-    let mut offset = start.min(text.len());
+    let start = start.min(text.len());
+    let mut offset = start;
+    let mut saw_comment = false;
     for line in text[offset..].split_inclusive('\n') {
         let trimmed = line.trim();
-        if trimmed.is_empty()
-            || trimmed.starts_with("//")
+        if trimmed.is_empty() {
+            offset += line.len();
+        } else if trimmed.starts_with("//")
             || trimmed.starts_with("/*")
             || trimmed.starts_with('*')
             || trimmed.starts_with("*/")
             || trimmed.starts_with("#!")
         {
+            saw_comment = true;
             offset += line.len();
         } else {
             break;
         }
     }
-    offset
+    if saw_comment { offset } else { start }
 }
 
 fn groovy_import_edit(text: &str, model: &SemanticModel, symbol: &Symbol) -> Option<Value> {
