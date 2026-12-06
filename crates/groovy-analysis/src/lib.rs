@@ -161,7 +161,8 @@ pub fn resolve_members(
     member_name: &str,
     static_access: Option<bool>,
 ) -> MemberResolution {
-    use std::collections::VecDeque;
+    use std::collections::{HashSet, VecDeque};
+
     let (root_name, root_args) = parse_type_reference(receiver_type);
     if root_name.is_empty() || member_name.is_empty() {
         return MemberResolution::Unknown;
@@ -173,8 +174,16 @@ pub fn resolve_members(
     if roots.len() != 1 {
         return MemberResolution::Ambiguous(Vec::new());
     }
+
+    // At a given inheritance depth, concrete superclass members take
+    // precedence over trait defaults, which take precedence over interfaces.
     let root = roots.into_iter().next().unwrap();
-    let mut queue = VecDeque::from([(root.clone(), type_substitutions(&root, &root_args), 0usize)]);
+    let mut queue = VecDeque::from([(
+        root.clone(),
+        type_substitutions(&root, &root_args),
+        0usize,
+        0u8,
+    )]);
     let mut visited = HashSet::new();
     let mut inherited_callables = Vec::new();
     let mut callable_signatures = HashSet::new();
@@ -182,116 +191,165 @@ pub fn resolve_members(
     let mut ambiguous_parent = false;
 
     while !queue.is_empty() {
-        let depth = queue.front().map(|(_, _, depth)| *depth).unwrap_or(0);
+        let depth = queue.front().map(|(_, _, depth, _)| *depth).unwrap_or(0);
         if depth > 64 {
             break;
         }
-        let count = queue.len();
-        let mut found = Vec::new();
+        let count = queue
+            .iter()
+            .take_while(|(_, _, candidate_depth, _)| *candidate_depth == depth)
+            .count();
+        let mut level = Vec::with_capacity(count);
         for _ in 0..count {
-            let Some((ty, substitutions, _)) = queue.pop_front() else {
+            let Some((ty, substitutions, _, precedence)) = queue.pop_front() else {
                 continue;
             };
-            if !visited.insert(format!("{}<{:?}>", ty.qualified_name, substitutions)) {
-                continue;
+            if visited.insert(format!("{}<{:?}>", ty.qualified_name, substitutions)) {
+                level.push((ty, substitutions, precedence));
             }
-            let mut members = ty
-                .members
-                .iter()
-                .filter(|member| {
-                    member.name == member_name
-                        && static_access.is_none_or(|expected| member.is_static == expected)
-                        && member.visibility != MemberVisibility::Private
-                })
-                .cloned()
-                .collect::<Vec<_>>();
-            for member in &mut members {
-                if member.declaring_type.is_empty() {
-                    member.declaring_type = ty.qualified_name.clone();
-                }
-                member.type_name = member
-                    .type_name
-                    .as_deref()
-                    .map(|name| substitute_type(name, &substitutions));
-                for parameter in &mut member.parameters {
-                    parameter.type_name = parameter
-                        .type_name
-                        .as_deref()
-                        .map(|name| substitute_type(name, &substitutions));
-                }
-            }
-            found.extend(members);
-            for parent_ref in ty
-                .super_class
-                .into_iter()
-                .chain(ty.interfaces)
-                .map(|name| substitute_type(&name, &substitutions))
-            {
-                let (name, args) = parse_type_reference(&parent_ref);
-                if name.is_empty() {
+        }
+
+        for precedence in 0..=2 {
+            let mut found = Vec::new();
+            for (ty, substitutions, candidate_precedence) in &level {
+                if *candidate_precedence != precedence {
                     continue;
                 }
-                let candidates = provider.find_type(&name);
-                if candidates.len() > 1 {
-                    ambiguous_parent = true;
-                } else if let Some(parent) = candidates.into_iter().next() {
-                    queue.push_back((
-                        parent.clone(),
-                        type_substitutions(&parent, &args),
-                        depth + 1,
-                    ));
+                found.extend(
+                    ty.members
+                        .iter()
+                        .filter(|member| {
+                            member.name == member_name
+                                && member.visibility != MemberVisibility::Private
+                                && static_access
+                                    .is_none_or(|is_static| member.is_static == is_static)
+                        })
+                        .cloned()
+                        .map(|mut member| {
+                            if member.declaring_type.is_empty() {
+                                member.declaring_type = ty.qualified_name.clone();
+                            }
+                            member.type_name = member
+                                .type_name
+                                .as_deref()
+                                .map(|name| substitute_type(name, substitutions));
+                            member.parameters = member
+                                .parameters
+                                .into_iter()
+                                .map(|mut parameter| {
+                                    parameter.type_name = parameter
+                                        .type_name
+                                        .as_deref()
+                                        .map(|name| substitute_type(name, substitutions));
+                                    parameter
+                                })
+                                .collect();
+                            member
+                        }),
+                );
+
+                if let Some(parent) = &ty.super_class {
+                    let parent = substitute_type(parent, substitutions);
+                    let (name, arguments) = parse_type_reference(&parent);
+                    let parents = provider.find_type(&name);
+                    if parents.len() > 1 {
+                        ambiguous_parent = true;
+                    } else if let Some(parent) = parents.into_iter().next() {
+                        queue.push_back((
+                            parent.clone(),
+                            type_substitutions(&parent, &arguments),
+                            depth + 1,
+                            0,
+                        ));
+                    }
+                }
+                for parent in &ty.interfaces {
+                    let parent = substitute_type(parent, substitutions);
+                    let (name, arguments) = parse_type_reference(&parent);
+                    let parents = provider.find_type(&name);
+                    if parents.len() > 1 {
+                        ambiguous_parent = true;
+                        continue;
+                    }
+                    if let Some(parent) = parents.into_iter().next() {
+                        let precedence = if parent.kind == ExternalTypeKind::Trait {
+                            1
+                        } else {
+                            2
+                        };
+                        queue.push_back((
+                            parent.clone(),
+                            type_substitutions(&parent, &arguments),
+                            depth + 1,
+                            precedence,
+                        ));
+                    }
                 }
             }
-        }
 
-        if found.iter().any(|member| !member.kind.is_callable()) {
-            found.extend(inherited_callables);
-            found.sort_by(|left, right| {
-                left.signature
-                    .cmp(&right.signature)
-                    .then_with(|| left.declaring_type.cmp(&right.declaring_type))
-            });
-            return if ambiguous_callables {
-                MemberResolution::Ambiguous(found)
-            } else {
-                provider.classify_members(found)
-            };
-        }
-
-        let mut level_signatures = HashSet::new();
-        for member in found {
-            let signature = member
-                .signature
-                .clone()
-                .unwrap_or_else(|| format!("{:?}", member.parameters));
-            if !level_signatures.insert(signature.clone()) {
-                ambiguous_callables = true;
+            if found.is_empty() {
+                continue;
             }
-            if callable_signatures.insert(signature) {
+
+            let noncallable = found
+                .iter()
+                .filter(|member| !member.kind.is_callable())
+                .collect::<Vec<_>>();
+            if !noncallable.is_empty() {
+                let owners = found
+                    .iter()
+                    .map(|member| member.declaring_type.as_str())
+                    .collect::<HashSet<_>>();
+                if owners.len() > 1 {
+                    return MemberResolution::Ambiguous(found);
+                }
+                found.extend(inherited_callables);
+                found.sort_by(|left, right| {
+                    left.signature
+                        .cmp(&right.signature)
+                        .then_with(|| left.declaring_type.cmp(&right.declaring_type))
+                });
+                return MemberResolution::Resolved(found);
+            }
+
+            let mut level_signatures = HashSet::new();
+            for member in found {
+                let signature = member
+                    .signature
+                    .clone()
+                    .unwrap_or_else(|| member.name.clone());
+                if callable_signatures.contains(&signature)
+                    && !level_signatures.contains(&signature)
+                {
+                    continue;
+                }
+                if !level_signatures.insert(signature.clone()) {
+                    ambiguous_callables = true;
+                    continue;
+                }
+                if !callable_signatures.insert(signature) {
+                    continue;
+                }
                 inherited_callables.push(member);
             }
         }
-        if ambiguous_parent && inherited_callables.is_empty() {
-            return MemberResolution::Ambiguous(Vec::new());
-        }
     }
 
+    inherited_callables.sort_by(|left, right| {
+        left.signature
+            .cmp(&right.signature)
+            .then_with(|| left.declaring_type.cmp(&right.declaring_type))
+    });
+    if ambiguous_callables {
+        return MemberResolution::Ambiguous(inherited_callables);
+    }
     if inherited_callables.is_empty() {
         if ambiguous_parent {
             return MemberResolution::Ambiguous(Vec::new());
         }
         return extension_method_resolution(provider, receiver_type, member_name, static_access);
     }
-    inherited_callables.sort_by(|left, right| {
-        left.signature
-            .cmp(&right.signature)
-            .then_with(|| left.declaring_type.cmp(&right.declaring_type))
-    });
-    if ambiguous_callables || ambiguous_parent {
-        MemberResolution::Ambiguous(inherited_callables)
-    } else {
-        provider.classify_members(inherited_callables)
-    }
+    provider.classify_members(inherited_callables)
 }
 
 fn extension_method_resolution(
@@ -2566,6 +2624,58 @@ impl WorkspaceIndex {
     }
 }
 
+fn property_accessor_members(owner: &str, property: &Symbol) -> Vec<ExternalMember> {
+    if property.kind != SymbolKind::Property || property.visibility == MemberVisibility::Private {
+        return Vec::new();
+    }
+    let mut characters = property.name.chars();
+    let capitalized = characters
+        .next()
+        .map(|first| first.to_uppercase().collect::<String>() + characters.as_str())
+        .unwrap_or_default();
+    if capitalized.is_empty() {
+        return Vec::new();
+    }
+    let mut accessors = Vec::new();
+    let mut getter_names = vec![format!("get{capitalized}")];
+    if matches!(property.type_name.as_deref(), Some("boolean" | "Boolean")) {
+        getter_names.push(format!("is{capitalized}"));
+    }
+    for name in getter_names {
+        let signature = format!("{name}()");
+        accessors.push(ExternalMember {
+            name,
+            kind: SymbolKind::Method,
+            declaring_type: owner.to_owned(),
+            type_name: property.type_name.clone(),
+            signature: Some(signature),
+            parameters: Vec::new(),
+            visibility: property.visibility,
+            is_static: property.is_static,
+        });
+    }
+    let name = format!("set{capitalized}");
+    let type_name = property.type_name.clone();
+    let parameter_type = type_name.clone();
+    let signature_type = type_name.as_deref().unwrap_or("def");
+    accessors.push(ExternalMember {
+        name: name.clone(),
+        kind: SymbolKind::Method,
+        declaring_type: owner.to_owned(),
+        type_name: Some("void".into()),
+        signature: Some(format!("{name}({signature_type})")),
+        parameters: vec![Parameter {
+            name: "value".into(),
+            type_name: parameter_type,
+            required: true,
+            varargs: false,
+        }],
+        visibility: property.visibility,
+        is_static: property.is_static,
+    });
+    accessors
+}
+
 impl TypeProvider for WorkspaceIndex {
     fn extension_methods(&self, receiver_type: &str) -> Vec<ExternalMember> {
         use std::collections::VecDeque;
@@ -2615,7 +2725,7 @@ impl TypeProvider for WorkspaceIndex {
                     .qualified_name
                     .clone()
                     .unwrap_or_else(|| entry.symbol.name.clone());
-                let members = model
+                let symbols = model
                     .symbols
                     .iter()
                     .filter(|symbol| {
@@ -2628,6 +2738,9 @@ impl TypeProvider for WorkspaceIndex {
                                     | SymbolKind::Constructor
                             )
                     })
+                    .collect::<Vec<_>>();
+                let mut members = symbols
+                    .iter()
                     .map(|symbol| ExternalMember {
                         name: symbol.name.clone(),
                         kind: symbol.kind,
@@ -2638,7 +2751,18 @@ impl TypeProvider for WorkspaceIndex {
                         visibility: symbol.visibility,
                         is_static: symbol.is_static,
                     })
-                    .collect();
+                    .collect::<Vec<_>>();
+                for symbol in symbols {
+                    for accessor in property_accessor_members(&qualified_name, symbol) {
+                        if !members.iter().any(|member| {
+                            member.kind == SymbolKind::Method
+                                && member.name == accessor.name
+                                && member.parameters.len() == accessor.parameters.len()
+                        }) {
+                            members.push(accessor);
+                        }
+                    }
+                }
                 Some(ExternalType {
                     qualified_name,
                     kind: declaration.kind,
@@ -2812,11 +2936,15 @@ mod tests {
         assert_eq!(child_type[0].super_class.as_deref(), Some("Base<String>"));
         assert_eq!(child_type[0].type_parameters.len(), 0);
 
-        assert!(matches!(
-            resolve_members(&index, "demo.Child", "getValue", Some(false)),
-            MemberResolution::Resolved(members)
-                if members.len() == 1 && members[0].type_name.as_deref() == Some("String")
-        ));
+        let inherited_getter = resolve_members(&index, "demo.Child", "getValue", Some(false));
+        assert!(
+            matches!(
+                &inherited_getter,
+                MemberResolution::Resolved(members)
+                    if members.len() == 1 && members[0].type_name.as_deref() == Some("String")
+            ),
+            "unexpected inherited getter resolution: {inherited_getter:?}"
+        );
         assert!(matches!(
             resolve_members(&index, "demo.Child", "version", Some(true)),
             MemberResolution::Resolved(members)
@@ -3335,6 +3463,211 @@ mod tests {
             &reference.external_resolution,
             Some(MemberResolution::Resolved(members))
                 if members.len() == 1 && members[0].declaring_type == "example.JenkinsExtensions"
+        ));
+    }
+
+    #[test]
+    fn trait_inheritance_precedence_conflicts_and_generic_substitution_are_deterministic() {
+        let trait_method = |name: &str, owner: &str, signature: &str, ty: &str| {
+            ext_method(name, owner, signature, ty, false)
+        };
+        let provider = FixtureTypeProvider(vec![
+            ExternalType {
+                qualified_name: "demo.TraitA".into(),
+                kind: ExternalTypeKind::Trait,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![trait_method("foo", "demo.TraitA", "foo()", "String")],
+            },
+            ExternalType {
+                qualified_name: "demo.TraitB".into(),
+                kind: ExternalTypeKind::Trait,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![trait_method("foo", "demo.TraitB", "foo()", "Integer")],
+            },
+            ExternalType {
+                qualified_name: "demo.ParentTrait".into(),
+                kind: ExternalTypeKind::Trait,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![trait_method(
+                    "parent",
+                    "demo.ParentTrait",
+                    "parent()",
+                    "String",
+                )],
+            },
+            ExternalType {
+                qualified_name: "demo.ChildTrait".into(),
+                kind: ExternalTypeKind::Trait,
+                super_class: None,
+                interfaces: vec!["demo.ParentTrait".into()],
+                type_parameters: Vec::new(),
+                members: vec![trait_method(
+                    "child",
+                    "demo.ChildTrait",
+                    "child()",
+                    "String",
+                )],
+            },
+            ExternalType {
+                qualified_name: "demo.WorkTrait".into(),
+                kind: ExternalTypeKind::Trait,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![trait_method("work", "demo.WorkTrait", "work()", "Integer")],
+            },
+            ExternalType {
+                qualified_name: "demo.JavaContract".into(),
+                kind: ExternalTypeKind::Interface,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![trait_method(
+                    "work",
+                    "demo.JavaContract",
+                    "work()",
+                    "Boolean",
+                )],
+            },
+            ExternalType {
+                qualified_name: "demo.Base".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: Vec::new(),
+                members: vec![trait_method("work", "demo.Base", "work()", "String")],
+            },
+            ExternalType {
+                qualified_name: "demo.Implementor".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: Some("demo.Base".into()),
+                interfaces: vec![
+                    "demo.WorkTrait".into(),
+                    "demo.JavaContract".into(),
+                    "demo.TraitA".into(),
+                    "demo.TraitB".into(),
+                    "demo.ChildTrait".into(),
+                ],
+                type_parameters: Vec::new(),
+                members: Vec::new(),
+            },
+            ExternalType {
+                qualified_name: "demo.TraitOnly".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: None,
+                interfaces: vec!["demo.WorkTrait".into(), "demo.JavaContract".into()],
+                type_parameters: Vec::new(),
+                members: Vec::new(),
+            },
+            ExternalType {
+                qualified_name: "demo.Override".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: None,
+                interfaces: vec!["demo.TraitA".into(), "demo.TraitB".into()],
+                type_parameters: Vec::new(),
+                members: vec![trait_method("foo", "demo.Override", "foo()", "Boolean")],
+            },
+            ExternalType {
+                qualified_name: "demo.GenericTrait".into(),
+                kind: ExternalTypeKind::Trait,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: vec!["T".into()],
+                members: vec![trait_method("value", "demo.GenericTrait", "value()", "T")],
+            },
+            ExternalType {
+                qualified_name: "demo.StringBox".into(),
+                kind: ExternalTypeKind::Class,
+                super_class: None,
+                interfaces: vec!["demo.GenericTrait<String>".into()],
+                type_parameters: Vec::new(),
+                members: Vec::new(),
+            },
+        ]);
+
+        assert!(matches!(
+            resolve_members(&provider, "demo.Implementor", "foo", Some(false)),
+            MemberResolution::Ambiguous(members) if members.len() == 1
+        ));
+        assert!(matches!(
+            resolve_members(&provider, "demo.Implementor", "parent", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.len() == 1 && members[0].declaring_type == "demo.ParentTrait"
+        ));
+        assert!(matches!(
+            resolve_members(&provider, "demo.Implementor", "work", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.len() == 1 && members[0].declaring_type == "demo.Base"
+        ));
+        assert!(matches!(
+            resolve_members(&provider, "demo.TraitOnly", "work", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.len() == 1 && members[0].declaring_type == "demo.WorkTrait"
+        ));
+        assert!(matches!(
+            resolve_members(&provider, "demo.Override", "foo", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.len() == 1 && members[0].declaring_type == "demo.Override"
+        ));
+        assert!(matches!(
+            resolve_members(&provider, "demo.StringBox", "value", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.len() == 1 && members[0].type_name.as_deref() == Some("String")
+        ));
+    }
+
+    #[test]
+    fn groovy_trait_properties_expose_inherited_accessors() {
+        let mut index = WorkspaceIndex::default();
+        let uri = "file:///workspace/Traits.groovy";
+        index
+            .update_source(
+                uri,
+                "trait Named { String name; boolean active }\nclass Person implements Named {}\n",
+                PositionEncoding::Utf16,
+            )
+            .unwrap();
+        assert!(matches!(
+            resolve_members(&index, "Person", "name", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.iter().any(|member| member.kind == SymbolKind::Property && member.declaring_type == "Named")
+        ));
+        assert!(matches!(
+            resolve_members(&index, "Person", "getName", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.iter().any(|member| member.declaring_type == "Named")
+        ));
+        assert!(matches!(
+            resolve_members(&index, "Person", "setName", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.iter().any(|member| member.parameters.len() == 1)
+        ));
+        assert!(matches!(
+            resolve_members(&index, "Person", "isActive", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.iter().any(|member| member.declaring_type == "Named")
+        ));
+
+        let mut conflicts = WorkspaceIndex::default();
+        conflicts.update_source(
+            "file:///workspace/TraitProperties.groovy",
+            "trait First { String label }\ntrait Second { String label }\nclass Conflict implements First, Second {}\nclass Override implements First, Second { String label }\n",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        assert!(matches!(
+            resolve_members(&conflicts, "Conflict", "label", Some(false)),
+            MemberResolution::Ambiguous(_)
+        ));
+        assert!(matches!(
+            resolve_members(&conflicts, "Override", "label", Some(false)),
+            MemberResolution::Resolved(members)
+                if members.len() == 1 && members[0].declaring_type == "Override"
         ));
     }
 

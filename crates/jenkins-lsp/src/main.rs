@@ -1,5 +1,5 @@
 use crossbeam_channel::RecvTimeoutError;
-use groovy_analysis::{index_classpath, ExternalMember, GroovyVersion, KnowledgePackageIndex, SemanticModel, Symbol, SymbolKind, WorkspaceIndex};
+use groovy_analysis::{index_classpath, ExternalMember, GroovyVersion, KnowledgePackageIndex, SemanticModel, Symbol, SymbolKind, TypeProvider, WorkspaceIndex};
 use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxNode, SyntaxRange, TextPosition};
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
@@ -867,7 +867,7 @@ fn groovy_signature_help_with_knowledge(
         let documentation = index.knowledge_package()
             .and_then(|knowledge| knowledge.metadata_for_member(member)
                 .map(|symbol| knowledge_symbol_markdown(symbol, knowledge.profile(), knowledge.source_name_for_symbol(symbol["id"].as_str().unwrap_or_default()))))
-            .unwrap_or_else(|| external_member_documentation(member));
+            .unwrap_or_else(|| external_member_documentation(index, member));
         json!({"label":label,"parameters":parameters,"documentation":{
             "kind":"markdown","value":documentation
         }})
@@ -1560,6 +1560,20 @@ fn groovy_hover_with_knowledge(
                 member.declaring_type, signatures
             )}});
         }
+        if let Some(member) = members.first() {
+            if workspace_symbol_for_member(index, member).is_some() {
+                let signature = member.signature.as_deref().unwrap_or(&member.name);
+                let heading = if member.kind.is_callable() {
+                    "Groovy method"
+                } else {
+                    "Groovy property"
+                };
+                return json!({"contents":{"kind":"markdown","value":format!(
+                    "**{}**\n\nDeclared in: `{}`\n\n`{}`",
+                    heading, member.declaring_type, signature
+                )}});
+            }
+        }
         if !members.is_empty()
             && index.java_classpath().types().any(|ty| ty.qualified_name == members[0].declaring_type)
         {
@@ -1761,12 +1775,123 @@ fn is_gdk_extension_member(member: &ExternalMember) -> bool {
     member.declaring_type.starts_with("org.codehaus.groovy.runtime.")
 }
 
-fn external_member_documentation(member: &ExternalMember) -> String {
+fn property_name_for_accessor(name: &str) -> Option<String> {
+    let suffix = name
+        .strip_prefix("get")
+        .or_else(|| name.strip_prefix("is"))
+        .or_else(|| name.strip_prefix("set"))?;
+    let mut characters = suffix.chars();
+    let first = characters.next()?;
+    if !first.is_uppercase() {
+        return None;
+    }
+    Some(first.to_lowercase().collect::<String>() + characters.as_str())
+}
+
+fn workspace_symbol_for_member(
+    index: &WorkspaceIndex,
+    member: &ExternalMember,
+) -> Option<(String, Symbol)> {
+    let property_name = property_name_for_accessor(&member.name);
+    for (uri, model) in index.documents() {
+        if let Some(symbol) = model.symbols.iter().find(|symbol| {
+            symbol.container.as_deref() == Some(member.declaring_type.as_str())
+                && symbol.name == member.name
+                && symbol.signature == member.signature
+        }) {
+            return Some((uri.to_owned(), symbol.clone()));
+        }
+        if let Some(property_name) = property_name.as_deref() {
+            if let Some(symbol) = model.symbols.iter().find(|symbol| {
+                symbol.container.as_deref() == Some(member.declaring_type.as_str())
+                    && symbol.kind == SymbolKind::Property
+                    && symbol.name == property_name
+            }) {
+                return Some((uri.to_owned(), symbol.clone()));
+            }
+        }
+    }
+    None
+}
+
+fn same_workspace_member(
+    index: &WorkspaceIndex,
+    left: &ExternalMember,
+    right: &ExternalMember,
+) -> bool {
+    match (
+        workspace_symbol_for_member(index, left),
+        workspace_symbol_for_member(index, right),
+    ) {
+        (Some((left_uri, left_symbol)), Some((right_uri, right_symbol))) => {
+            left_uri == right_uri && left_symbol.id == right_symbol.id
+        }
+        _ => same_external_member(left, right),
+    }
+}
+
+fn workspace_members_for_declaration_at(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+) -> Option<Vec<ExternalMember>> {
+    let model = semantic_model(index, uri, text)?;
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition { line: line as u32, character: character as u32 },
+        PositionEncoding::Utf16,
+    );
+    let symbol = model.declaration_at(byte_offset)?;
+    let owner = symbol.container.as_deref()?;
+    let target = ExternalMember {
+        name: symbol.name.clone(),
+        kind: symbol.kind,
+        declaring_type: owner.to_owned(),
+        type_name: symbol.type_name.clone(),
+        signature: symbol.signature.clone(),
+        parameters: symbol.parameters.clone(),
+        visibility: symbol.visibility,
+        is_static: symbol.is_static,
+    };
+    let members = index.find_type(owner).into_iter()
+        .flat_map(|ty| ty.members)
+        .filter(|member| same_workspace_member(index, member, &target))
+        .collect::<Vec<_>>();
+    (!members.is_empty()).then_some(members)
+}
+
+fn workspace_members_at(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+) -> Option<Vec<ExternalMember>> {
+    let model = semantic_model(index, uri, text)?;
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition { line: line as u32, character: character as u32 },
+        PositionEncoding::Utf16,
+    );
+    let reference = model.reference_at(byte_offset)?;
+    let members = resolved_members(reference.external_resolution.as_ref()?)?;
+    let members = members.iter()
+        .filter(|member| workspace_symbol_for_member(index, member).is_some())
+        .cloned()
+        .collect::<Vec<_>>();
+    (!members.is_empty()).then_some(members)
+}
+
+fn external_member_documentation(index: &WorkspaceIndex, member: &ExternalMember) -> String {
     if is_gdk_extension_member(member) {
         format!(
             "**Groovy GDK extension method**\n\nHelper class: `{}`\n\nThis declaration is exposed as an instance method for compatible receiver types.",
             member.declaring_type
         )
+    } else if workspace_symbol_for_member(index, member).is_some() {
+        format!("Groovy member declared in `{}`", member.declaring_type)
     } else {
         format!("Java classpath member declared in `{}`", member.declaring_type)
     }
@@ -1816,6 +1941,51 @@ fn groovy_references(
     character: usize,
     include_declaration: bool,
 ) -> Value {
+    if let Some(target_members) = workspace_members_at(index, uri, text, line, character)
+        .or_else(|| workspace_members_for_declaration_at(index, uri, text, line, character))
+    {
+        let mut locations = Vec::new();
+        let mut seen = HashSet::new();
+        let mut declarations = Vec::new();
+        let mut declaration_ids = HashSet::new();
+        for member in &target_members {
+            if let Some((declaration_uri, symbol)) = workspace_symbol_for_member(index, member) {
+                if declaration_ids.insert((declaration_uri.clone(), symbol.id)) {
+                    if include_declaration {
+                        push_reference_location(
+                            &mut locations,
+                            &mut seen,
+                            &declaration_uri,
+                            &symbol.range,
+                        );
+                    }
+                    declarations.push((declaration_uri, symbol.id));
+                }
+            }
+        }
+        for (document_uri, model) in index.documents() {
+            for reference in &model.references {
+                let local_match = declarations.iter().any(|(declaration_uri, symbol_id)| {
+                    declaration_uri == document_uri && reference.resolved_symbol == Some(*symbol_id)
+                });
+                let external_match = reference
+                    .external_resolution
+                    .as_ref()
+                    .and_then(resolved_members)
+                    .is_some_and(|members| {
+                        members.iter().any(|candidate| {
+                            target_members.iter().any(|target| {
+                                same_workspace_member(index, candidate, target)
+                            })
+                        })
+                    });
+                if local_match || external_match {
+                    push_reference_location(&mut locations, &mut seen, document_uri, &reference.range);
+                }
+            }
+        }
+        return json!(locations);
+    }
     if let Some(target_members) = gdk_members_at(index, uri, text, line, character) {
         let mut locations = Vec::new();
         let mut seen = HashSet::new();
@@ -1939,7 +2109,27 @@ fn groovy_prepare_rename(
     character: usize,
 ) -> Value {
     let Some(target) = groovy_symbol_target_at(index, uri, text, line, character) else {
-        return Value::Null;
+        let Some(members) = workspace_members_at(index, uri, text, line, character) else {
+            return Value::Null;
+        };
+        if members.len() != 1 {
+            return Value::Null;
+        }
+        let Some(model) = semantic_model(index, uri, text) else {
+            return Value::Null;
+        };
+        let byte_offset = position_to_byte(
+            text,
+            TextPosition { line: line as u32, character: character as u32 },
+            PositionEncoding::Utf16,
+        );
+        let Some(reference) = model.reference_at(byte_offset) else {
+            return Value::Null;
+        };
+        return json!({
+            "range": lsp_range(&reference.range),
+            "placeholder": members[0].name
+        });
     };
     json!({
         "range": lsp_range(&target.selection_range),
@@ -2052,6 +2242,17 @@ fn groovy_definition_with_knowledge(
                         }
                     }
                 }
+            }
+            let mut workspace_locations = members.iter().filter_map(|member| {
+                let (symbol_uri, symbol) = workspace_symbol_for_member(index, member)?;
+                Some(json!({
+                    "uri": symbol_uri,
+                    "range": lsp_range(&symbol.range)
+                }))
+            }).collect::<Vec<_>>();
+            workspace_locations.dedup();
+            if !workspace_locations.is_empty() {
+                return json!(workspace_locations);
             }
             let mut locations = members.iter().filter_map(|member| {
                 let root = java_stub_root();
@@ -3896,6 +4097,52 @@ mod tests {
         );
         assert!(signature["signatures"].as_array().unwrap().iter().any(|item| {
             item["documentation"]["value"].as_str().unwrap().contains("Groovy GDK extension method")
+        }));
+    }
+
+    #[test]
+    fn trait_members_support_workspace_navigation_references_rename_and_signature_help() {
+        let uri = "file:///workspace/Traits.groovy";
+        let text = "trait Named { String greet(String who) { who }; String name }\nclass Person implements Named {}\ndef person = new Person()\nperson.greet('Ada')\nperson.name\n";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(uri, text, PositionEncoding::Utf16).unwrap();
+
+        let greet_character = text.lines().nth(3).unwrap().find("greet").unwrap() + 2;
+        let hover = groovy_hover(&index, uri, text, 3, greet_character);
+        assert!(hover["contents"]["value"].as_str().unwrap().contains("Groovy method"));
+        assert!(hover["contents"]["value"].as_str().unwrap().contains("Named"));
+
+        let definition = groovy_definition(&index, uri, text, 3, greet_character);
+        assert_eq!(definition[0]["uri"], uri);
+        assert_eq!(definition[0]["range"]["start"]["line"], 0);
+
+        let references = groovy_references(&index, uri, text, 3, greet_character, true);
+        assert_eq!(references.as_array().unwrap().len(), 2);
+
+        let prepare = groovy_prepare_rename(&index, uri, text, 3, greet_character);
+        assert_eq!(prepare["placeholder"], "greet");
+        let rename = groovy_rename(&index, uri, text, 3, greet_character, "welcome");
+        assert_eq!(rename["changes"][uri].as_array().unwrap().len(), 2);
+        assert!(rename["changes"][uri].as_array().unwrap().iter().all(|edit| edit["newText"] == "welcome"));
+
+        let completion_text = text.to_owned() + "person.gr\n";
+        let completion = groovy_completion(
+            &index,
+            uri,
+            &completion_text,
+            5,
+            completion_text.lines().nth(5).unwrap().len(),
+        );
+        assert!(completion["items"].as_array().unwrap().iter().any(|item| item["label"] == "greet"));
+
+        let signature = groovy_signature_help(
+            &index,
+            text,
+            3,
+            text.lines().nth(3).unwrap().len() - 1,
+        );
+        assert!(signature["signatures"].as_array().unwrap().iter().any(|item| {
+            item["documentation"]["value"].as_str().unwrap().contains("Groovy member declared in")
         }));
     }
 
