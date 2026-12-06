@@ -670,6 +670,7 @@ impl SemanticModel {
             builder.visit(0, 0, None);
             builder.resolve_assignments();
             builder.collect_references();
+            builder.infer_closure_parameter_types();
             builder.propagate_initializer_types();
             builder.resolve_assignments();
         }
@@ -1847,13 +1848,12 @@ impl Builder<'_> {
     fn call_argument_count(&self, function_node: usize) -> Option<usize> {
         let invocation_id = self.call_node(function_node)?;
         let arguments = self.child_field(invocation_id, "arguments")?;
-        Some(
-            self.nodes[arguments]
-                .children
-                .iter()
-                .filter(|id| self.nodes[**id].named)
-                .count(),
-        )
+        let explicit = self.nodes[arguments]
+            .children
+            .iter()
+            .filter(|id| self.nodes[**id].named)
+            .count();
+        Some(explicit + usize::from(self.field_child(invocation_id, "closure").is_some()))
     }
 
     fn call_argument_types(&self, function_node: usize) -> Vec<Option<String>> {
@@ -1863,12 +1863,140 @@ impl Builder<'_> {
         let Some(arguments) = self.child_field(invocation_id, "arguments") else {
             return Vec::new();
         };
-        self.nodes[arguments]
+        let mut types = self.nodes[arguments]
             .children
             .iter()
             .filter(|id| self.nodes[**id].named)
-            .map(|id| self.infer_type(*id))
-            .collect()
+            .map(|id| {
+                if self.nodes[*id].kind == "closure" {
+                    None
+                } else {
+                    self.infer_type(*id)
+                }
+            })
+            .collect::<Vec<_>>();
+        if self.field_child(invocation_id, "closure").is_some() {
+            types.push(None);
+        }
+        types
+    }
+
+    fn infer_closure_parameter_types(&mut self) {
+        let invocations = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| node.kind == "method_invocation")
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>();
+
+        for invocation_id in invocations {
+            let Some(function_id) = self.field_child(invocation_id, "function") else {
+                continue;
+            };
+            let function_name_id = if self.nodes[function_id].kind == "field_access" {
+                let Some(field) = self.field_child(function_id, "field") else {
+                    continue;
+                };
+                field
+            } else {
+                function_id
+            };
+            let Some(reference) = self.model.references.iter().find(|reference| {
+                reference.kind == ReferenceKind::MethodCall
+                    && reference.range.bytes == self.nodes[function_name_id].range.bytes
+            }) else {
+                continue;
+            };
+            let Some(receiver_type) = reference.receiver_type.clone() else {
+                continue;
+            };
+            let Some(MemberResolution::Resolved(members)) =
+                reference.external_resolution.clone()
+            else {
+                continue;
+            };
+            if members.is_empty() {
+                continue;
+            }
+
+            let arguments_id = self.field_child(invocation_id, "arguments");
+            let mut closure_arguments = Vec::new();
+            if let Some(arguments_id) = arguments_id {
+                let mut argument_index = 0usize;
+                for child in &self.nodes[arguments_id].children {
+                    if !self.nodes[*child].named {
+                        continue;
+                    }
+                    if self.nodes[*child].kind == "closure" {
+                        closure_arguments.push((*child, argument_index));
+                    }
+                    argument_index += 1;
+                }
+            }
+            if let Some(closure_id) = self.field_child(invocation_id, "closure") {
+                let index = arguments_id
+                    .map(|id| self.nodes[id].children.iter().filter(|child| self.nodes[**child].named).count())
+                    .unwrap_or(0);
+                closure_arguments.push((closure_id, index));
+            }
+
+            for (closure_id, argument_index) in closure_arguments {
+                let parameter_nodes = self.nodes[closure_id]
+                    .children
+                    .iter()
+                    .copied()
+                    .find(|child| self.nodes[*child].kind == "closure_parameters")
+                    .map(|parameters| {
+                        self.nodes[parameters]
+                            .children
+                            .iter()
+                            .copied()
+                            .filter(|child| self.nodes[*child].kind == "closure_parameter")
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                if parameter_nodes.is_empty() {
+                    continue;
+                }
+
+                let inferred = members
+                    .iter()
+                    .filter_map(|member| {
+                        let parameter = member.parameters.get(argument_index)?;
+                        let parameter_type = parameter.type_name.as_deref()?;
+                        if !parameter_type.contains("Closure") {
+                            return None;
+                        }
+                        closure_argument_types(
+                            &member.name,
+                            &receiver_type,
+                            parameter_nodes.len(),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let Some(first) = inferred.first() else {
+                    continue;
+                };
+                if inferred.iter().any(|candidate| candidate != first) {
+                    continue;
+                }
+
+                for (parameter_node, type_name) in parameter_nodes.iter().zip(first) {
+                    let Some(name_node) = self.field_child(*parameter_node, "name") else {
+                        continue;
+                    };
+                    let parameter_range = self.nodes[name_node].range.bytes.clone();
+                    if let Some(symbol) = self.model.symbols.iter_mut().find(|symbol| {
+                        symbol.kind == SymbolKind::Parameter
+                            && symbol.range.bytes == parameter_range
+                            && symbol.type_name.is_none()
+                    }) {
+                        symbol.type_name = Some(type_name.clone());
+                    }
+                }
+            }
+        }
     }
 
     fn infer_type(&self, node_id: usize) -> Option<String> {
@@ -2079,6 +2207,42 @@ impl Builder<'_> {
         }
         false
     }
+}
+
+fn closure_argument_types(
+    method_name: &str,
+    receiver_type: &str,
+    parameter_count: usize,
+) -> Option<Vec<String>> {
+    let (receiver_name, arguments) = parse_type_reference(receiver_type);
+    let simple_name = receiver_name.rsplit('.').next().unwrap_or(&receiver_name);
+    let types = match method_name {
+        "each" | "find" | "findAll" | "any" | "every" | "collect" | "takeWhile" => {
+            if simple_name == "Map" || simple_name == "HashMap" || simple_name == "LinkedHashMap" {
+                match arguments.as_slice() {
+                    [key, value] if parameter_count == 1 => {
+                        vec![format!("java.util.Map.Entry<{key}, {value}>")]
+                    }
+                    [key, value] if parameter_count == 2 => vec![key.clone(), value.clone()],
+                    _ => return None,
+                }
+            } else {
+                match arguments.as_slice() {
+                    [element] if parameter_count == 1 => vec![element.clone()],
+                    _ => return None,
+                }
+            }
+        }
+        "eachLine" if simple_name == "File" => {
+            match parameter_count {
+                1 => vec!["java.lang.String".into()],
+                2 => vec!["java.lang.String".into(), "int".into()],
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    Some(types)
 }
 
 fn resolve_property_access(
