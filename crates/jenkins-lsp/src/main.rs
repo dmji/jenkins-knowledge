@@ -1563,9 +1563,14 @@ fn groovy_hover_with_knowledge(
         if let Some(member) = members.first() {
             if let Some((_, symbol)) = workspace_symbol_for_member(index, member) {
                 let signature = member.signature.as_deref().unwrap_or(&member.name);
+                let heading = if member.kind.is_callable() {
+                    "Groovy method"
+                } else {
+                    "Groovy property"
+                };
                 return json!({"contents":{"kind":"markdown","value":format!(
-                    "**Groovy member**\n\nDeclared in: `{}`\n\n`{}`",
-                    member.declaring_type, signature
+                    "**{}**\n\nDeclared in: `{}`\n\n`{}`",
+                    heading, member.declaring_type, signature
                 )}});
             }
         }
@@ -4104,7 +4109,7 @@ mod tests {
 
         let greet_character = text.lines().nth(3).unwrap().find("greet").unwrap() + 2;
         let hover = groovy_hover(&index, uri, text, 3, greet_character);
-        assert!(hover["contents"]["value"].as_str().unwrap().contains("Groovy member"));
+        assert!(hover["contents"]["value"].as_str().unwrap().contains("Groovy method"));
         assert!(hover["contents"]["value"].as_str().unwrap().contains("Named"));
 
         let definition = groovy_definition(&index, uri, text, 3, greet_character);
