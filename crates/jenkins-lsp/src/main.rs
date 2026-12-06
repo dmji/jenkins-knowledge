@@ -2228,7 +2228,7 @@ fn groovy_document_highlights(
             highlight["range"]["start"]["character"].as_u64().unwrap_or(0),
         )
     });
-    highlights
+    Value::Array(highlights)
 }
 
 fn groovy_organize_imports_edit(text: &str, model: &SemanticModel) -> Option<Value> {
@@ -3165,7 +3165,11 @@ fn groovy_missing_import_diagnostics(
                 import.name == reference.name
                     || import.qualified_name.strip_suffix(".*") == Some(package_name)
             })
-            || model.type_declarations.iter().any(|ty| ty.name == reference.name)
+            || model.type_declarations.iter().any(|ty| {
+                model
+                    .symbol(ty.symbol_id)
+                    .is_some_and(|symbol| symbol.name == reference.name)
+            })
         {
             continue;
         }
