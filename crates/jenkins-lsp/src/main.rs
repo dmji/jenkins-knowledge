@@ -2252,9 +2252,13 @@ fn groovy_organize_imports_edit(text: &str, model: &SemanticModel) -> Option<Val
     if has_trailing_newline {
         new_text.push_str(newline);
     }
-    let range = SyntaxRange::new(block_start..block_end, text, PositionEncoding::Utf16);
+    let start = completion_position(text, block_start);
+    let end = completion_position(text, block_end);
     Some(json!({
-        "range": lsp_range(&range),
+        "range": {
+            "start": {"line": start.line, "character": start.character},
+            "end": {"line": end.line, "character": end.character}
+        },
         "newText": new_text
     }))
 }
