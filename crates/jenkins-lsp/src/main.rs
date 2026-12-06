@@ -3531,6 +3531,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
         &connection,
     );
     let mut documents: HashMap<String, String> = HashMap::new();
+    let mut document_versions: HashMap<String, i64> = HashMap::new();
 
     loop {
         apply_workspace_changes(&indexer.receiver, &mut workspace_indexes, &documents, &indexer.pending);
@@ -3573,6 +3574,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     RequestContext {
                         runtime: runtime.as_ref(),
                         documents: &documents,
+                        document_versions: &document_versions,
                         workspace_index,
                         workspace_indexes: &workspace_indexes,
                         workspace_roots: &active_roots,
@@ -3590,6 +3592,9 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         notification.params.pointer("/textDocument/text").and_then(Value::as_str),
                     ) {
                         documents.insert(uri.into(), text.into());
+                        if let Some(version) = notification.params.pointer("/textDocument/version").and_then(Value::as_i64) {
+                            document_versions.insert(uri.into(), version);
+                        }
                         if is_groovy_document_uri(uri)
                             && workspace_indexes.for_uri_mut(uri).update_source(uri, text, PositionEncoding::Utf16).is_err()
                         {
@@ -3615,6 +3620,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                 "textDocument/didClose" => {
                     if let Some(uri) = notification.params.pointer("/textDocument/uri").and_then(Value::as_str) {
                         documents.remove(uri);
+                        document_versions.remove(uri);
                         if is_groovy_document_uri(uri) {
                             if let Some(path) = file_uri_path(uri) {
                                 if let Ok(text) = fs::read_to_string(path) {
@@ -3753,6 +3759,7 @@ fn dispatch_knowledge_request(runtime: &Runtime, method: &str, params: &Value) -
 struct RequestContext<'a> {
     runtime: Option<&'a Runtime>,
     documents: &'a HashMap<String, String>,
+    document_versions: &'a HashMap<String, i64>,
     workspace_index: &'a WorkspaceIndex,
     workspace_indexes: &'a WorkspaceIndexes,
     workspace_roots: &'a [PathBuf],
@@ -3769,6 +3776,7 @@ fn handle_request(
     let RequestContext {
         runtime,
         documents,
+        document_versions,
         workspace_index,
         workspace_indexes,
         workspace_roots,
