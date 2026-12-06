@@ -680,10 +680,7 @@ impl SemanticModel {
         builder.model
     }
 
-    pub fn closure_context_at(
-        &self,
-        byte_offset: usize,
-    ) -> Option<&closure::ClosureContext> {
+    pub fn closure_context_at(&self, byte_offset: usize) -> Option<&closure::ClosureContext> {
         self.closure_contexts
             .iter()
             .filter(|entry| {
@@ -1987,12 +1984,8 @@ impl Builder<'_> {
                             .unwrap_or_else(closure::ClosureReceiver::unknown);
                     }
                     "resolveStrategy" => {
-                        context.strategy = match self
-                            .node_text(right)
-                            .rsplit('.')
-                            .next()
-                            .unwrap_or_default()
-                        {
+                        context.strategy =
+                            match self.node_text(right).rsplit('.').next().unwrap_or_default() {
                             "OWNER_FIRST" => closure::ClosureResolveStrategy::OwnerFirst,
                             "DELEGATE_FIRST" => closure::ClosureResolveStrategy::DelegateFirst,
                             "OWNER_ONLY" => closure::ClosureResolveStrategy::OwnerOnly,
@@ -2005,10 +1998,12 @@ impl Builder<'_> {
                 }
             }
 
-            self.model.closure_contexts.push(closure::ClosureSemanticContext {
-                range: self.nodes[closure_id].range.clone(),
-                context,
-            });
+            self.model
+                .closure_contexts
+                .push(closure::ClosureSemanticContext {
+                    range: self.nodes[closure_id].range.clone(),
+                    context,
+                });
         }
     }
 
