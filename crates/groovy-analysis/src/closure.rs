@@ -107,7 +107,13 @@ pub fn resolve_closure_member(
     static_access: Option<bool>,
 ) -> ClosureMemberResolution {
     for receiver_kind in context.resolution_order() {
-        let resolution = context.receiver(*receiver_kind).members(provider, member_name, static_access);
+        let receiver = context.receiver(*receiver_kind);
+        // If a higher-precedence receiver is dynamic, a lower-precedence
+        // candidate cannot be considered authoritative.
+        if !receiver.statically_known || receiver.type_name.is_none() {
+            return ClosureMemberResolution::Unknown;
+        }
+        let resolution = receiver.members(provider, member_name, static_access);
         match resolution {
             MemberResolution::Resolved(members) if !members.is_empty() => {
                 return ClosureMemberResolution::Resolved(
@@ -186,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn dynamic_receivers_and_to_self_do_not_claim_definitions() {
+    fn dynamic_preferred_receiver_blocks_lower_precedence_fallback() {
         let provider = provider();
         let mut dynamic = context(ClosureResolveStrategy::DelegateFirst);
         dynamic.delegate = ClosureReceiver::unknown();
