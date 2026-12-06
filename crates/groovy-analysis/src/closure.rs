@@ -196,8 +196,12 @@ mod tests {
         let provider = provider();
         let mut dynamic = context(ClosureResolveStrategy::DelegateFirst);
         dynamic.delegate = ClosureReceiver::unknown();
-        dynamic.owner = ClosureReceiver::unknown();
         assert_eq!(resolve_closure_member(&provider, &dynamic, "deploy", Some(false)), ClosureMemberResolution::Unknown);
+
+        let mut dynamic_owner = context(ClosureResolveStrategy::OwnerFirst);
+        dynamic_owner.owner = ClosureReceiver::unknown();
+        assert_eq!(resolve_closure_member(&provider, &dynamic_owner, "deploy", Some(false)), ClosureMemberResolution::Unknown);
+
         assert_eq!(resolve_closure_member(&provider, &context(ClosureResolveStrategy::ToSelf), "deploy", Some(false)), ClosureMemberResolution::Unknown);
     }
 }
