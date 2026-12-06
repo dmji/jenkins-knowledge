@@ -3140,8 +3140,7 @@ fn groovy_missing_import_diagnostics(
         if model.package_name.as_deref() == Some(package_name)
             || model.imports.iter().any(|import| {
                 import.name == reference.name
-                    || (import.is_wildcard
-                        && import.qualified_name.trim_end_matches(".*") == package_name)
+                    || import.qualified_name.strip_suffix(".*") == Some(package_name)
             })
             || model.type_declarations.iter().any(|ty| ty.name == reference.name)
         {
