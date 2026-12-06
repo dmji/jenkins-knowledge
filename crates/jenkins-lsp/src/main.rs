@@ -2968,10 +2968,79 @@ fn diagnostics_for_document(runtime: Option<&Runtime>, uri: &str, text: &str) ->
     diagnostics
 }
 
-fn publish_diagnostics(connection: &Connection, uri: &str, runtime: Option<&Runtime>, text: &str) {
+fn groovy_missing_import_diagnostics(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+) -> Vec<Value> {
+    let Some(model) = semantic_model(index, uri, text) else {
+        return Vec::new();
+    };
+    let mut diagnostics = Vec::new();
+    let mut seen = HashSet::new();
+    for reference in &model.references {
+        if reference.kind != groovy_analysis::ReferenceKind::Type
+            || reference.resolved_symbol.is_some()
+            || !reference.candidates.is_empty()
+            || !seen.insert(reference.range.bytes.start)
+        {
+            continue;
+        }
+        let classes = index.find_classes(&reference.name);
+        if classes.len() != 1 {
+            continue;
+        }
+        let class = &classes[0];
+        if class.uri == uri {
+            continue;
+        }
+        let Some(qualified_name) = class.symbol.qualified_name.as_deref() else {
+            continue;
+        };
+        let Some((package_name, _)) = qualified_name.rsplit_once('.') else {
+            continue;
+        };
+        if model.package_name.as_deref() == Some(package_name)
+            || model.imports.iter().any(|import| {
+                import.name == reference.name
+                    || (import.is_wildcard
+                        && import.qualified_name.trim_end_matches(".*") == package_name)
+            })
+            || model.type_declarations.iter().any(|ty| ty.name == reference.name)
+        {
+            continue;
+        }
+        if groovy_import_edit(text, &model, &class.symbol).is_none() {
+            continue;
+        }
+        diagnostics.push(json!({
+            "range": lsp_range(&reference.range),
+            "severity": 2,
+            "code": "groovy.missing-import",
+            "source": "Groovy",
+            "message": format!(
+                "Type '{}' is available as '{}'; add an import.",
+                reference.name, qualified_name
+            )
+        }));
+    }
+    diagnostics
+}
+
+fn publish_diagnostics(
+    connection: &Connection,
+    index: &WorkspaceIndex,
+    uri: &str,
+    runtime: Option<&Runtime>,
+    text: &str,
+) {
+    let mut diagnostics = diagnostics_for_document(runtime, uri, text);
+    if is_groovy_document_uri(uri) {
+        diagnostics.extend(groovy_missing_import_diagnostics(index, uri, text));
+    }
     let notification = Notification::new(
         "textDocument/publishDiagnostics".into(),
-        json!({"uri":uri,"diagnostics":diagnostics_for_document(runtime, uri, text)}),
+        json!({"uri":uri,"diagnostics":diagnostics}),
     );
     let _ = connection.sender.send(Message::Notification(notification));
 }
@@ -3339,7 +3408,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     Ok(profile) => {
                         log(&connection, format!("Loaded Knowledge Package profile '{profile}'"), 3);
                         workspace_indexes.configure_knowledge_package(runtime.as_ref());
-                        for (uri, text) in &documents { publish_diagnostics(&connection, uri, runtime.as_ref(), text); }
+                        for (uri, text) in &documents { publish_diagnostics(&connection, workspace_indexes.for_uri(uri), uri, runtime.as_ref(), text); }
                         connection.sender.send(Message::Response(Response::new_ok(
                             request.id, json!({"status":"loaded","profile":profile})
                         )))?;
@@ -3347,7 +3416,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                     Err(error) => {
                         log(&connection, error.clone(), 1);
                         workspace_indexes.configure_knowledge_package(None);
-                        for (uri, text) in &documents { publish_diagnostics(&connection, uri, None, text); }
+                        for (uri, text) in &documents { publish_diagnostics(&connection, workspace_indexes.for_uri(uri), uri, None, text); }
                         connection.sender.send(Message::Response(Response::new_err(
                             request.id, lsp_server::ErrorCode::InvalidParams as i32, error
                         )))?;
@@ -3389,7 +3458,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         {
                             workspace_indexes.for_uri_mut(uri).remove(uri);
                         }
-                        publish_diagnostics(&connection, uri, runtime.as_ref(), text);
+                        publish_diagnostics(&connection, workspace_indexes.for_uri(uri), uri, runtime.as_ref(), text);
                     }
                 }
                 "textDocument/didChange" => {
@@ -3403,7 +3472,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         {
                             workspace_indexes.for_uri_mut(uri).remove(uri);
                         }
-                        publish_diagnostics(&connection, uri, runtime.as_ref(), text);
+                        publish_diagnostics(&connection, workspace_indexes.for_uri(uri), uri, runtime.as_ref(), text);
                     }
                 }
                 "textDocument/didClose" => {
@@ -3422,7 +3491,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                                 workspace_indexes.for_uri_mut(uri).remove(uri);
                             }
                         }
-                        publish_diagnostics(&connection, uri, None, "");
+                        publish_diagnostics(&connection, workspace_indexes.for_uri(uri), uri, None, "");
                     }
                 }
                 "workspace/didChangeWorkspaceFolders" => {
@@ -3467,7 +3536,7 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         Err(error) => log(&connection, error, 1),
                     }
                     workspace_indexes.configure_knowledge_package(runtime.as_ref());
-                    for (uri, text) in &documents { publish_diagnostics(&connection, uri, runtime.as_ref(), text); }
+                    for (uri, text) in &documents { publish_diagnostics(&connection, workspace_indexes.for_uri(uri), uri, runtime.as_ref(), text); }
                 }
                 _ => {}
             },
