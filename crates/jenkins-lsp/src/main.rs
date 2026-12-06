@@ -3948,6 +3948,30 @@ mod tests {
     }
 
     #[test]
+    fn closure_completion_uses_explicit_delegate_and_resolution_strategy() {
+        let owner_uri = "file:///workspace/Owner.groovy";
+        let owner = "class Owner {\n void ownerOnly() {}\n void run() {\n  def action = { delegate = new Delegate(); resolveStrategy = Closure.DELEGATE_FIRST; del }\n }\n}\n";
+        let delegate_uri = "file:///workspace/Delegate.groovy";
+        let delegate = "class Delegate { void delegateOnly() {} }\n";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(owner_uri, owner, PositionEncoding::Utf16).unwrap();
+        index.update_source(delegate_uri, delegate, PositionEncoding::Utf16).unwrap();
+
+        let line = owner.lines().nth(3).unwrap();
+        let character = line.find("del }").unwrap() + 3;
+        let completion =
+            groovy_completion_with_knowledge(&index, owner_uri, owner, 3, character, false);
+        let labels = completion["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["label"].as_str())
+            .collect::<HashSet<_>>();
+        assert!(labels.contains("delegateOnly"));
+        assert!(!labels.contains("ownerOnly"));
+    }
+
+    #[test]
     fn completion_offers_workspace_imports_and_adds_missing_import_edits() {
         let helper_uri = "file:///workspace/library/Helper.groovy";
         let helper = "package library\nclass Helper {}\n";
