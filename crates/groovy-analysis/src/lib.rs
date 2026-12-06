@@ -3586,7 +3586,7 @@ mod tests {
 
     #[test]
     fn nested_closure_owner_remains_unknown_but_this_object_is_lexical() {
-        let source = "class Demo { void run() { def action = { { delegate } } } }";
+        let source = "class Demo { void run() { def action = { def inner = { delegate } } } }";
         let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
         let model = SemanticModel::analyze(&document);
         let offset = source.rfind("delegate").unwrap();
