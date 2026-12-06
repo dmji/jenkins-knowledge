@@ -2039,9 +2039,9 @@ impl Builder<'_> {
                 }
 
                 if parameter_nodes.is_empty() {
-                    let scope_id = self.model.node_scopes[closure_id];
+                    let closure_range = &self.nodes[closure_id].range.bytes;
                     if let Some(symbol) = self.model.symbols.iter_mut().find(|symbol| {
-                        symbol.scope_id == scope_id
+                        symbol.full_range.bytes == *closure_range
                             && symbol.kind == SymbolKind::Parameter
                             && symbol.name == "it"
                             && symbol.type_name.is_none()
