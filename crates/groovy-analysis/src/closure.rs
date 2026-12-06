@@ -148,9 +148,16 @@ pub fn resolve_closure_member(
                 );
             }
             MemberResolution::Resolved(_) => {}
-            // An unknown lookup is not evidence that the preferred receiver
-            // lacks the member, so lower-precedence receivers must not win.
-            MemberResolution::Unknown => return ClosureMemberResolution::Unknown,
+            MemberResolution::Unknown => {
+                let known_receiver = receiver.type_name.as_deref().is_some_and(|type_name| {
+                    let (root, _) = crate::parse_type_reference(type_name);
+                    !provider.find_type(&root).is_empty()
+                        || !provider.extension_methods(type_name).is_empty()
+                });
+                if !known_receiver {
+                    return ClosureMemberResolution::Unknown;
+                }
+            }
         }
     }
     ClosureMemberResolution::Unknown
@@ -266,6 +273,22 @@ mod tests {
         };
         assert_eq!(owner[0].receiver, ClosureReceiverKind::Owner);
         assert_eq!(delegate[0].receiver, ClosureReceiverKind::Delegate);
+    }
+
+    #[test]
+    fn known_owner_without_member_falls_back_to_delegate() {
+        let mut provider = provider();
+        provider.0.get_mut("Owner").unwrap().members.clear();
+        let result = resolve_closure_member(
+            &provider,
+            &context(ClosureResolveStrategy::OwnerFirst),
+            "deploy",
+            Some(false),
+        );
+        let ClosureMemberResolution::Resolved(members) = result else {
+            panic!("expected delegate fallback")
+        };
+        assert_eq!(members[0].receiver, ClosureReceiverKind::Delegate);
     }
 
     #[test]
