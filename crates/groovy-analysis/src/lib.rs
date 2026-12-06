@@ -3451,6 +3451,18 @@ mod tests {
             .find(|symbol| symbol.kind == SymbolKind::Parameter)
             .unwrap();
         assert_eq!(item.type_name.as_deref(), Some("String"));
+
+        let implicit_source =
+            "class Demo { void run(List<String> items) { items.each { it } } }";
+        let implicit_document =
+            GroovyDocument::new(implicit_source, PositionEncoding::Utf16).unwrap();
+        let implicit_model =
+            SemanticModel::analyze_with_provider(&implicit_document, &provider);
+        let implicit_it = symbols(&implicit_model, "it")
+            .into_iter()
+            .find(|symbol| symbol.kind == SymbolKind::Parameter)
+            .unwrap();
+        assert_eq!(implicit_it.type_name.as_deref(), Some("String"));
     }
 
     #[test]
