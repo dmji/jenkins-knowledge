@@ -2755,7 +2755,9 @@ impl TypeProvider for WorkspaceIndex {
                 for symbol in symbols {
                     for accessor in property_accessor_members(&qualified_name, symbol) {
                         if !members.iter().any(|member| {
-                            member.name == accessor.name && member.signature == accessor.signature
+                            member.kind == SymbolKind::Method
+                                && member.name == accessor.name
+                                && member.parameters.len() == accessor.parameters.len()
                         }) {
                             members.push(accessor);
                         }
