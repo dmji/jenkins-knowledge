@@ -4364,6 +4364,95 @@ mod tests {
     }
 
     #[test]
+    fn missing_import_code_action_is_versioned_and_preserves_crlf_aliases_and_comments() {
+        let library_uri = "file:///workspace/demo/types/Other.groovy";
+        let source_uri = "file:///workspace/demo/app/Use.groovy";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(
+            library_uri,
+            "package demo.types\r\nclass Other {}\r\n",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        let source = "package demo.app\r\nimport demo.types.Widget as W\r\n\r\n// keep this comment\r\nclass Use { Other value }\r\n";
+        index.update_source(source_uri, source, PositionEncoding::Utf16).unwrap();
+
+        let diagnostics = groovy_missing_import_diagnostics(&index, source_uri, source);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0]["code"], "groovy.missing-import");
+        let actions = groovy_code_actions(
+            &index,
+            source_uri,
+            source,
+            Some(12),
+            &json!({"context":{"diagnostics":diagnostics}}),
+        );
+        let actions = actions.as_array().unwrap();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0]["kind"], "quickfix");
+        let document_change = &actions[0]["edit"]["documentChanges"][0];
+        assert_eq!(document_change["textDocument"]["version"], 12);
+        let edit = &document_change["edits"][0];
+        assert_eq!(edit["newText"], "import demo.types.Other\r\n");
+        assert_eq!(edit["range"]["start"]["line"], 1);
+        assert!(source.contains("import demo.types.Widget as W\r\n"));
+        assert!(source.contains("// keep this comment\r\n"));
+    }
+
+    #[test]
+    fn organize_imports_sorts_only_uncommented_contiguous_blocks_and_preserves_crlf() {
+        let uri = "file:///workspace/Imports.groovy";
+        let source = "// keep this comment\r\nimport zeta.Zed as Z\r\nimport alpha.Alpha\r\nclass Imports {}\r\n";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(uri, source, PositionEncoding::Utf16).unwrap();
+        let actions = groovy_code_actions(
+            &index,
+            uri,
+            source,
+            Some(4),
+            &json!({"context":{"diagnostics":[],"only":["source.organizeImports"]}}),
+        );
+        let actions = actions.as_array().unwrap();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0]["kind"], "source.organizeImports");
+        let edit = &actions[0]["edit"]["documentChanges"][0]["edits"][0];
+        assert_eq!(
+            edit["newText"],
+            "// keep this comment\r\nimport alpha.Alpha\r\nimport zeta.Zed as Z\r\n"
+        );
+    }
+
+    #[test]
+    fn missing_import_diagnostics_ignore_duplicate_alias_and_ambiguous_types() {
+        let uri = "file:///workspace/Use.groovy";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(
+            "file:///workspace/a/Widget.groovy",
+            "package a\nclass Widget {}",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        index.update_source(
+            "file:///workspace/b/Widget.groovy",
+            "package b\nclass Widget {}",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        let ambiguous = "class Use { Widget value }";
+        index.update_source(uri, ambiguous, PositionEncoding::Utf16).unwrap();
+        assert!(groovy_missing_import_diagnostics(&index, uri, ambiguous).is_empty());
+
+        index.update_source(
+            "file:///workspace/a/Widget.groovy",
+            "package a\nclass Widget {}",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        index.update_source(uri, "import a.Widget as W\nclass Use { Widget value }", PositionEncoding::Utf16).unwrap();
+        assert!(groovy_missing_import_diagnostics(
+            &index,
+            uri,
+            "import a.Widget as W\nclass Use { Widget value }"
+        ).is_empty());
+    }
+
+    #[test]
     fn completion_offers_workspace_imports_and_adds_missing_import_edits() {
         let helper_uri = "file:///workspace/library/Helper.groovy";
         let helper = "package library\nclass Helper {}\n";
