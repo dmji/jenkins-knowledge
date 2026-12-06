@@ -1847,34 +1847,41 @@ impl Builder<'_> {
 
     fn call_argument_count(&self, function_node: usize) -> Option<usize> {
         let invocation_id = self.call_node(function_node)?;
-        let arguments = self.child_field(invocation_id, "arguments")?;
-        let explicit = self.nodes[arguments]
-            .children
-            .iter()
-            .filter(|id| self.nodes[**id].named)
-            .count();
-        Some(explicit + usize::from(self.field_child(invocation_id, "closure").is_some()))
+        let explicit = self
+            .child_field(invocation_id, "arguments")
+            .map(|arguments| {
+                self.nodes[arguments]
+                    .children
+                    .iter()
+                    .filter(|id| self.nodes[**id].named)
+                    .count()
+            })
+            .unwrap_or(0);
+        let closure = usize::from(self.field_child(invocation_id, "closure").is_some());
+        (explicit + closure > 0).then_some(explicit + closure)
     }
 
     fn call_argument_types(&self, function_node: usize) -> Vec<Option<String>> {
         let Some(invocation_id) = self.call_node(function_node) else {
             return Vec::new();
         };
-        let Some(arguments) = self.child_field(invocation_id, "arguments") else {
-            return Vec::new();
-        };
-        let mut types = self.nodes[arguments]
-            .children
-            .iter()
-            .filter(|id| self.nodes[**id].named)
-            .map(|id| {
-                if self.nodes[*id].kind == "closure" {
-                    None
-                } else {
-                    self.infer_type(*id)
-                }
+        let mut types = self
+            .child_field(invocation_id, "arguments")
+            .map(|arguments| {
+                self.nodes[arguments]
+                    .children
+                    .iter()
+                    .filter(|id| self.nodes[**id].named)
+                    .map(|id| {
+                        if self.nodes[*id].kind == "closure" {
+                            None
+                        } else {
+                            self.infer_type(*id)
+                        }
+                    })
+                    .collect::<Vec<_>>()
             })
-            .collect::<Vec<_>>();
+            .unwrap_or_default();
         if self.field_child(invocation_id, "closure").is_some() {
             types.push(None);
         }
