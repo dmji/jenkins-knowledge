@@ -1951,8 +1951,7 @@ impl Builder<'_> {
             let Some(receiver_type) = reference.receiver_type.clone() else {
                 continue;
             };
-            let Some(MemberResolution::Resolved(members)) =
-                reference.external_resolution.clone()
+            let Some(MemberResolution::Resolved(members)) = reference.external_resolution.clone()
             else {
                 continue;
             };
@@ -1976,7 +1975,13 @@ impl Builder<'_> {
             }
             if let Some(closure_id) = self.field_child(invocation_id, "closure") {
                 let index = arguments_id
-                    .map(|id| self.nodes[id].children.iter().filter(|child| self.nodes[**child].named).count())
+                    .map(|id| {
+                        self.nodes[id]
+                            .children
+                            .iter()
+                            .filter(|child| self.nodes[**child].named)
+                            .count()
+                    })
                     .unwrap_or(0);
                 closure_arguments.push((closure_id, index));
             }
@@ -2014,11 +2019,7 @@ impl Builder<'_> {
                         if !parameter_type.contains("Closure") {
                             return None;
                         }
-                        closure_argument_types(
-                            &member.name,
-                            &receiver_type,
-                            parameter_count,
-                        )
+                        closure_argument_types(&member.name, &receiver_type, parameter_count)
                     })
                     .collect::<Vec<_>>();
                 let Some(first) = inferred.first() else {
@@ -2291,13 +2292,11 @@ fn closure_argument_types(
                 }
             }
         }
-        "eachLine" if simple_name == "File" => {
-            match parameter_count {
-                1 => vec!["java.lang.String".into()],
-                2 => vec!["java.lang.String".into(), "int".into()],
-                _ => return None,
-            }
-        }
+        "eachLine" if simple_name == "File" => match parameter_count {
+            1 => vec!["java.lang.String".into()],
+            2 => vec!["java.lang.String".into(), "int".into()],
+            _ => return None,
+        },
         _ => return None,
     };
     Some(types)
@@ -3404,9 +3403,9 @@ mod tests {
             fn find_type(&self, name: &str) -> Vec<ExternalType> {
                 (self.0.qualified_name == name
                     || self.0.qualified_name.rsplit('.').next() == Some(name))
-                    .then(|| self.0.clone())
-                    .into_iter()
-                    .collect()
+                .then(|| self.0.clone())
+                .into_iter()
+                .collect()
             }
 
             fn extension_methods(&self, receiver_type: &str) -> Vec<ExternalMember> {
@@ -3452,12 +3451,10 @@ mod tests {
             .unwrap();
         assert_eq!(item.type_name.as_deref(), Some("String"));
 
-        let implicit_source =
-            "class Demo { void run(List<String> items) { items.each { it } } }";
+        let implicit_source = "class Demo { void run(List<String> items) { items.each { it } } }";
         let implicit_document =
             GroovyDocument::new(implicit_source, PositionEncoding::Utf16).unwrap();
-        let implicit_model =
-            SemanticModel::analyze_with_provider(&implicit_document, &provider);
+        let implicit_model = SemanticModel::analyze_with_provider(&implicit_document, &provider);
         let implicit_it = symbols(&implicit_model, "it")
             .into_iter()
             .find(|symbol| symbol.kind == SymbolKind::Parameter)
