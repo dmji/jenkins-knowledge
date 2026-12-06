@@ -226,6 +226,9 @@ pub fn resolve_members(
                         })
                         .cloned()
                         .map(|mut member| {
+                            if member.declaring_type.is_empty() {
+                                member.declaring_type = ty.qualified_name.clone();
+                            }
                             member.type_name = member
                                 .type_name
                                 .as_deref()
@@ -246,7 +249,8 @@ pub fn resolve_members(
                 );
 
                 if let Some(parent) = &ty.super_class {
-                    let (name, arguments) = parse_type_reference(parent);
+                    let parent = substitute_type(parent, substitutions);
+                    let (name, arguments) = parse_type_reference(&parent);
                     let parents = provider.find_type(&name);
                     if parents.len() > 1 {
                         ambiguous_parent = true;
@@ -260,7 +264,8 @@ pub fn resolve_members(
                     }
                 }
                 for parent in &ty.interfaces {
-                    let (name, arguments) = parse_type_reference(parent);
+                    let parent = substitute_type(parent, substitutions);
+                    let (name, arguments) = parse_type_reference(&parent);
                     let parents = provider.find_type(&name);
                     if parents.len() > 1 {
                         ambiguous_parent = true;
@@ -299,6 +304,11 @@ pub fn resolve_members(
                     return MemberResolution::Ambiguous(found);
                 }
                 found.extend(inherited_callables);
+                found.sort_by(|left, right| {
+                    left.signature
+                        .cmp(&right.signature)
+                        .then_with(|| left.declaring_type.cmp(&right.declaring_type))
+                });
                 return MemberResolution::Resolved(found);
             }
 
@@ -325,6 +335,11 @@ pub fn resolve_members(
         }
     }
 
+    inherited_callables.sort_by(|left, right| {
+        left.signature
+            .cmp(&right.signature)
+            .then_with(|| left.declaring_type.cmp(&right.declaring_type))
+    });
     if ambiguous_callables {
         return MemberResolution::Ambiguous(inherited_callables);
     }
