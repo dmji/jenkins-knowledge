@@ -888,6 +888,13 @@ impl Builder<'_> {
 
         if kind == "closure" {
             scope_id = self.add_scope(node_id, ScopeKind::Closure, scope_id, None);
+            if !self.nodes[node_id]
+                .children
+                .iter()
+                .any(|child| self.nodes[*child].kind == "closure_parameters")
+            {
+                self.add_implicit_closure_parameter(node_id, scope_id);
+            }
         } else if kind == "block" {
             scope_id = self.add_scope(node_id, ScopeKind::Block, scope_id, None);
         }
@@ -945,6 +952,32 @@ impl Builder<'_> {
         for child in self.nodes[node_id].children.clone() {
             self.visit(child, scope_id, class_name.clone());
         }
+    }
+
+    fn add_implicit_closure_parameter(&mut self, node_id: usize, scope_id: usize) {
+        let closure_range = self.nodes[node_id].range.clone();
+        let range = SyntaxRange {
+            bytes: closure_range.bytes.start..closure_range.bytes.start,
+            start: closure_range.start,
+            end: closure_range.start,
+        };
+        let id = self.model.symbols.len();
+        self.model.symbols.push(Symbol {
+            id,
+            name: "it".into(),
+            kind: SymbolKind::Parameter,
+            type_name: None,
+            signature: Some("implicit closure parameter".into()),
+            qualified_name: None,
+            range,
+            full_range: closure_range,
+            scope_id,
+            container: None,
+            parameters: Vec::new(),
+            visibility: MemberVisibility::Public,
+            is_static: false,
+        });
+        self.model.scopes[scope_id].symbols.push(id);
     }
 
     fn add_scope(
@@ -1949,11 +1982,12 @@ impl Builder<'_> {
             }
 
             for (closure_id, argument_index) in closure_arguments {
-                let parameter_nodes = self.nodes[closure_id]
+                let closure_parameters = self.nodes[closure_id]
                     .children
                     .iter()
                     .copied()
-                    .find(|child| self.nodes[*child].kind == "closure_parameters")
+                    .find(|child| self.nodes[*child].kind == "closure_parameters");
+                let parameter_nodes = closure_parameters
                     .map(|parameters| {
                         self.nodes[parameters]
                             .children
@@ -1963,7 +1997,12 @@ impl Builder<'_> {
                             .collect::<Vec<_>>()
                     })
                     .unwrap_or_default();
-                if parameter_nodes.is_empty() {
+                let parameter_count = if closure_parameters.is_none() {
+                    1
+                } else {
+                    parameter_nodes.len()
+                };
+                if parameter_count == 0 {
                     continue;
                 }
 
@@ -1978,7 +2017,7 @@ impl Builder<'_> {
                         closure_argument_types(
                             &member.name,
                             &receiver_type,
-                            parameter_nodes.len(),
+                            parameter_count,
                         )
                     })
                     .collect::<Vec<_>>();
@@ -1989,17 +2028,29 @@ impl Builder<'_> {
                     continue;
                 }
 
-                for (parameter_node, type_name) in parameter_nodes.iter().zip(first) {
-                    let Some(name_node) = self.field_child(*parameter_node, "name") else {
-                        continue;
-                    };
-                    let parameter_range = self.nodes[name_node].range.bytes.clone();
+                if parameter_nodes.is_empty() {
+                    let scope_id = self.model.node_scopes[closure_id];
                     if let Some(symbol) = self.model.symbols.iter_mut().find(|symbol| {
-                        symbol.kind == SymbolKind::Parameter
-                            && symbol.range.bytes == parameter_range
+                        symbol.scope_id == scope_id
+                            && symbol.kind == SymbolKind::Parameter
+                            && symbol.name == "it"
                             && symbol.type_name.is_none()
                     }) {
-                        symbol.type_name = Some(type_name.clone());
+                        symbol.type_name = first.first().cloned();
+                    }
+                } else {
+                    for (parameter_node, type_name) in parameter_nodes.iter().zip(first) {
+                        let Some(name_node) = self.field_child(*parameter_node, "name") else {
+                            continue;
+                        };
+                        let parameter_range = self.nodes[name_node].range.bytes.clone();
+                        if let Some(symbol) = self.model.symbols.iter_mut().find(|symbol| {
+                            symbol.kind == SymbolKind::Parameter
+                                && symbol.range.bytes == parameter_range
+                                && symbol.type_name.is_none()
+                        }) {
+                            symbol.type_name = Some(type_name.clone());
+                        }
                     }
                 }
             }
