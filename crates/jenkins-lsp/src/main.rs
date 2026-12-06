@@ -1,5 +1,5 @@
 use crossbeam_channel::RecvTimeoutError;
-use groovy_analysis::{index_classpath, ExternalMember, GroovyVersion, KnowledgePackageIndex, SemanticModel, Symbol, SymbolKind, TypeProvider, WorkspaceIndex};
+use groovy_analysis::{closure::{resolve_closure_member, ClosureMemberResolution, ClosureReceiverKind}, index_classpath, members_of_type, ExternalMember, GroovyVersion, KnowledgePackageIndex, SemanticModel, Symbol, SymbolKind, TypeProvider, WorkspaceIndex};
 use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxNode, SyntaxRange, TextPosition};
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
@@ -1277,6 +1277,58 @@ fn groovy_completion_with_knowledge(
         };
         entries.push((source, external_member_symbol(member)));
     }
+
+    if !text
+        .get(..byte_offset)
+        .unwrap_or_default()
+        .trim_end()
+        .ends_with('.')
+    {
+        if let Some(context) = model.closure_context_at(byte_offset) {
+            let receiver_for = |kind: ClosureReceiverKind| match kind {
+                ClosureReceiverKind::Owner => &context.owner,
+                ClosureReceiverKind::Delegate => &context.delegate,
+                ClosureReceiverKind::ThisObject => &context.this_object,
+            };
+            let mut candidate_names = HashSet::new();
+            for receiver_kind in context.resolution_order() {
+                if let Some(receiver_type) = receiver_for(*receiver_kind)
+                    .type_name
+                    .as_deref()
+                {
+                    candidate_names.extend(
+                        members_of_type(index, receiver_type, Some(false))
+                            .into_iter()
+                            .map(|member| member.name),
+                    );
+                }
+            }
+            for name in candidate_names {
+                if !prefix.is_empty() && !name.starts_with(&prefix) {
+                    continue;
+                }
+                let resolution =
+                    resolve_closure_member(index, context, &name, Some(false));
+                let members = match resolution {
+                    ClosureMemberResolution::Resolved(members)
+                    | ClosureMemberResolution::Ambiguous(members) => members,
+                    ClosureMemberResolution::Unknown => continue,
+                };
+                for resolved in members {
+                    let mut symbol = external_member_symbol(resolved.member);
+                    symbol.signature = Some(format!(
+                        "{} · via {:?}",
+                        symbol.signature.as_deref().unwrap_or(&symbol.name),
+                        resolved.receiver
+                    ));
+                    entries.push((
+                        format!("closure:{:?}:{}", resolved.receiver, symbol.container.as_deref().unwrap_or_default()),
+                        symbol,
+                    ));
+                }
+            }
+        }
+    }
     for ty in index.java_classpath().types() {
         let symbol = external_type_symbol(ty);
         if !prefix.is_empty() && symbol.name.starts_with(&prefix) {
@@ -2276,6 +2328,54 @@ fn groovy_definition_with_knowledge(
             locations.dedup();
             if !locations.is_empty() {
                 return json!(locations);
+            }
+        }
+        if let Some(context) = model.closure_context_at(byte_offset) {
+            let closure_members =
+                resolve_closure_member(index, context, &reference.name, Some(false));
+            let members = match closure_members {
+                ClosureMemberResolution::Resolved(members)
+                | ClosureMemberResolution::Ambiguous(members) => members,
+                ClosureMemberResolution::Unknown => Vec::new(),
+            };
+            let mut locations = members
+                .iter()
+                .filter_map(|resolved| {
+                    let (symbol_uri, symbol) =
+                        workspace_symbol_for_member(index, &resolved.member)?;
+                    Some(json!({
+                        "uri": symbol_uri,
+                        "range": lsp_range(&symbol.range)
+                    }))
+                })
+                .collect::<Vec<_>>();
+            locations.dedup();
+            if !locations.is_empty() {
+                return json!(locations);
+            }
+            let mut stubs = members
+                .iter()
+                .filter_map(|resolved| {
+                    let member = &resolved.member;
+                    let root = java_stub_root();
+                    let stub = index.java_classpath()
+                        .materialize_definition_stub(&root, &member.declaring_type, &member.name)
+                        .ok().flatten()
+                        .or_else(|| index.materialize_gdk_definition_stub(&root, member).ok().flatten())?;
+                    let (path, line) = stub;
+                    let uri = url::Url::from_file_path(&path).ok()?.to_string();
+                    Some(json!({
+                        "uri": uri,
+                        "range": {
+                            "start": {"line": line, "character": 0},
+                            "end": {"line": line, "character": 0}
+                        }
+                    }))
+                })
+                .collect::<Vec<_>>();
+            stubs.dedup();
+            if !stubs.is_empty() {
+                return json!(stubs);
             }
         }
         if reference.candidates.len() > 1 {
@@ -3893,6 +3993,40 @@ mod tests {
         assert!(names.contains("Service"));
         assert!(names.contains("greet"));
         assert!(names.contains("endpoint"));
+    }
+
+    #[test]
+    fn closure_completion_uses_explicit_delegate_and_resolution_strategy() {
+        let owner_uri = "file:///workspace/Owner.groovy";
+        let owner = "class Owner {\n void ownerOnly() {}\n void run() {\n  def action = { delegate = new Delegate(); resolveStrategy = Closure.DELEGATE_FIRST; delegateOnly() }\n }\n}\n";
+        let delegate_uri = "file:///workspace/Delegate.groovy";
+        let delegate = "class Delegate { void delegateOnly() {} }\n";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(owner_uri, owner, PositionEncoding::Utf16).unwrap();
+        index.update_source(delegate_uri, delegate, PositionEncoding::Utf16).unwrap();
+
+        let line = owner.lines().nth(3).unwrap();
+        let member_start = line.find("delegateOnly").unwrap();
+        let character = member_start + 5;
+        let completion =
+            groovy_completion_with_knowledge(&index, owner_uri, owner, 3, character, false);
+        let labels = completion["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["label"].as_str())
+            .collect::<HashSet<_>>();
+        assert!(labels.contains("delegateOnly"));
+        assert!(!labels.contains("ownerOnly"));
+
+        let definition = groovy_definition(
+            &index,
+            owner_uri,
+            owner,
+            3,
+            member_start + 1,
+        );
+        assert_eq!(definition[0]["uri"], delegate_uri);
     }
 
     #[test]

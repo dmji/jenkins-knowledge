@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use groovy_syntax::{GroovyDocument, PositionEncoding, SyntaxNode, SyntaxRange};
 
+pub mod closure;
 pub mod gdk;
 pub mod java_classpath;
 pub mod knowledge_package;
@@ -595,6 +596,7 @@ pub struct SemanticModel {
     pub references: Vec<Reference>,
     pub imports: Vec<ImportBinding>,
     pub type_declarations: Vec<ClassInfo>,
+    pub closure_contexts: Vec<closure::ClosureSemanticContext>,
     node_scopes: Vec<usize>,
 }
 
@@ -662,6 +664,7 @@ impl SemanticModel {
                 references: Vec::new(),
                 imports: Vec::new(),
                 type_declarations: Vec::new(),
+                closure_contexts: Vec::new(),
                 node_scopes: vec![0; nodes.len()],
             },
         };
@@ -669,10 +672,22 @@ impl SemanticModel {
             builder.visit(0, 0, None);
             builder.resolve_assignments();
             builder.collect_references();
+            builder.infer_closure_parameter_types();
             builder.propagate_initializer_types();
             builder.resolve_assignments();
+            builder.infer_closure_contexts();
         }
         builder.model
+    }
+
+    pub fn closure_context_at(&self, byte_offset: usize) -> Option<&closure::ClosureContext> {
+        self.closure_contexts
+            .iter()
+            .filter(|entry| {
+                entry.range.bytes.start <= byte_offset && byte_offset <= entry.range.bytes.end
+            })
+            .min_by_key(|entry| entry.range.bytes.end - entry.range.bytes.start)
+            .map(|entry| &entry.context)
     }
 
     pub fn visible_symbols_at(&self, byte_offset: usize) -> Vec<&Symbol> {
@@ -886,6 +901,13 @@ impl Builder<'_> {
 
         if kind == "closure" {
             scope_id = self.add_scope(node_id, ScopeKind::Closure, scope_id, None);
+            if !self.nodes[node_id]
+                .children
+                .iter()
+                .any(|child| self.nodes[*child].kind == "closure_parameters")
+            {
+                self.add_implicit_closure_parameter(node_id, scope_id);
+            }
         } else if kind == "block" {
             scope_id = self.add_scope(node_id, ScopeKind::Block, scope_id, None);
         }
@@ -943,6 +965,32 @@ impl Builder<'_> {
         for child in self.nodes[node_id].children.clone() {
             self.visit(child, scope_id, class_name.clone());
         }
+    }
+
+    fn add_implicit_closure_parameter(&mut self, node_id: usize, scope_id: usize) {
+        let closure_range = self.nodes[node_id].range.clone();
+        let range = SyntaxRange {
+            bytes: closure_range.bytes.start..closure_range.bytes.start,
+            start: closure_range.start,
+            end: closure_range.start,
+        };
+        let id = self.model.symbols.len();
+        self.model.symbols.push(Symbol {
+            id,
+            name: "it".into(),
+            kind: SymbolKind::Parameter,
+            type_name: None,
+            signature: Some("implicit closure parameter".into()),
+            qualified_name: None,
+            range,
+            full_range: closure_range,
+            scope_id,
+            container: None,
+            parameters: Vec::new(),
+            visibility: MemberVisibility::Public,
+            is_static: false,
+        });
+        self.model.scopes[scope_id].symbols.push(id);
     }
 
     fn add_scope(
@@ -1845,29 +1893,275 @@ impl Builder<'_> {
 
     fn call_argument_count(&self, function_node: usize) -> Option<usize> {
         let invocation_id = self.call_node(function_node)?;
-        let arguments = self.child_field(invocation_id, "arguments")?;
-        Some(
-            self.nodes[arguments]
-                .children
-                .iter()
-                .filter(|id| self.nodes[**id].named)
-                .count(),
-        )
+        let explicit = self
+            .child_field(invocation_id, "arguments")
+            .map(|arguments| {
+                self.nodes[arguments]
+                    .children
+                    .iter()
+                    .filter(|id| self.nodes[**id].named)
+                    .count()
+            })
+            .unwrap_or(0);
+        let closure = usize::from(self.field_child(invocation_id, "closure").is_some());
+        Some(explicit + closure)
     }
 
     fn call_argument_types(&self, function_node: usize) -> Vec<Option<String>> {
         let Some(invocation_id) = self.call_node(function_node) else {
             return Vec::new();
         };
-        let Some(arguments) = self.child_field(invocation_id, "arguments") else {
-            return Vec::new();
-        };
-        self.nodes[arguments]
-            .children
+        let mut types = self
+            .child_field(invocation_id, "arguments")
+            .map(|arguments| {
+                self.nodes[arguments]
+                    .children
+                    .iter()
+                    .filter(|id| self.nodes[**id].named)
+                    .map(|id| {
+                        if self.nodes[*id].kind == "closure" {
+                            None
+                        } else {
+                            self.infer_type(*id)
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        if self.field_child(invocation_id, "closure").is_some() {
+            types.push(None);
+        }
+        types
+    }
+
+    fn infer_closure_contexts(&mut self) {
+        let closure_ids = self
+            .nodes
             .iter()
-            .filter(|id| self.nodes[**id].named)
-            .map(|id| self.infer_type(*id))
-            .collect()
+            .enumerate()
+            .filter_map(|(id, node)| (node.kind == "closure").then_some(id))
+            .collect::<Vec<_>>();
+
+        for closure_id in closure_ids {
+            let nested = self.has_ancestor_kind(closure_id, &["closure"]);
+            let this_object = self
+                .enclosing_class_type(closure_id)
+                .map(closure::ClosureReceiver::known)
+                .unwrap_or_else(closure::ClosureReceiver::unknown);
+            let owner = if nested {
+                closure::ClosureReceiver::unknown()
+            } else {
+                this_object.clone()
+            };
+            let mut context = closure::ClosureContext {
+                owner: owner.clone(),
+                delegate: owner,
+                this_object,
+                strategy: closure::ClosureResolveStrategy::OwnerFirst,
+            };
+
+            let assignments = self
+                .nodes
+                .iter()
+                .enumerate()
+                .filter(|(_, node)| node.kind == "assignment_expression")
+                .filter_map(|(id, _)| {
+                    (self.enclosing_closure(id) == Some(closure_id)).then_some(id)
+                })
+                .collect::<Vec<_>>();
+            for assignment_id in assignments {
+                let (Some(left), Some(right)) = (
+                    self.field_child(assignment_id, "left"),
+                    self.field_child(assignment_id, "right"),
+                ) else {
+                    continue;
+                };
+                match self.node_text(left).as_str() {
+                    "delegate" => {
+                        context.delegate = self
+                            .infer_type(right)
+                            .map(closure::ClosureReceiver::known)
+                            .unwrap_or_else(closure::ClosureReceiver::unknown);
+                    }
+                    "resolveStrategy" => {
+                        context.strategy =
+                            match self.node_text(right).rsplit('.').next().unwrap_or_default() {
+                                "OWNER_FIRST" => closure::ClosureResolveStrategy::OwnerFirst,
+                                "DELEGATE_FIRST" => closure::ClosureResolveStrategy::DelegateFirst,
+                                "OWNER_ONLY" => closure::ClosureResolveStrategy::OwnerOnly,
+                                "DELEGATE_ONLY" => closure::ClosureResolveStrategy::DelegateOnly,
+                                "TO_SELF" => closure::ClosureResolveStrategy::ToSelf,
+                                _ => closure::ClosureResolveStrategy::Unknown,
+                            };
+                    }
+                    _ => {}
+                }
+            }
+
+            self.model
+                .closure_contexts
+                .push(closure::ClosureSemanticContext {
+                    range: self.nodes[closure_id].range.clone(),
+                    context,
+                });
+        }
+    }
+
+    fn enclosing_closure(&self, node_id: usize) -> Option<usize> {
+        let mut parent = self.nodes[node_id].parent;
+        while let Some(id) = parent {
+            if self.nodes[id].kind == "closure" {
+                return Some(id);
+            }
+            parent = self.nodes[id].parent;
+        }
+        None
+    }
+
+    fn infer_closure_parameter_types(&mut self) {
+        let invocations = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| node.kind == "method_invocation")
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>();
+
+        for invocation_id in invocations {
+            let Some(function_id) = self.field_child(invocation_id, "function") else {
+                continue;
+            };
+            let function_name_id = if self.nodes[function_id].kind == "field_access" {
+                let Some(field) = self.field_child(function_id, "field") else {
+                    continue;
+                };
+                field
+            } else {
+                function_id
+            };
+            let Some(reference) = self.model.references.iter().find(|reference| {
+                reference.kind == ReferenceKind::MethodCall
+                    && reference.range.bytes == self.nodes[function_name_id].range.bytes
+            }) else {
+                continue;
+            };
+            let Some(receiver_type) = reference.receiver_type.clone() else {
+                continue;
+            };
+            let Some(provider) = self.type_provider else {
+                continue;
+            };
+            let static_access = self
+                .member_receiver(function_name_id)
+                .map(|receiver| self.is_type_expression(receiver));
+            let members =
+                match resolve_members(provider, &receiver_type, &reference.name, static_access) {
+                    MemberResolution::Resolved(members) | MemberResolution::Ambiguous(members) => {
+                        members
+                    }
+                    MemberResolution::Unknown => continue,
+                };
+            if members.is_empty() {
+                continue;
+            }
+
+            let arguments_id = self.field_child(invocation_id, "arguments");
+            let mut closure_arguments = Vec::new();
+            if let Some(arguments_id) = arguments_id {
+                let mut argument_index = 0usize;
+                for child in &self.nodes[arguments_id].children {
+                    if !self.nodes[*child].named {
+                        continue;
+                    }
+                    if self.nodes[*child].kind == "closure" {
+                        closure_arguments.push((*child, argument_index));
+                    }
+                    argument_index += 1;
+                }
+            }
+            if let Some(closure_id) = self.field_child(invocation_id, "closure") {
+                let index = arguments_id
+                    .map(|id| {
+                        self.nodes[id]
+                            .children
+                            .iter()
+                            .filter(|child| self.nodes[**child].named)
+                            .count()
+                    })
+                    .unwrap_or(0);
+                closure_arguments.push((closure_id, index));
+            }
+
+            for (closure_id, argument_index) in closure_arguments {
+                let closure_parameters = self.nodes[closure_id]
+                    .children
+                    .iter()
+                    .copied()
+                    .find(|child| self.nodes[*child].kind == "closure_parameters");
+                let parameter_nodes = closure_parameters
+                    .map(|parameters| {
+                        self.nodes[parameters]
+                            .children
+                            .iter()
+                            .copied()
+                            .filter(|child| self.nodes[*child].kind == "closure_parameter")
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                let parameter_count = if closure_parameters.is_none() {
+                    1
+                } else {
+                    parameter_nodes.len()
+                };
+                if parameter_count == 0 {
+                    continue;
+                }
+
+                let inferred = members
+                    .iter()
+                    .filter_map(|member| {
+                        let parameter = member.parameters.get(argument_index)?;
+                        let parameter_type = parameter.type_name.as_deref()?;
+                        if !parameter_type.contains("Closure") {
+                            return None;
+                        }
+                        closure_argument_types(&member.name, &receiver_type, parameter_count)
+                    })
+                    .collect::<Vec<_>>();
+                let Some(first) = inferred.first() else {
+                    continue;
+                };
+                if inferred.iter().any(|candidate| candidate != first) {
+                    continue;
+                }
+
+                if parameter_nodes.is_empty() {
+                    let closure_range = &self.nodes[closure_id].range.bytes;
+                    if let Some(symbol) = self.model.symbols.iter_mut().find(|symbol| {
+                        symbol.full_range.bytes == *closure_range
+                            && symbol.kind == SymbolKind::Parameter
+                            && symbol.name == "it"
+                            && symbol.type_name.is_none()
+                    }) {
+                        symbol.type_name = first.first().cloned();
+                    }
+                } else {
+                    for (parameter_node, type_name) in parameter_nodes.iter().zip(first) {
+                        let Some(name_node) = self.field_child(*parameter_node, "name") else {
+                            continue;
+                        };
+                        let parameter_range = self.nodes[name_node].range.bytes.clone();
+                        if let Some(symbol) = self.model.symbols.iter_mut().find(|symbol| {
+                            symbol.kind == SymbolKind::Parameter
+                                && symbol.range.bytes == parameter_range
+                                && symbol.type_name.is_none()
+                        }) {
+                            symbol.type_name = Some(type_name.clone());
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fn infer_type(&self, node_id: usize) -> Option<String> {
@@ -2078,6 +2372,40 @@ impl Builder<'_> {
         }
         false
     }
+}
+
+fn closure_argument_types(
+    method_name: &str,
+    receiver_type: &str,
+    parameter_count: usize,
+) -> Option<Vec<String>> {
+    let (receiver_name, arguments) = parse_type_reference(receiver_type);
+    let simple_name = receiver_name.rsplit('.').next().unwrap_or(&receiver_name);
+    let types = match method_name {
+        "each" | "find" | "findAll" | "any" | "every" | "collect" | "takeWhile" => {
+            if simple_name == "Map" || simple_name == "HashMap" || simple_name == "LinkedHashMap" {
+                match arguments.as_slice() {
+                    [key, value] if parameter_count == 1 => {
+                        vec![format!("java.util.Map.Entry<{key}, {value}>")]
+                    }
+                    [key, value] if parameter_count == 2 => vec![key.clone(), value.clone()],
+                    _ => return None,
+                }
+            } else {
+                match arguments.as_slice() {
+                    [element] if parameter_count == 1 => vec![element.clone()],
+                    _ => return None,
+                }
+            }
+        }
+        "eachLine" if simple_name == "File" => match parameter_count {
+            1 => vec!["java.lang.String".into()],
+            2 => vec!["java.lang.String".into(), "int".into()],
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some(types)
 }
 
 fn resolve_property_access(
@@ -3172,6 +3500,100 @@ mod tests {
             .collect::<HashSet<_>>();
         assert!(resolved.contains("Integer"));
         assert!(resolved.contains("String"));
+    }
+
+    #[test]
+    fn trailing_gdk_closure_inherits_generic_receiver_element_type() {
+        struct Provider(ExternalType, ExternalMember);
+        impl TypeProvider for Provider {
+            fn find_type(&self, name: &str) -> Vec<ExternalType> {
+                (self.0.qualified_name == name
+                    || self.0.qualified_name.rsplit('.').next() == Some(name))
+                .then(|| self.0.clone())
+                .into_iter()
+                .collect()
+            }
+
+            fn extension_methods(&self, receiver_type: &str) -> Vec<ExternalMember> {
+                receiver_type
+                    .starts_with("List<")
+                    .then(|| self.1.clone())
+                    .into_iter()
+                    .collect()
+            }
+        }
+
+        let provider = Provider(
+            ExternalType {
+                qualified_name: "List".into(),
+                kind: ExternalTypeKind::Interface,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: vec!["T".into()],
+                members: Vec::new(),
+            },
+            ExternalMember {
+                name: "each".into(),
+                kind: SymbolKind::Method,
+                declaring_type: "DefaultGroovyMethods".into(),
+                type_name: Some("List<T>".into()),
+                signature: Some("each(Closure)".into()),
+                parameters: vec![Parameter {
+                    name: "closure".into(),
+                    type_name: Some("groovy.lang.Closure".into()),
+                    required: true,
+                    varargs: false,
+                }],
+                visibility: MemberVisibility::Public,
+                is_static: false,
+            },
+        );
+        let source = "class Demo { void run(List<String> items) { items.each { item -> item } } }";
+        let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
+        let model = SemanticModel::analyze_with_provider(&document, &provider);
+        let item = symbols(&model, "item")
+            .into_iter()
+            .find(|symbol| symbol.kind == SymbolKind::Parameter)
+            .unwrap();
+        assert_eq!(item.type_name.as_deref(), Some("String"));
+
+        let implicit_source = "class Demo { void run(List<String> items) { items.each { it } } }";
+        let implicit_document =
+            GroovyDocument::new(implicit_source, PositionEncoding::Utf16).unwrap();
+        let implicit_model = SemanticModel::analyze_with_provider(&implicit_document, &provider);
+        let implicit_it = symbols(&implicit_model, "it")
+            .into_iter()
+            .find(|symbol| symbol.kind == SymbolKind::Parameter)
+            .unwrap();
+        assert_eq!(implicit_it.type_name.as_deref(), Some("String"));
+    }
+
+    #[test]
+    fn closure_context_tracks_explicit_delegate_and_resolution_strategy() {
+        let source = "class Demo { void run() { def action = { delegate = new Builder(); resolveStrategy = Closure.DELEGATE_FIRST } } }";
+        let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
+        let model = SemanticModel::analyze(&document);
+        let offset = source.find("delegate =").unwrap();
+        let context = model.closure_context_at(offset).unwrap();
+        assert_eq!(context.owner.type_name.as_deref(), Some("Demo"));
+        assert_eq!(context.this_object.type_name.as_deref(), Some("Demo"));
+        assert_eq!(context.delegate.type_name.as_deref(), Some("Builder"));
+        assert_eq!(
+            context.strategy,
+            closure::ClosureResolveStrategy::DelegateFirst
+        );
+    }
+
+    #[test]
+    fn nested_closure_owner_remains_unknown_but_this_object_is_lexical() {
+        let source = "class Demo { void run() { def action = { def inner = { delegate } } } }";
+        let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
+        let model = SemanticModel::analyze(&document);
+        let offset = source.rfind("delegate").unwrap();
+        let context = model.closure_context_at(offset).unwrap();
+        assert!(!context.owner.statically_known);
+        assert!(!context.delegate.statically_known);
+        assert_eq!(context.this_object.type_name.as_deref(), Some("Demo"));
     }
 
     #[test]
