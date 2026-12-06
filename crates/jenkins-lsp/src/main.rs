@@ -2153,6 +2153,60 @@ fn groovy_references(
     json!(locations)
 }
 
+fn groovy_document_highlights(
+    index: &WorkspaceIndex,
+    uri: &str,
+    text: &str,
+    line: usize,
+    character: usize,
+) -> Value {
+    let Some(model) = semantic_model(index, uri, text) else {
+        return json!([]);
+    };
+    let byte_offset = position_to_byte(
+        text,
+        TextPosition {
+            line: line as u32,
+            character: character as u32,
+        },
+        PositionEncoding::Utf16,
+    );
+    let target_id = model
+        .declaration_at(byte_offset)
+        .map(|symbol| symbol.id)
+        .or_else(|| model.reference_at(byte_offset).and_then(|reference| reference.resolved_symbol));
+    let Some(target_id) = target_id else {
+        return json!([]);
+    };
+    let Some(target) = model.symbol(target_id) else {
+        return json!([]);
+    };
+
+    let mut highlights = vec![json!({
+        "range": lsp_range(&target.range),
+        "kind": 3
+    })];
+    for reference in &model.references {
+        if reference.resolved_symbol != Some(target_id) {
+            continue;
+        }
+        highlights.push(json!({
+            "range": lsp_range(&reference.range),
+            "kind": match reference.access {
+                groovy_analysis::ReferenceAccess::Read => 2,
+                groovy_analysis::ReferenceAccess::Write => 3,
+            }
+        }));
+    }
+    highlights.sort_by_key(|highlight| {
+        (
+            highlight["range"]["start"]["line"].as_u64().unwrap_or(0),
+            highlight["range"]["start"]["character"].as_u64().unwrap_or(0),
+        )
+    });
+    highlights
+}
+
 fn groovy_prepare_rename(
     index: &WorkspaceIndex,
     uri: &str,
@@ -3617,6 +3671,17 @@ fn handle_request(
                 hover(runtime, word)
             }
         }
+        "textDocument/documentHighlight" => {
+            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+            let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let character = request.params.pointer("/position/character").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            if is_groovy_document_uri(uri) {
+                groovy_document_highlights(workspace_index, uri, text, line, character)
+            } else {
+                json!([])
+            }
+        }
         "textDocument/references" => {
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -3742,6 +3807,7 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
             "hoverProvider": true,
             "definitionProvider": true,
             "typeDefinitionProvider": true,
+            "documentHighlightProvider": true,
             "referencesProvider": true,
             "renameProvider": {"prepareProvider": true},
             "documentSymbolProvider": true,
@@ -4027,6 +4093,38 @@ mod tests {
             member_start + 1,
         );
         assert_eq!(definition[0]["uri"], delegate_uri);
+    }
+
+    #[test]
+    fn document_highlights_are_symbol_aware_and_distinguish_reads_and_writes() {
+        let uri = "file:///workspace/Highlights.groovy";
+        let source = "class Demo { def run() { def value = 1; value = value + 1; println value; if (true) { def value = 2; println value }; value } }";
+        let mut index = WorkspaceIndex::default();
+        index.update_source(uri, source, PositionEncoding::Utf16).unwrap();
+
+        let declaration = source.find("value = 1").unwrap();
+        let highlights = groovy_document_highlights(&index, uri, source, 0, declaration + 1);
+        let highlights = highlights.as_array().unwrap();
+        assert_eq!(highlights.len(), 6);
+        assert_eq!(
+            highlights.iter().filter(|item| item["kind"] == 3).count(),
+            2
+        );
+        assert_eq!(
+            highlights.iter().filter(|item| item["kind"] == 2).count(),
+            4
+        );
+        assert!(highlights.iter().all(|item| {
+            item["range"]["start"]["line"] == 0
+        }));
+
+        let unresolved = "class Demo { def run() { missing } }";
+        index.update_source(uri, unresolved, PositionEncoding::Utf16).unwrap();
+        let missing = unresolved.find("missing").unwrap();
+        assert!(groovy_document_highlights(&index, uri, unresolved, 0, missing + 1)
+            .as_array()
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
