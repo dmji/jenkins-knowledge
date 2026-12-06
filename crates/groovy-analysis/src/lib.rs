@@ -1891,7 +1891,7 @@ impl Builder<'_> {
             })
             .unwrap_or(0);
         let closure = usize::from(self.field_child(invocation_id, "closure").is_some());
-        (explicit + closure > 0).then_some(explicit + closure)
+        Some(explicit + closure)
     }
 
     fn call_argument_types(&self, function_node: usize) -> Vec<Option<String>> {
@@ -1951,9 +1951,22 @@ impl Builder<'_> {
             let Some(receiver_type) = reference.receiver_type.clone() else {
                 continue;
             };
-            let Some(MemberResolution::Resolved(members)) = reference.external_resolution.clone()
-            else {
+            let Some(provider) = self.type_provider else {
                 continue;
+            };
+            let static_access = self
+                .member_receiver(function_name_id)
+                .map(|receiver| self.is_type_expression(receiver));
+            let members = match resolve_members(
+                provider,
+                &receiver_type,
+                &reference.name,
+                static_access,
+            ) {
+                MemberResolution::Resolved(members) | MemberResolution::Ambiguous(members) => {
+                    members
+                }
+                MemberResolution::Unknown => continue,
             };
             if members.is_empty() {
                 continue;
