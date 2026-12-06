@@ -596,6 +596,7 @@ pub struct SemanticModel {
     pub references: Vec<Reference>,
     pub imports: Vec<ImportBinding>,
     pub type_declarations: Vec<ClassInfo>,
+    pub closure_contexts: Vec<closure::ClosureSemanticContext>,
     node_scopes: Vec<usize>,
 }
 
@@ -663,6 +664,7 @@ impl SemanticModel {
                 references: Vec::new(),
                 imports: Vec::new(),
                 type_declarations: Vec::new(),
+                closure_contexts: Vec::new(),
                 node_scopes: vec![0; nodes.len()],
             },
         };
@@ -673,8 +675,22 @@ impl SemanticModel {
             builder.infer_closure_parameter_types();
             builder.propagate_initializer_types();
             builder.resolve_assignments();
+            builder.infer_closure_contexts();
         }
         builder.model
+    }
+
+    pub fn closure_context_at(
+        &self,
+        byte_offset: usize,
+    ) -> Option<&closure::ClosureContext> {
+        self.closure_contexts
+            .iter()
+            .filter(|entry| {
+                entry.range.bytes.start <= byte_offset && byte_offset <= entry.range.bytes.end
+            })
+            .min_by_key(|entry| entry.range.bytes.end - entry.range.bytes.start)
+            .map(|entry| &entry.context)
     }
 
     pub fn visible_symbols_at(&self, byte_offset: usize) -> Vec<&Symbol> {
@@ -1919,6 +1935,92 @@ impl Builder<'_> {
             types.push(None);
         }
         types
+    }
+
+    fn infer_closure_contexts(&mut self) {
+        let closure_ids = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(id, node)| (node.kind == "closure").then_some(id))
+            .collect::<Vec<_>>();
+
+        for closure_id in closure_ids {
+            let nested = self.has_ancestor_kind(closure_id, &["closure"]);
+            let this_object = self
+                .enclosing_class_type(closure_id)
+                .map(closure::ClosureReceiver::known)
+                .unwrap_or_else(closure::ClosureReceiver::unknown);
+            let owner = if nested {
+                closure::ClosureReceiver::unknown()
+            } else {
+                this_object.clone()
+            };
+            let mut context = closure::ClosureContext {
+                owner: owner.clone(),
+                delegate: owner,
+                this_object,
+                strategy: closure::ClosureResolveStrategy::OwnerFirst,
+            };
+
+            let assignments = self
+                .nodes
+                .iter()
+                .enumerate()
+                .filter(|(_, node)| node.kind == "assignment_expression")
+                .filter_map(|(id, _)| {
+                    (self.enclosing_closure(id) == Some(closure_id)).then_some(id)
+                })
+                .collect::<Vec<_>>();
+            for assignment_id in assignments {
+                let (Some(left), Some(right)) = (
+                    self.field_child(assignment_id, "left"),
+                    self.field_child(assignment_id, "right"),
+                ) else {
+                    continue;
+                };
+                match self.node_text(left).as_str() {
+                    "delegate" => {
+                        context.delegate = self
+                            .infer_type(right)
+                            .map(closure::ClosureReceiver::known)
+                            .unwrap_or_else(closure::ClosureReceiver::unknown);
+                    }
+                    "resolveStrategy" => {
+                        context.strategy = match self
+                            .node_text(right)
+                            .rsplit('.')
+                            .next()
+                            .unwrap_or_default()
+                        {
+                            "OWNER_FIRST" => closure::ClosureResolveStrategy::OwnerFirst,
+                            "DELEGATE_FIRST" => closure::ClosureResolveStrategy::DelegateFirst,
+                            "OWNER_ONLY" => closure::ClosureResolveStrategy::OwnerOnly,
+                            "DELEGATE_ONLY" => closure::ClosureResolveStrategy::DelegateOnly,
+                            "TO_SELF" => closure::ClosureResolveStrategy::ToSelf,
+                            _ => closure::ClosureResolveStrategy::Unknown,
+                        };
+                    }
+                    _ => {}
+                }
+            }
+
+            self.model.closure_contexts.push(closure::ClosureSemanticContext {
+                range: self.nodes[closure_id].range.clone(),
+                context,
+            });
+        }
+    }
+
+    fn enclosing_closure(&self, node_id: usize) -> Option<usize> {
+        let mut parent = self.nodes[node_id].parent;
+        while let Some(id) = parent {
+            if self.nodes[id].kind == "closure" {
+                return Some(id);
+            }
+            parent = self.nodes[id].parent;
+        }
+        None
     }
 
     fn infer_closure_parameter_types(&mut self) {
@@ -3469,6 +3571,34 @@ mod tests {
             .find(|symbol| symbol.kind == SymbolKind::Parameter)
             .unwrap();
         assert_eq!(implicit_it.type_name.as_deref(), Some("String"));
+    }
+
+    #[test]
+    fn closure_context_tracks_explicit_delegate_and_resolution_strategy() {
+        let source = "class Demo { void run() { def action = { delegate = new Builder(); resolveStrategy = Closure.DELEGATE_FIRST } } }";
+        let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
+        let model = SemanticModel::analyze(&document);
+        let offset = source.find("delegate =").unwrap();
+        let context = model.closure_context_at(offset).unwrap();
+        assert_eq!(context.owner.type_name.as_deref(), Some("Demo"));
+        assert_eq!(context.this_object.type_name.as_deref(), Some("Demo"));
+        assert_eq!(context.delegate.type_name.as_deref(), Some("Builder"));
+        assert_eq!(
+            context.strategy,
+            closure::ClosureResolveStrategy::DelegateFirst
+        );
+    }
+
+    #[test]
+    fn nested_closure_owner_remains_unknown_but_this_object_is_lexical() {
+        let source = "class Demo { void run() { def action = { { delegate } } } }";
+        let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
+        let model = SemanticModel::analyze(&document);
+        let offset = source.rfind("delegate").unwrap();
+        let context = model.closure_context_at(offset).unwrap();
+        assert!(!context.owner.statically_known);
+        assert!(!context.delegate.statically_known);
+        assert_eq!(context.this_object.type_name.as_deref(), Some("Demo"));
     }
 
     #[test]
