@@ -3609,6 +3609,9 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         notification.params.pointer("/contentChanges/0/text").and_then(Value::as_str),
                     ) {
                         documents.insert(uri.into(), text.into());
+                        if let Some(version) = notification.params.pointer("/textDocument/version").and_then(Value::as_i64) {
+                            document_versions.insert(uri.into(), version);
+                        }
                         if is_groovy_document_uri(uri)
                             && workspace_indexes.for_uri_mut(uri).update_source(uri, text, PositionEncoding::Utf16).is_err()
                         {
