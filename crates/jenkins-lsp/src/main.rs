@@ -3886,6 +3886,21 @@ fn handle_request(
                 hover(runtime, word)
             }
         }
+        "textDocument/codeAction" => {
+            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            if is_groovy_document_uri(uri) {
+                groovy_code_actions(
+                    workspace_index,
+                    uri,
+                    text,
+                    document_versions.get(uri).copied(),
+                    &request.params,
+                )
+            } else {
+                json!([])
+            }
+        }
         "textDocument/documentHighlight" => {
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -4022,6 +4037,10 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
             "hoverProvider": true,
             "definitionProvider": true,
             "typeDefinitionProvider": true,
+            "codeActionProvider": {
+                "codeActionKinds": ["quickfix", "source.organizeImports"],
+                "resolveProvider": false
+            },
             "documentHighlightProvider": true,
             "referencesProvider": true,
             "renameProvider": {"prepareProvider": true},
