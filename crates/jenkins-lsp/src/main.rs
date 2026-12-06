@@ -2330,6 +2330,54 @@ fn groovy_definition_with_knowledge(
                 return json!(locations);
             }
         }
+        if let Some(context) = model.closure_context_at(byte_offset) {
+            let closure_members =
+                resolve_closure_member(index, context, &reference.name, Some(false));
+            let members = match closure_members {
+                ClosureMemberResolution::Resolved(members)
+                | ClosureMemberResolution::Ambiguous(members) => members,
+                ClosureMemberResolution::Unknown => Vec::new(),
+            };
+            let mut locations = members
+                .iter()
+                .filter_map(|resolved| {
+                    let (symbol_uri, symbol) =
+                        workspace_symbol_for_member(index, &resolved.member)?;
+                    Some(json!({
+                        "uri": symbol_uri,
+                        "range": lsp_range(&symbol.range)
+                    }))
+                })
+                .collect::<Vec<_>>();
+            locations.dedup();
+            if !locations.is_empty() {
+                return json!(locations);
+            }
+            let mut stubs = members
+                .iter()
+                .filter_map(|resolved| {
+                    let member = &resolved.member;
+                    let root = java_stub_root();
+                    let stub = index.java_classpath()
+                        .materialize_definition_stub(&root, &member.declaring_type, &member.name)
+                        .ok().flatten()
+                        .or_else(|| index.materialize_gdk_definition_stub(&root, member).ok().flatten())?;
+                    let (path, line) = stub;
+                    let uri = url::Url::from_file_path(&path).ok()?.to_string();
+                    Some(json!({
+                        "uri": uri,
+                        "range": {
+                            "start": {"line": line, "character": 0},
+                            "end": {"line": line, "character": 0}
+                        }
+                    }))
+                })
+                .collect::<Vec<_>>();
+            stubs.dedup();
+            if !stubs.is_empty() {
+                return json!(stubs);
+            }
+        }
         if reference.candidates.len() > 1 {
             return json!([]);
         }
