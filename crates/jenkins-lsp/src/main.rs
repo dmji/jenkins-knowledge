@@ -4393,7 +4393,7 @@ mod tests {
         assert_eq!(document_change["textDocument"]["version"], 12);
         let edit = &document_change["edits"][0];
         assert_eq!(edit["newText"], "import demo.types.Other\r\n");
-        assert_eq!(edit["range"]["start"]["line"], 1);
+        assert_eq!(edit["range"]["start"]["line"], 2);
         assert!(source.contains("import demo.types.Widget as W\r\n"));
         assert!(source.contains("// keep this comment\r\n"));
     }
@@ -4417,8 +4417,9 @@ mod tests {
         let edit = &actions[0]["edit"]["documentChanges"][0]["edits"][0];
         assert_eq!(
             edit["newText"],
-            "// keep this comment\r\nimport alpha.Alpha\r\nimport zeta.Zed as Z\r\n"
+            "import alpha.Alpha\r\nimport zeta.Zed as Z\r\n"
         );
+        assert!(source.starts_with("// keep this comment\r\n"));
     }
 
     #[test]
@@ -4439,11 +4440,7 @@ mod tests {
         index.update_source(uri, ambiguous, PositionEncoding::Utf16).unwrap();
         assert!(groovy_missing_import_diagnostics(&index, uri, ambiguous).is_empty());
 
-        index.update_source(
-            "file:///workspace/a/Widget.groovy",
-            "package a\nclass Widget {}",
-            PositionEncoding::Utf16,
-        ).unwrap();
+        index.remove("file:///workspace/b/Widget.groovy");
         index.update_source(uri, "import a.Widget as W\nclass Use { Widget value }", PositionEncoding::Utf16).unwrap();
         assert!(groovy_missing_import_diagnostics(
             &index,
