@@ -3347,6 +3347,62 @@ mod tests {
     }
 
     #[test]
+    fn trailing_gdk_closure_inherits_generic_receiver_element_type() {
+        struct Provider(ExternalType, ExternalMember);
+        impl TypeProvider for Provider {
+            fn find_type(&self, name: &str) -> Vec<ExternalType> {
+                (self.0.qualified_name == name
+                    || self.0.qualified_name.rsplit('.').next() == Some(name))
+                    .then(|| self.0.clone())
+                    .into_iter()
+                    .collect()
+            }
+
+            fn extension_methods(&self, receiver_type: &str) -> Vec<ExternalMember> {
+                receiver_type
+                    .starts_with("List<")
+                    .then(|| self.1.clone())
+                    .into_iter()
+                    .collect()
+            }
+        }
+
+        let provider = Provider(
+            ExternalType {
+                qualified_name: "List".into(),
+                kind: ExternalTypeKind::Interface,
+                super_class: None,
+                interfaces: Vec::new(),
+                type_parameters: vec!["T".into()],
+                members: Vec::new(),
+            },
+            ExternalMember {
+                name: "each".into(),
+                kind: SymbolKind::Method,
+                declaring_type: "DefaultGroovyMethods".into(),
+                type_name: Some("List<T>".into()),
+                signature: Some("each(Closure)".into()),
+                parameters: vec![Parameter {
+                    name: "closure".into(),
+                    type_name: Some("groovy.lang.Closure".into()),
+                    required: true,
+                    varargs: false,
+                }],
+                visibility: MemberVisibility::Public,
+                is_static: false,
+            },
+        );
+        let source = "class Demo { void run(List<String> items) { items.each { item -> item } } }";
+        let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
+        let model = SemanticModel::analyze_with_provider(&document, &provider);
+        let item = symbols(&model, "item")
+            .into_iter()
+            .find(|symbol| symbol.kind == SymbolKind::Parameter)
+            .unwrap();
+        assert_eq!(item.type_name.as_deref(), Some("String"));
+    }
+
+    #[test]
     fn closure_and_method_parameters_have_distinct_lexical_scopes() {
         let source =
             "def outer(String value) { [1].each { item -> println item; println value } }\n";
