@@ -134,7 +134,8 @@ pub fn resolve_closure_member(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ExternalType, ExternalTypeKind, MemberVisibility, Parameter, PositionEncoding, SemanticModel, SymbolKind};\n    use groovy_syntax::GroovyDocument;
+    use crate::{ExternalType, ExternalTypeKind, MemberVisibility, Parameter, PositionEncoding, SemanticModel, SymbolKind};
+    use groovy_syntax::GroovyDocument;
     use std::collections::HashMap;
 
     struct Provider(HashMap<String, ExternalType>);
