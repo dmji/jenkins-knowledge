@@ -4,7 +4,7 @@
 //! must supply receiver types only when they are backed by explicit syntax or
 //! resolved semantic metadata; dynamic receivers remain unknown.
 
-use crate::{resolve_members, ExternalMember, MemberResolution, TypeProvider};
+use crate::{resolve_members, ExternalMember, MemberResolution, SyntaxRange, TypeProvider};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ClosureResolveStrategy {
@@ -13,6 +13,7 @@ pub enum ClosureResolveStrategy {
     OwnerOnly,
     DelegateOnly,
     ToSelf,
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -80,7 +81,7 @@ impl ClosureContext {
             ClosureResolveStrategy::DelegateOnly => &[ClosureReceiverKind::Delegate],
             // A closure's own members are not currently indexed, so TO_SELF
             // deliberately does not fall back to owner/delegate.
-            ClosureResolveStrategy::ToSelf => &[],
+            ClosureResolveStrategy::ToSelf | ClosureResolveStrategy::Unknown => &[],
         }
     }
 
@@ -91,6 +92,14 @@ impl ClosureContext {
             ClosureReceiverKind::ThisObject => &self.this_object,
         }
     }
+}
+
+
+/// Semantic receiver and strategy information for one closure expression.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ClosureSemanticContext {
+    pub range: SyntaxRange,
+    pub context: ClosureContext,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
