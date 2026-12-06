@@ -1071,6 +1071,25 @@ fn completion_position(source: &str, offset: usize) -> TextPosition {
     }
 }
 
+fn leading_comment_block_end(text: &str, start: usize) -> usize {
+    let mut offset = start.min(text.len());
+    for line in text[offset..].split_inclusive('\n') {
+        let trimmed = line.trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with("//")
+            || trimmed.starts_with("/*")
+            || trimmed.starts_with('*')
+            || trimmed.starts_with("*/")
+            || trimmed.starts_with("#!")
+        {
+            offset += line.len();
+        } else {
+            break;
+        }
+    }
+    offset
+}
+
 fn groovy_import_edit(text: &str, model: &SemanticModel, symbol: &Symbol) -> Option<Value> {
     if symbol.kind != SymbolKind::Class {
         return None;
@@ -1092,7 +1111,7 @@ fn groovy_import_edit(text: &str, model: &SemanticModel, symbol: &Symbol) -> Opt
         text.get(import_end..).and_then(|tail| tail.find('\n').map(|index| import_end + index + 1))
             .unwrap_or(text.len())
     } else {
-        package_end.unwrap_or(0)
+        leading_comment_block_end(text, package_end.unwrap_or(0))
     };
     let position = completion_position(text, insertion);
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
