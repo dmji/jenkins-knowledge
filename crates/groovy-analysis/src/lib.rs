@@ -1485,16 +1485,17 @@ impl Builder<'_> {
             } else {
                 None
             };
+            let access = if self.is_write_access(node_id) {
+                ReferenceAccess::Write
+            } else {
+                ReferenceAccess::Read
+            };
             self.model.references.push(Reference {
                 name,
                 kind,
                 range: node.range.clone(),
                 scope_id,
-                access: if self.is_write_access(node_id) {
-                    ReferenceAccess::Write
-                } else {
-                    ReferenceAccess::Read
-                },
+                access,
                 resolved_symbol,
                 candidates,
                 argument_count,
