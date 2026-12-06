@@ -134,7 +134,7 @@ pub fn resolve_closure_member(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ExternalType, ExternalTypeKind, MemberVisibility, Parameter, SymbolKind};
+    use crate::{ExternalType, ExternalTypeKind, MemberVisibility, Parameter, PositionEncoding, SemanticModel, SymbolKind};\n    use groovy_syntax::GroovyDocument;
     use std::collections::HashMap;
 
     struct Provider(HashMap<String, ExternalType>);
@@ -169,6 +169,17 @@ mod tests {
             this_object: ClosureReceiver::unknown(),
             strategy,
         }
+    }
+
+    #[test]
+    fn explicitly_typed_closure_parameters_keep_their_declared_type() {
+        let source = "class Build { def run() { def action = { String target -> target } } }";
+        let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
+        let model = SemanticModel::analyze(&document);
+        let parameter = model.symbols.iter().find(|symbol| symbol.name == "target").unwrap();
+        assert_eq!(parameter.kind, SymbolKind::Parameter);
+        assert_eq!(parameter.type_name.as_deref(), Some("String"));
+        assert_eq!(model.scopes[parameter.scope_id].kind, crate::ScopeKind::Closure);
     }
 
     #[test]
