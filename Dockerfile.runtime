@@ -15,4 +15,4 @@ COPY --chown=root:root --chmod=0555 target/release/jenkins-lsp /usr/local/bin/je
 WORKDIR /package
 USER runtime:runtime
 ENTRYPOINT ["jenkins-knowledge"]
-CMD ["runtime", "--package", "/package"]
+CMD ["runtime", "--package", "/package", "coverage"]
