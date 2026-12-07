@@ -147,7 +147,7 @@ Do not distribute Builder credentials or local snapshot-cache contents. Mount th
 
 ## 5. Configure local consumers
 
-Consumers need the package and their local executable, not access to Jenkins or remote Git. The platform tool bundle provides knowledge-builder, jenkins-runtime, jenkins-mcp, jenkins-lsp, and groovy-stubs for Linux x86_64 and Windows x86_64. The VS Code VSIX is a separate platform-independent release asset. Download and verify the bundle as described in [prebuilt packages]({{ '/prebuilt-packages.html' | relative_url }}). The commands below use the extracted tools/bin directory. Use the [AI agent and IDE interface guide]({{ '/interfaces.html' | relative_url }}) for the Skill + CLI workflow, editor setup, optional MCP schemas, and OpenCode configuration.
+Consumers need the package and their local executable, not access to Jenkins or remote Git. The platform tool bundle provides knowledge-builder, jenkins-knowledge, jenkins-mcp, jenkins-lsp, and groovy-stubs for Linux x86_64 and Windows x86_64. The VS Code VSIX is a separate platform-independent release asset. Download and verify the bundle as described in [prebuilt packages]({{ '/prebuilt-packages.html' | relative_url }}). The commands below use the extracted tools/bin directory. Use the [AI agent and IDE interface guide]({{ '/interfaces.html' | relative_url }}) for the Skill + CLI workflow, editor setup, optional MCP schemas, and OpenCode configuration.
 
 ### Skill + Runtime CLI (default AI workflow)
 
@@ -156,13 +156,13 @@ Install the portable Skill from `skills/jenkins-knowledge/SKILL.md` into `.openc
 Runtime provides local search, listing, exact symbol lookup, examples, Pipeline-step inspection, and bounded reads of pinned Shared Library source files:
 
 ```sh
-/opt/jenkins-knowledge/tools/bin/jenkins-runtime --package /srv/jenkins-knowledge/production-pipelines search deploy
-/opt/jenkins-knowledge/tools/bin/jenkins-runtime --package /srv/jenkins-knowledge/production-pipelines list --kind step
-/opt/jenkins-knowledge/tools/bin/jenkins-runtime --package /srv/jenkins-knowledge/production-pipelines get deployApp
-/opt/jenkins-knowledge/tools/bin/jenkins-runtime --package /srv/jenkins-knowledge/production-pipelines examples deployApp
-/opt/jenkins-knowledge/tools/bin/jenkins-runtime --package /srv/jenkins-knowledge/production-pipelines symbol-source platform-lib:deployApp
-/opt/jenkins-knowledge/tools/bin/jenkins-runtime --package /srv/jenkins-knowledge/production-pipelines source-files --source platform-lib
-/opt/jenkins-knowledge/tools/bin/jenkins-runtime --package /srv/jenkins-knowledge/production-pipelines source sources/<source-key>/vars/deployApp.groovy
+/opt/jenkins-knowledge/tools/bin/jenkins-knowledge runtime --package /srv/jenkins-knowledge/production-pipelines search deploy
+/opt/jenkins-knowledge/tools/bin/jenkins-knowledge runtime --package /srv/jenkins-knowledge/production-pipelines list --kind step
+/opt/jenkins-knowledge/tools/bin/jenkins-knowledge runtime --package /srv/jenkins-knowledge/production-pipelines get deployApp
+/opt/jenkins-knowledge/tools/bin/jenkins-knowledge runtime --package /srv/jenkins-knowledge/production-pipelines examples deployApp
+/opt/jenkins-knowledge/tools/bin/jenkins-knowledge runtime --package /srv/jenkins-knowledge/production-pipelines symbol-source platform-lib:deployApp
+/opt/jenkins-knowledge/tools/bin/jenkins-knowledge runtime --package /srv/jenkins-knowledge/production-pipelines source-files --source platform-lib
+/opt/jenkins-knowledge/tools/bin/jenkins-knowledge runtime --package /srv/jenkins-knowledge/production-pipelines source sources/<source-key>/vars/deployApp.groovy
 ```
 
 Use the release executable in production rather than invoking Cargo for each query. The package is required unless `JENKINS_KNOWLEDGE_PACKAGE` is set. If you specify `--profile`, it must match the manifest.
