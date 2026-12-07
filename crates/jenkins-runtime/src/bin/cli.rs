@@ -29,7 +29,11 @@ const RUNTIME_COMMANDS: &[(&str, &str)] = &[
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ColorMode { Auto, Always, Never }
+enum ColorMode {
+    Auto,
+    Always,
+    Never,
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -37,7 +41,14 @@ fn main() -> ExitCode {
     match run(args) {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
-            eprintln!("{}", paint(&format!("error: {error}"), "31", color_enabled(color, io::stderr().is_terminal())));
+            eprintln!(
+                "{}",
+                paint(
+                    &format!("error: {error}"),
+                    "31",
+                    color_enabled(color, io::stderr().is_terminal())
+                )
+            );
             ExitCode::from(2)
         }
     }
@@ -105,7 +116,11 @@ fn take_color_option(args: &mut Vec<String>) -> Result<ColorMode, String> {
                 "auto" => ColorMode::Auto,
                 "always" => ColorMode::Always,
                 "never" => ColorMode::Never,
-                _ => return Err(format!("invalid --color value '{value}' (expected auto, always, or never)")),
+                _ => {
+                    return Err(format!(
+                        "invalid --color value '{value}' (expected auto, always, or never)"
+                    ))
+                }
             };
         } else {
             index += 1;
@@ -123,7 +138,11 @@ fn color_enabled(mode: ColorMode, terminal: bool) -> bool {
 }
 
 fn paint(value: &str, code: &str, enabled: bool) -> String {
-    if enabled { format!("\x1b[{code}m{value}\x1b[0m") } else { value.to_owned() }
+    if enabled {
+        format!("\x1b[{code}m{value}\x1b[0m")
+    } else {
+        value.to_owned()
+    }
 }
 
 fn print_root_help(mode: ColorMode) {
@@ -131,7 +150,9 @@ fn print_root_help(mode: ColorMode) {
     println!("{}", paint("Jenkins Knowledge", "1;36", color));
     println!("Read-only Jenkins Pipeline knowledge for developers and tools.");
     println!();
-    println!("Usage: jenkins-knowledge [--color auto|always|never] <namespace> <command> [options]");
+    println!(
+        "Usage: jenkins-knowledge [--color auto|always|never] <namespace> <command> [options]"
+    );
     println!();
     println!("{}", paint("Namespaces:", "1", color));
     println!("  lsp         Start the Language Server Protocol server");
@@ -181,14 +202,20 @@ fn dispatch_server(namespace: &str, args: &[String]) -> Result<u8, String> {
         return Ok(0);
     }
     if args[0] != "start" {
-        return Err(format!("unknown {namespace} command '{}'. Run 'jenkins-knowledge {namespace} --help'.", args[0]));
+        return Err(format!(
+            "unknown {namespace} command '{}'. Run 'jenkins-knowledge {namespace} --help'.",
+            args[0]
+        ));
     }
     if args.len() > 1 {
         if args[1] == "--help" || args[1] == "-h" {
             namespace_help(namespace);
             return Ok(0);
         }
-        return Err(format!("unexpected argument '{}'; 'lsp start' takes no arguments", args[1]));
+        return Err(format!(
+            "unexpected argument '{}'; 'lsp start' takes no arguments",
+            args[1]
+        ));
     }
     run_sibling("jenkins-lsp", &[])
 }
@@ -199,7 +226,10 @@ fn dispatch_mcp(args: &[String]) -> Result<u8, String> {
         return Ok(0);
     }
     if args[0] != "start" {
-        return Err(format!("unknown mcp command '{}'. Run 'jenkins-knowledge mcp --help'.", args[0]));
+        return Err(format!(
+            "unknown mcp command '{}'. Run 'jenkins-knowledge mcp --help'.",
+            args[0]
+        ));
     }
     if args.len() > 1 && (args[1] == "--help" || args[1] == "-h") {
         namespace_help("mcp");
@@ -216,8 +246,11 @@ fn dispatch_runtime(args: &[String]) -> Result<u8, String> {
         return Ok(0);
     }
     if args[0] == "help" {
-        if let Some(command) = args.get(1) { runtime_command_help(command)?; }
-        else { namespace_help("runtime"); }
+        if let Some(command) = args.get(1) {
+            runtime_command_help(command)?;
+        } else {
+            namespace_help("runtime");
+        }
         return Ok(0);
     }
     if args.len() > 1 && (args[1] == "--help" || args[1] == "-h") {
@@ -230,15 +263,25 @@ fn dispatch_runtime(args: &[String]) -> Result<u8, String> {
 }
 
 fn runtime_command_help(command: &str) -> Result<(), String> {
-    let description = RUNTIME_COMMANDS.iter().find(|(name, _)| *name == command)
+    let description = RUNTIME_COMMANDS
+        .iter()
+        .find(|(name, _)| *name == command)
         .map(|(_, description)| *description)
-        .ok_or_else(|| format!("unknown runtime command '{command}'. Run 'jenkins-knowledge runtime --help'."))?;
+        .ok_or_else(|| {
+            format!("unknown runtime command '{command}'. Run 'jenkins-knowledge runtime --help'.")
+        })?;
     println!("{command} — {description}");
     println!("\nUsage: jenkins-knowledge runtime {command} [arguments] [options]");
     match command {
-        "search" => println!("\nArguments:\n  <query>  Text to search for in symbol names and metadata"),
-        "get" | "examples" | "step" | "symbol-source" => println!("\nArguments:\n  <name-or-id>  Exact symbol name or catalog ID"),
-        "source" => println!("\nArguments:\n  <package-relative-path>  Path to a source file in the package"),
+        "search" => {
+            println!("\nArguments:\n  <query>  Text to search for in symbol names and metadata")
+        }
+        "get" | "examples" | "step" | "symbol-source" => {
+            println!("\nArguments:\n  <name-or-id>  Exact symbol name or catalog ID")
+        }
+        "source" => println!(
+            "\nArguments:\n  <package-relative-path>  Path to a source file in the package"
+        ),
         _ => println!("\nArguments:\n  No positional arguments"),
     }
     println!("\nOptions:\n  -p, --package <PATH>  Knowledge Package directory or manifest.json [auto-detected]\n      --profile <NAME>  Require the package profile to match\n      --kind <KIND>     Filter by symbol kind\n      --source <ID>     Filter by source ID\n      --controller <ID> Filter by controller ID, name, or URL\n      --source-kind <KIND> Filter by source kind\n      --context <NAME>  Filter by Pipeline context\n      --plugin <ID>     Filter by plugin ID\n      --owner <NAME>    Filter by owner\n      --type <TYPE>     Filter by type\n      --confidence <LEVEL> Filter by confidence\n      --limit <N>       Maximum results (1..=100)\n      --offset <N>      Result offset (0..=10000)\n      --format json|text Output format [default: json]\n      --start-line <N> --end-line <N>  Select an inclusive source line range\n      --max-bytes <N>   Maximum source bytes (1..=1048576)\n      --byte-offset <N> Source byte offset\n  -h, --help            Print this help");
@@ -261,7 +304,9 @@ fn dispatch_project(args: &[String]) -> Result<u8, String> {
     match args[0].as_str() {
         "build" => run_sibling("knowledge-builder", &args[1..]),
         "validate" => run_sibling("catalog-validator", &args[1..]),
-        command => Err(format!("unknown project command '{command}'. Run 'jenkins-knowledge project --help'.")),
+        command => Err(format!(
+            "unknown project command '{command}'. Run 'jenkins-knowledge project --help'.",
+        )),
     }
 }
 
@@ -288,7 +333,11 @@ fn dispatch_config(args: &[String]) -> Result<u8, String> {
             println!("source: {source}");
         }
         "path" => println!("{path}"),
-        command => return Err(format!("unknown config command '{command}'. Run 'jenkins-knowledge config --help'.")),
+        command => {
+            return Err(format!(
+                "unknown config command '{command}'. Run 'jenkins-knowledge config --help'.",
+            ))
+        }
     }
     Ok(0)
 }
@@ -309,7 +358,11 @@ fn dispatch_completion(args: &[String]) -> Result<u8, String> {
         "bash" => print!("{}", bash_completion()),
         "zsh" => print!("{}", zsh_completion()),
         "fish" => print!("{}", fish_completion()),
-        shell => return Err(format!("unsupported shell '{shell}'; expected bash, zsh, or fish")),
+        shell => {
+            return Err(format!(
+                "unsupported shell '{shell}'; expected bash, zsh, or fish",
+            ))
+        }
     }
     Ok(0)
 }
@@ -357,12 +410,19 @@ fn select_package_with_source(args: &[String]) -> Result<(String, &'static str),
         }
     }
     if let Some(path) = env::var_os("JENKINS_KNOWLEDGE_PACKAGE") {
-        return Ok((path.to_string_lossy().into_owned(), "JENKINS_KNOWLEDGE_PACKAGE"));
+        return Ok((
+            path.to_string_lossy().into_owned(),
+            "JENKINS_KNOWLEDGE_PACKAGE",
+        ));
     }
-    let current = env::current_dir().map_err(|error| format!("cannot determine current directory: {error}"))?;
+    let current = env::current_dir()
+        .map_err(|error| format!("cannot determine current directory: {error}"))?;
     for directory in current.ancestors() {
         if is_package_dir(directory) {
-            return Ok((directory.to_string_lossy().into_owned(), "discovered manifest.json"));
+            return Ok((
+                directory.to_string_lossy().into_owned(),
+                "discovered manifest.json",
+            ));
         }
     }
     Err("no Knowledge Package selected. Pass --package <dir>, set JENKINS_KNOWLEDGE_PACKAGE, or run from a directory containing manifest.json.".into())
@@ -370,20 +430,33 @@ fn select_package_with_source(args: &[String]) -> Result<(String, &'static str),
 
 fn is_package_dir(directory: &Path) -> bool {
     let manifest = directory.join("manifest.json");
-    if !manifest.is_file() { return false; }
-    fs::read_to_string(manifest).ok()
+    if !manifest.is_file() {
+        return false;
+    }
+    fs::read_to_string(manifest)
+        .ok()
         .and_then(|contents| serde_json::from_str::<serde_json::Value>(&contents).ok())
-        .is_some_and(|value| value.get("catalog").and_then(serde_json::Value::as_str).is_some())
+        .is_some_and(|value| {
+            value
+                .get("catalog")
+                .and_then(serde_json::Value::as_str)
+                .is_some()
+        })
 }
 
 fn run_sibling(name: &str, args: &[String]) -> Result<u8, String> {
-    let current = env::current_exe().map_err(|error| format!("cannot locate jenkins-knowledge executable: {error}"))?;
-    let directory = current.parent().ok_or("cannot locate executable directory")?;
+    let current = env::current_exe()
+        .map_err(|error| format!("cannot locate jenkins-knowledge executable: {error}"))?;
+    let directory = current
+        .parent()
+        .ok_or("cannot locate executable directory")?;
     let executable = sibling_path(directory, name);
     if !executable.is_file() {
         return Err(format!("required executable '{}' was not found beside '{}'; install the complete Jenkins Knowledge binary bundle", executable.display(), current.display()));
     }
-    let status = Command::new(&executable).args(args).status()
+    let status = Command::new(&executable)
+        .args(args)
+        .status()
         .map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
     Ok(status.code().unwrap_or(1).clamp(0, 255) as u8)
 }
@@ -445,7 +518,11 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("manifest.json"), r#"{"profile":"test"}"#).unwrap();
         assert!(!is_package_dir(&root));
-        fs::write(root.join("manifest.json"), r#"{"profile":"test","catalog":"catalog.json"}"#).unwrap();
+        fs::write(
+            root.join("manifest.json"),
+            r#"{"profile":"test","catalog":"catalog.json"}"#,
+        )
+        .unwrap();
         assert!(is_package_dir(&root));
         fs::remove_dir_all(root).unwrap();
     }
@@ -479,6 +556,8 @@ mod tests {
 
     #[test]
     fn all_runtime_commands_have_help_descriptions() {
-        assert!(RUNTIME_COMMANDS.iter().all(|(name, description)| !name.is_empty() && !description.is_empty()));
+        assert!(RUNTIME_COMMANDS
+            .iter()
+            .all(|(name, description)| !name.is_empty() && !description.is_empty()));
     }
 }
