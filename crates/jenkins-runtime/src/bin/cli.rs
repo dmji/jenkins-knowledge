@@ -302,7 +302,11 @@ fn dispatch_project(args: &[String]) -> Result<u8, String> {
         return Ok(0);
     }
     match args[0].as_str() {
-        "build" => run_sibling("knowledge-builder", &args[1..]),
+        "build" => {
+            let mut forwarded = vec!["build".to_owned()];
+            forwarded.extend_from_slice(&args[1..]);
+            run_sibling("knowledge-builder", &forwarded)
+        }
         "validate" => run_sibling("catalog-validator", &args[1..]),
         command => Err(format!(
             "unknown project command '{command}'. Run 'jenkins-knowledge project --help'.",
