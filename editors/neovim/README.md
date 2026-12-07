@@ -21,7 +21,7 @@ vim.pack.add({
   { src = "https://github.com/dmji/jenkins-knowledge" },
 }, {
   load = function(plugin)
-    vim.opt.rtp:append(plugin.path .. "/editors/neovim")
+    vim.opt.rtp:prepend(plugin.path .. "/editors/neovim")
   end,
 })
 
@@ -42,7 +42,7 @@ return {
     "dmji/jenkins-knowledge",
     lazy = false,
     config = function(plugin)
-      vim.opt.rtp:append(plugin.dir .. "/editors/neovim")
+      vim.opt.rtp:prepend(plugin.dir .. "/editors/neovim")
       require("jenkins_knowledge").setup({
         server_path = "/opt/jenkins-knowledge/bin/jenkins-lsp",
         package_path = "/srv/jenkins-knowledge/production-pipelines",
