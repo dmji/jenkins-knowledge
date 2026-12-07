@@ -352,7 +352,8 @@ jobs:
 
           Download the tool bundle matching your host platform and the separate
           Knowledge Package archive. Verify each checksum before extraction.
-          Each bundle contains jenkins-knowledge (also named jk), knowledge-builder,\n          catalog-validator,
+          Each bundle contains jenkins-knowledge (also named jk), knowledge-builder,
+          catalog-validator,
           jenkins-runtime, jenkins-mcp, jenkins-lsp, and groovy-stubs. The unified
           dispatcher and companion executables must remain in the same bin directory. Supported hosts: Linux x86_64 and Windows x86_64. No Rust
           toolchain or source checkout is required to run the bundled executables.
