@@ -100,7 +100,7 @@ jobs:
           path: smoke-helpers
       - name: Build all user-facing executables
         run: |
-          cargo build --locked --release --package knowledge-builder --package jenkins-runtime --package jenkins-lsp --bins
+          cargo build --locked --release --package knowledge-builder --package catalog-validator --package jenkins-runtime --package jenkins-lsp --bins
       - name: Package platform binaries and verify checksum
         shell: bash
         env:
@@ -112,6 +112,7 @@ jobs:
           mkdir -p "$STAGING/bin"
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             cp target/release/knowledge-builder.exe "$STAGING/bin/"
+            cp target/release/catalog-validator.exe "$STAGING/bin/"
             cp target/release/jenkins-runtime.exe "$STAGING/bin/"
             cp target/release/jenkins-knowledge.exe "$STAGING/bin/"
             cp target/release/jk.exe "$STAGING/bin/"
@@ -120,18 +121,20 @@ jobs:
             cp target/release/groovy-stubs.exe "$STAGING/bin/"
           else
             cp target/release/knowledge-builder "$STAGING/bin/"
+            cp target/release/catalog-validator "$STAGING/bin/"
             cp target/release/jenkins-runtime "$STAGING/bin/"
             cp target/release/jenkins-knowledge "$STAGING/bin/"
             cp target/release/jk "$STAGING/bin/"
             cp target/release/jenkins-mcp "$STAGING/bin/"
             cp target/release/jenkins-lsp "$STAGING/bin/"
             cp target/release/groovy-stubs "$STAGING/bin/"
-            chmod 755 "$STAGING/bin/knowledge-builder" "$STAGING/bin/jenkins-runtime" "$STAGING/bin/jenkins-knowledge" "$STAGING/bin/jk" "$STAGING/bin/jenkins-mcp" "$STAGING/bin/jenkins-lsp" "$STAGING/bin/groovy-stubs"
+            chmod 755 "$STAGING/bin/knowledge-builder" "$STAGING/bin/catalog-validator" "$STAGING/bin/jenkins-runtime" "$STAGING/bin/jenkins-knowledge" "$STAGING/bin/jk" "$STAGING/bin/jenkins-mcp" "$STAGING/bin/jenkins-lsp" "$STAGING/bin/groovy-stubs"
           fi
           cat > "$STAGING/README.txt" <<'EOF'
           Jenkins Knowledge platform tool bundle
 
           bin/knowledge-builder  Build/refresh a Knowledge Package from a configured Jenkins controller.
+          bin/catalog-validator  Validate a catalog against a JSON Schema.
           bin/jenkins-knowledge  Unified namespace CLI (also available as jk). Keep companion binaries beside it.
           bin/jk                 Short alias for jenkins-knowledge.
           bin/jenkins-runtime    Backward-compatible Runtime CLI for package inspection.
@@ -157,6 +160,7 @@ jobs:
           (cd target && sha256sum --check "$ARCHIVE.sha256")
           tar -tzf "target/$ARCHIVE" > "target/$ARCHIVE.contents"
           grep -q 'bin/knowledge-builder' "target/$ARCHIVE.contents"
+          grep -q 'bin/catalog-validator' "target/$ARCHIVE.contents"
           grep -q 'bin/jenkins-runtime' "target/$ARCHIVE.contents"
           grep -q 'bin/jenkins-knowledge' "target/$ARCHIVE.contents"
           grep -q 'bin/jk' "target/$ARCHIVE.contents"
@@ -330,6 +334,7 @@ jobs:
             (cd target/runtime-assets && sha256sum --check "$(basename "$archive").sha256")
             tar -tzf "$archive" > "$archive.contents"
             grep -q 'bin/knowledge-builder' "$archive.contents"
+            grep -q 'bin/catalog-validator' "$archive.contents"
             grep -q 'bin/jenkins-runtime' "$archive.contents"
             grep -q 'bin/jenkins-knowledge' "$archive.contents"
             grep -q 'bin/jk' "$archive.contents"
@@ -347,7 +352,7 @@ jobs:
 
           Download the tool bundle matching your host platform and the separate
           Knowledge Package archive. Verify each checksum before extraction.
-          Each bundle contains jenkins-knowledge (also named jk), knowledge-builder,
+          Each bundle contains jenkins-knowledge (also named jk), knowledge-builder,\n          catalog-validator,
           jenkins-runtime, jenkins-mcp, jenkins-lsp, and groovy-stubs. The unified
           dispatcher and companion executables must remain in the same bin directory. Supported hosts: Linux x86_64 and Windows x86_64. No Rust
           toolchain or source checkout is required to run the bundled executables.
