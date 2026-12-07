@@ -115,13 +115,13 @@ The output contains `catalog.json`, `manifest.json`, and (when configured Shared
 A package directory contains `manifest.json`, the catalog file named by its `catalog` field (currently `catalog.json`), and any pinned Shared Library source payloads declared by `manifest.sourceFiles`. Runtime embeds the manifest and catalog schemas in the executable, verifies every file listed in `manifest.checksums` with SHA-256 before parsing the catalog, and rejects packages with missing or mismatched files, malformed or duplicate checksum entries, unsafe paths, or symbolic links. Schema loading and package validation are independent of the process working directory. It performs no Jenkins, Git, or network access.
 
 ```sh
-cargo --locked run -p jenkins-runtime -- --package target/fixture-package search deploy
-cargo --locked run -p jenkins-runtime -- --package target/fixture-package --profile fixture list --kind step
-cargo --locked run -p jenkins-runtime -- --package target/fixture-package get deployApp
-cargo --locked run -p jenkins-runtime -- --package target/fixture-package examples deployApp
-cargo --locked run -p jenkins-runtime -- --package target/fixture-package step sh
-cargo --locked run -p jenkins-runtime -- --package target/fixture-package source-files --source platform-lib
-cargo --locked run -p jenkins-runtime -- --package target/fixture-package symbol-source platform-lib:deployApp
+cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package search deploy
+cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package --profile fixture list --kind step
+cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package get deployApp
+cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package examples deployApp
+cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package step sh
+cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package source-files --source platform-lib
+cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package symbol-source platform-lib:deployApp
 ```
 
 The optional `--profile` must match the package manifest; selecting another profile requires selecting its package explicitly. Results include the source snapshot, profile, and confidence.
