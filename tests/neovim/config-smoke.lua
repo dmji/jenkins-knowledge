@@ -1,5 +1,5 @@
 -- Run with: nvim --headless -u NONE -l tests/neovim/config-smoke.lua
-package.path = "lua/?.lua;" .. package.path
+package.path = "editors/neovim/lua/?.lua;" .. package.path
 
 local setup = require("jenkins_knowledge").setup
 setup({
