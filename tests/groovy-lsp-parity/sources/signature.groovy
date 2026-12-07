@@ -1,5 +1,7 @@
 package parity.signature
-class SignatureFixture {
+trait SignatureTrait {
     String combine(String left, Integer right) { left }
-    void run() { combine("x", 1) }
 }
+class SignatureFixture implements SignatureTrait {}
+def fixture = new SignatureFixture()
+fixture.combine("x", 1)
