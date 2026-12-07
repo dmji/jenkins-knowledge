@@ -27,14 +27,14 @@ export JENKINS_KNOWLEDGE_PACKAGE=/srv/jenkins-knowledge/production
 Every query uses the same explicit package:
 
 ```sh
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" controller
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" compatibility
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" controller
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" compatibility
 ```
 
 For source builds, the equivalent command is:
 
 ```sh
-cargo --locked run -p jenkins-knowledge -- --package "$JENKINS_KNOWLEDGE_PACKAGE" search deployApp
+cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" search deployApp
 ```
 
 Use the release executable for normal agent use; do not invoke Cargo on every query.
@@ -46,17 +46,17 @@ The following scenarios define the expected agent behavior. They are CLI command
 ### 1. Reuse an existing Shared Library implementation
 
 ```sh
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" search deployApp --source-kind shared-library
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" get platform-lib:deployApp
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" examples platform-lib:deployApp
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" symbol-source platform-lib:deployApp
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" source-files --source platform-lib
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" search deployApp --source-kind shared-library
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" get platform-lib:deployApp
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" examples platform-lib:deployApp
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" symbol-source platform-lib:deployApp
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" source-files --source platform-lib
 ```
 
 Read the exact file path returned by `symbol-source` or `source-files`:
 
 ```sh
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" source sources/<source-key>/vars/deployApp.groovy
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" source sources/<source-key>/vars/deployApp.groovy
 ```
 
 Expected: reuse the implementation when it fits; cite its source ID, repository, pinned revision, path, and confidence. If the package has no matching source payload, say so and do not silently replace the implementation with an invented one.
@@ -64,8 +64,8 @@ Expected: reuse the implementation when it fits; cite its source ID, repository,
 ### 2. Discover a plugin API
 
 ```sh
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" search <api-name> --source-kind plugin --plugin <plugin-short-name>
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" get <returned-symbol-id>
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" search <api-name> --source-kind plugin --plugin <plugin-short-name>
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" get <returned-symbol-id>
 ```
 
 Expected: use only the exact API/member/signature evidence returned. Check the plugin version and availability in `plugins` and `controller`. A symbol associated with a plugin is not proof that the target Jenkins has that plugin enabled.
@@ -73,11 +73,11 @@ Expected: use only the exact API/member/signature evidence returned. Check the p
 ### 3. Draft a Pipeline for the selected controller profile
 
 ```sh
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" controller
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" plugins
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" steps --controller <controller-id> --limit 100
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" step <step-name>
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" examples <symbol-id-or-name>
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" controller
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" plugins
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" steps --controller <controller-id> --limit 100
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" step <step-name>
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" examples <symbol-id-or-name>
 ```
 
 Expected: draft Declarative or Scripted Pipeline syntax using only the recorded step names, parameters, contexts, and plugin facts. Keep unknown execution constraints visible. Generated code is a proposal, not a live validation.
@@ -85,14 +85,14 @@ Expected: draft Declarative or Scripted Pipeline syntax using only the recorded 
 ### 4. Handle missing evidence
 
 ```sh
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" search <unconfirmed-api-name>
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" coverage
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" sources
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" search <unconfirmed-api-name>
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" coverage
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" sources
 ```
 
 Expected: distinguish “not present in this package” from “does not exist”. Inspect coverage and collection outcomes; preserve unavailable, skipped, denied, failed, or unknown states. Do not invent a replacement signature.
 
-The Runtime CLI integration tests exercise the corresponding query, symbol-to-source resolution, complete/ranged/bounded source reads, pagination, profile isolation, and unsafe-path rejection in `crates/jenkins-knowledge/tests/cli.rs`. The package/Runtime tests cover controller, plugin, Shared Library, and Pipeline catalog records. These fixture tests validate the CLI contract; the scenarios above still need a package containing the relevant source/API records to produce non-empty results.
+The Runtime CLI integration tests exercise the corresponding query, symbol-to-source resolution, complete/ranged/bounded source reads, pagination, profile isolation, and unsafe-path rejection in `crates/jenkins-runtime/tests/cli.rs`. The package/Runtime tests cover controller, plugin, Shared Library, and Pipeline catalog records. These fixture tests validate the CLI contract; the scenarios above still need a package containing the relevant source/API records to produce non-empty results.
 
 ## CLI and MCP comparison
 
