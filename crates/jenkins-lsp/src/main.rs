@@ -5829,7 +5829,7 @@ mod tests {
         .unwrap();
         assert_eq!(manifest["schemaVersion"], 1);
         assert_eq!(manifest["groovyVersion"], "4.0");
-        assert_eq!(manifest["normalization"]["preserveSymbolNames"], true);
+        assert!(manifest["normalization"]["preserveSymbolNames"].as_bool().unwrap());
 
         let fixture_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
