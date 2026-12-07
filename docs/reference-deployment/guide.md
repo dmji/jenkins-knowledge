@@ -11,7 +11,7 @@ The production path does **not** install Jenkins, require Docker, or give develo
 <div class="guide-summary">
   <div><strong>Starting point</strong><span>An existing Jenkins controller and an administrator-operated Builder host</span></div>
   <div><strong>Deliverable</strong><span>A versioned Knowledge Package with explicit source coverage and provenance</span></div>
-  <div><strong>Consumers</strong><span>Skill + Runtime CLI for agents; VS Code/Neovim LSP for IDEs; optional MCP</span></div>
+  <div><strong>Consumers</strong><span>Skill + unified CLI for agents; VS Code/Neovim LSP for IDEs; optional MCP</span></div>
 </div>
 
 ## The deployment in one view
@@ -20,7 +20,7 @@ The production path does **not** install Jenkins, require Docker, or give develo
 2. **Connect** — create a dedicated read-oriented identity, provide credentials at runtime, and configure optional Shared Libraries.
 3. **Collect** — review the plan, run Builder, and understand which sources were actually collected.
 4. **Publish** — validate the package, preserve it as an immutable release, and transfer it to consumer hosts.
-5. **Connect consumers** — configure the agent Skill + Runtime CLI and/or the VS Code/Neovim LSP to use that exact package; configure MCP only if the client needs its structured tools.
+5. **Connect consumers** — configure the agent Skill + unified CLI and/or the VS Code/Neovim LSP to use that exact package; configure MCP only if the client needs its structured tools.
 6. **Operate** — refresh into a new release, promote tested artifacts, and retain a rollback path.
 
 The boundary between stages matters: only Builder needs Jenkins/Git access and collection credentials. Runtime, MCP, and LSP must not collect, refresh, or mutate knowledge.
@@ -149,7 +149,7 @@ Do not distribute Builder credentials or local snapshot-cache contents. Mount th
 
 Consumers need the package and their local executable, not access to Jenkins or remote Git. The platform tool bundle provides knowledge-builder, jenkins-knowledge, jenkins-mcp, jenkins-lsp, and groovy-stubs for Linux x86_64 and Windows x86_64. The VS Code VSIX is a separate platform-independent release asset. Download and verify the bundle as described in [prebuilt packages]({{ '/prebuilt-packages.html' | relative_url }}). The commands below use the extracted tools/bin directory. Use the [AI agent and IDE interface guide]({{ '/interfaces.html' | relative_url }}) for the Skill + CLI workflow, editor setup, optional MCP schemas, and OpenCode configuration.
 
-### Skill + Runtime CLI (default AI workflow)
+### Skill + unified CLI (default AI workflow)
 
 Install the portable Skill from `skills/jenkins-knowledge/SKILL.md` into `.opencode/skills/jenkins-knowledge/SKILL.md`, then configure the local Runtime and package paths in the OpenCode shell environment. The Skill guides source-aware retrieval and evidence-preserving Pipeline authoring. See the [AI agent workflow]({{ '/ai-agent-workflow.html' | relative_url }}) for exact installation commands and task walkthroughs.
 
