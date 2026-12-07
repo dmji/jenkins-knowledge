@@ -304,7 +304,7 @@ $MCP = (Resolve-Path "tools/bin/jenkins-mcp.exe").Path
 The project-provided reference package is a fixed Jenkins 2.356 / Java 17 demonstration snapshot. It is not a current inventory of your controller. If the matching release archive is not yet published, build the MCP executable from the source checkout:
 
 ~~~sh
-cargo build --locked --release --manifest-path crates/jenkins-runtime/Cargo.toml --bin jenkins-mcp
+cargo build --locked --release --manifest-path crates/jenkins-knowledge/Cargo.toml --bin jenkins-mcp
 ~~~
 
 Use bin/jenkins-mcp from the extracted tool bundle as the command path (bin/jenkins-mcp.exe on Windows). To collect your own package, configure a Builder profile and run the Builder from the repository with JENKINS_USERNAME and JENKINS_API_TOKEN supplied to the process:
@@ -407,8 +407,8 @@ Other useful prompts:
 
 ## Implementation references
 
-- [MCP server and tool/resource schemas](https://github.com/dmji/jenkins-knowledge/blob/master/crates/jenkins-runtime/src/bin/mcp.rs)
-- [Runtime package API](https://github.com/dmji/jenkins-knowledge/blob/master/crates/jenkins-runtime/src/lib.rs)
+- [MCP server and tool/resource schemas](https://github.com/dmji/jenkins-knowledge/blob/master/crates/jenkins-knowledge/src/bin/mcp.rs)
+- [Runtime package API](https://github.com/dmji/jenkins-knowledge/blob/master/crates/jenkins-knowledge/src/lib.rs)
 - [LSP server](https://github.com/dmji/jenkins-knowledge/blob/master/crates/jenkins-lsp/src/main.rs)
 - [VS Code client](https://github.com/dmji/jenkins-knowledge/tree/master/editors/vscode)
 - [Builder usage and profile contract](https://github.com/dmji/jenkins-knowledge/blob/master/crates/knowledge-builder/README.md)
