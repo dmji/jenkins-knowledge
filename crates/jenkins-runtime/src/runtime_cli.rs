@@ -1,6 +1,5 @@
 use jenkins_runtime::{Runtime, SearchOptions, DEFAULT_SEARCH_LIMIT, MAX_SEARCH_RESULTS};
 use serde_json::{json, Value};
-use std::env;
 
 fn usage() {
     eprintln!("Usage: jenkins-knowledge runtime --package <dir|manifest.json> [--profile <name>] <command> [arguments] [--kind <kind>] [--source <source-id>] [--controller <id|name|url>] [--source-kind <kind>] [--plugin <id>] [--owner <name>] [--type <type>] [--context <context>] [--confidence <level>] [--limit <1..100>] [--offset <0..10000>] [--start-line <n> --end-line <n>] [--max-bytes <1..1048576>] [--byte-offset <n>] [--format json|text]");
