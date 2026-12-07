@@ -59,18 +59,18 @@ Runtime search/list filters apply across the symbols in the selected package: `-
 Examples:
 
 ```sh
-jenkins-runtime --package ./knowledge-package steps --controller jenkins-ci --context steps
-jenkins-runtime --package ./knowledge-package globals --source-kind shared-library
-jenkins-runtime --package ./knowledge-package declarative
-jenkins-runtime --package ./knowledge-package types --controller jenkins-ci
-jenkins-runtime --package ./knowledge-package library-symbols --confidence inferred
-jenkins-runtime --package ./knowledge-package plugin-symbols --plugin workflow-basic-steps
-jenkins-runtime --package ./knowledge-package search deploy --source-kind shared-library --confidence inferred
-jenkins-runtime --package ./knowledge-package get ShellStep
-jenkins-runtime --package ./knowledge-package controller
-jenkins-runtime --package ./knowledge-package compatibility
-jenkins-runtime --package ./knowledge-package plugins
-jenkins-runtime --package ./knowledge-package sources
+jenkins-knowledge runtime --package ./knowledge-package steps --controller jenkins-ci --context steps
+jenkins-knowledge runtime --package ./knowledge-package globals --source-kind shared-library
+jenkins-knowledge runtime --package ./knowledge-package declarative
+jenkins-knowledge runtime --package ./knowledge-package types --controller jenkins-ci
+jenkins-knowledge runtime --package ./knowledge-package library-symbols --confidence inferred
+jenkins-knowledge runtime --package ./knowledge-package plugin-symbols --plugin workflow-basic-steps
+jenkins-knowledge runtime --package ./knowledge-package search deploy --source-kind shared-library --confidence inferred
+jenkins-knowledge runtime --package ./knowledge-package get ShellStep
+jenkins-knowledge runtime --package ./knowledge-package controller
+jenkins-knowledge runtime --package ./knowledge-package compatibility
+jenkins-knowledge runtime --package ./knowledge-package plugins
+jenkins-knowledge runtime --package ./knowledge-package sources
 ```
 
 Search/list results also carry controller identity and `executionConstraintsSummary`, with missing evidence explicitly marked `unknown`. `get` and `step` results preserve catalog confidence, evidence, source revision, and profile. They add `members` only when member declarations are linked to a class by `declaringClass` (plus properties embedded in the class record), and `typeReferences` for catalog-declared superclass, interface, return, and parameter types. Each type reference reports `resolved`, `partial`, `ambiguous`, `unknown`, or `inaccessible`; Runtime does not guess a type relationship from a matching word. Member status similarly distinguishes `available`, `partial`, `unknown`, and `inaccessible`. `executionConstraintsSummary` exposes CPS, Sandbox, declared contexts, and plugin availability. Missing evidence is reported as `unknown`, never upgraded to verified. Raw catalog `executionConstraints`, `availability`, `confidence`, and `provenance` remain unchanged.
