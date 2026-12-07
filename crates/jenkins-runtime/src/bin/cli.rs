@@ -537,11 +537,11 @@ mod tests {
 
     #[test]
     fn sibling_executable_name_is_platform_aware() {
-        let path = sibling_path(Path::new("/tmp"), "jenkins-runtime");
+        let path = sibling_path(Path::new("/tmp"), "jenkins-lsp");
         #[cfg(windows)]
-        assert!(path.ends_with("jenkins-runtime.exe"));
+        assert!(path.ends_with("jenkins-lsp.exe"));
         #[cfg(not(windows))]
-        assert!(path.ends_with("jenkins-runtime"));
+        assert!(path.ends_with("jenkins-lsp"));
     }
 
     #[test]
