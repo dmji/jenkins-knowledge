@@ -1,4 +1,4 @@
-#[path = "../runtime_cli.rs"]
+#[path = "../main.rs"]
 #[allow(dead_code)]
 mod runtime_cli;
 
