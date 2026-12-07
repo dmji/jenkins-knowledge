@@ -252,8 +252,8 @@ fn dispatch_project(args: &[String]) -> Result<u8, String> {
     }
     if args.len() > 1 && (args[1] == "--help" || args[1] == "-h") {
         match args[0].as_str() {
-            "build" => println!("Usage: jenkins-knowledge project build <profile.yml> <output-package-dir>\\n\\nBuild a Knowledge Package from a collection profile."),
-            "validate" => println!("Usage: jenkins-knowledge project validate <catalog.json> <schema.json>\\n\\nValidate a catalog against the repository JSON Schema."),
+            "build" => println!("Usage: jenkins-knowledge project build <profile.yml> <output-package-dir>\n\nBuild a Knowledge Package from a collection profile."),
+            "validate" => println!("Usage: jenkins-knowledge project validate <catalog.json> <schema.json>\n\nValidate a catalog against the repository JSON Schema."),
             _ => namespace_help("project"),
         }
         return Ok(0);
@@ -272,8 +272,8 @@ fn dispatch_config(args: &[String]) -> Result<u8, String> {
     }
     if args.len() > 1 && (args[1] == "--help" || args[1] == "-h") {
         match args[0].as_str() {
-            "show" => println!("Usage: jenkins-knowledge config show\\n\\nPrint the selected package path and selection source."),
-            "path" => println!("Usage: jenkins-knowledge config path\\n\\nPrint only the selected package path."),
+            "show" => println!("Usage: jenkins-knowledge config show\n\nPrint the selected package path and selection source."),
+            "path" => println!("Usage: jenkins-knowledge config path\n\nPrint only the selected package path."),
             _ => namespace_help("config"),
         }
         return Ok(0);
@@ -295,7 +295,7 @@ fn dispatch_config(args: &[String]) -> Result<u8, String> {
 
 fn dispatch_completion(args: &[String]) -> Result<u8, String> {
     if args.len() == 2 && args[0] == "generate" && (args[1] == "--help" || args[1] == "-h") {
-        println!("Usage: jenkins-knowledge completion generate <bash|zsh|fish>\\n\\nGenerate a completion script for the selected shell and print it to stdout.");
+        println!("Usage: jenkins-knowledge completion generate <bash|zsh|fish>\n\nGenerate a completion script for the selected shell and print it to stdout.");
         return Ok(0);
     }
     if args.len() != 2 || args[0] != "generate" {
@@ -457,6 +457,24 @@ mod tests {
         assert!(path.ends_with("jenkins-runtime.exe"));
         #[cfg(not(windows))]
         assert!(path.ends_with("jenkins-runtime"));
+    }
+
+    #[test]
+    fn package_overrides_are_normalized_for_companion_binaries() {
+        let explicit = normalize_package_args(
+            &["-p".into(), "./explicit".into(), "search".into()],
+            "./discovered".into(),
+        );
+        assert_eq!(explicit, ["--package", "./explicit", "search"]);
+
+        let equals = normalize_package_args(
+            &["--package=./explicit".into(), "search".into()],
+            "./discovered".into(),
+        );
+        assert_eq!(equals, ["--package", "./explicit", "search"]);
+
+        let discovered = normalize_package_args(&["search".into()], "./discovered".into());
+        assert_eq!(discovered, ["--package", "./discovered", "search"]);
     }
 
     #[test]
