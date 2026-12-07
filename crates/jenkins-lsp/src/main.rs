@@ -5820,4 +5820,115 @@ mod tests {
         assert!(unknown.as_array().unwrap().is_empty());
     }
 
+
+    #[test]
+    fn groovy_lsp_parity_corpus_asserts_capability_expectations() {
+        let manifest: Value = serde_json::from_str(include_str!(
+            "../../../tests/groovy-lsp-parity/cases.json"
+        ))
+        .unwrap();
+        assert_eq!(manifest["schemaVersion"], 1);
+        assert_eq!(manifest["groovyVersion"], "4.0");
+        assert_eq!(manifest["normalization"]["preserveSymbolNames"], true);
+
+        let fixture_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("tests/groovy-lsp-parity/sources");
+        let mut sources = HashMap::new();
+        let mut index = WorkspaceIndex::default();
+        for path in manifest["sources"].as_array().unwrap() {
+            let path = path.as_str().unwrap();
+            let source = fs::read_to_string(fixture_root.join(path))
+                .unwrap_or_else(|error| panic!("cannot read parity fixture {path}: {error}"));
+            let uri = format!("file:///groovy-lsp-parity/{}", path.replace('\\\\', "/"));
+            index
+                .update_source(&uri, &source, PositionEncoding::Utf16)
+                .unwrap_or_else(|error| panic!("cannot index parity fixture {path}: {error}"));
+            sources.insert(path.to_owned(), (uri, source));
+        }
+
+        for case in manifest["cases"].as_array().unwrap() {
+            let id = case["id"].as_str().unwrap();
+            let path = case["source"].as_str().unwrap();
+            let (uri, source) = sources
+                .get(path)
+                .unwrap_or_else(|| panic!("case {id} references missing source {path}"));
+            let line = case["cursor"]["line"].as_u64().unwrap() as usize;
+            let character = case["cursor"]["character"].as_u64().unwrap() as usize;
+            let upstream = &case["upstream"];
+            assert!(
+                upstream["status"].as_str().is_some_and(|status| {
+                    matches!(status, "not-run" | "comparable" | "incomparable")
+                }),
+                "case {id} must state upstream comparison status"
+            );
+            if upstream["status"] == "not-run" || upstream["status"] == "incomparable" {
+                assert!(
+                    upstream["reason"].as_str().is_some_and(|reason| !reason.is_empty()),
+                    "case {id} must explain why upstream comparison is unavailable"
+                );
+            }
+
+            let actual = match case["operation"].as_str().unwrap() {
+                "completion" => groovy_completion_with_knowledge(
+                    &index, uri, source, line, character, false,
+                ),
+                "hover" => groovy_hover(&index, uri, source, line, character),
+                "definition" => groovy_definition(&index, uri, source, line, character),
+                "typeDefinition" => {
+                    groovy_type_definition(&index, uri, source, line, character)
+                }
+                "references" => {
+                    groovy_references(&index, uri, source, line, character, true)
+                }
+                "rename" => groovy_rename(
+                    &index,
+                    uri,
+                    source,
+                    line,
+                    character,
+                    case["newName"].as_str().unwrap(),
+                ),
+                "signatureHelp" => groovy_signature_help(&index, source, line, character),
+                "workspaceSymbols" => groovy_workspace_symbols(
+                    [&index],
+                    case["query"].as_str().unwrap_or_default(),
+                    200,
+                ),
+                "highlights" => {
+                    groovy_document_highlights(&index, uri, source, line, character)
+                }
+                "missingImport" => json!(groovy_missing_import_diagnostics(
+                    &index, uri, source,
+                )),
+                "codeActions" => {
+                    let diagnostics = groovy_missing_import_diagnostics(&index, uri, source);
+                    let params = json!({"context": {"diagnostics": diagnostics}});
+                    groovy_code_actions(&index, uri, source, Some(1), &params)
+                }
+                "parse" => {
+                    let document = GroovyDocument::new(source, PositionEncoding::Utf16)
+                        .unwrap_or_else(|error| panic!("case {id} failed to parse: {error}"));
+                    assert!(
+                        !document.has_errors(),
+                        "case {id} has syntax errors: {:?}",
+                        document.diagnostics()
+                    );
+                    json!({"source": source})
+                }
+                operation => panic!("case {id} uses unsupported operation {operation}"),
+            };
+
+            let serialized = actual.to_string();
+            for expected in case["expected"].as_array().unwrap() {
+                let expected = expected.as_str().unwrap();
+                assert!(
+                    serialized.contains(expected),
+                    "parity case {id} ({}) did not contain {expected:?}; actual: {serialized}",
+                    case["capability"].as_str().unwrap()
+                );
+            }
+        }
+    }
+
 }
