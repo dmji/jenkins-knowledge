@@ -104,10 +104,10 @@ export JENKINS_KNOWLEDGE_PACKAGE="/absolute/path/to/prebuilt-package"
 The Skill directs the agent to search the selected package, inspect exact symbol details/examples, resolve Shared Library symbols to pinned source files, and preserve provenance and unknowns. Example source-reuse commands:
 
 ```sh
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" search deployApp --source-kind shared-library
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" symbol-source platform-lib:deployApp
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" source-files --source platform-lib
-"$JENKINS_KNOWLEDGE_CLI" --package "$JENKINS_KNOWLEDGE_PACKAGE" source sources/<source-key>/vars/deployApp.groovy
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" search deployApp --source-kind shared-library
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" symbol-source platform-lib:deployApp
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" source-files --source platform-lib
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" source sources/<source-key>/vars/deployApp.groovy
 ```
 
 Use the exact package-relative path returned by `symbol-source` or `source-files`. For setup, task walkthroughs, and the interface comparison, see the [AI agent workflow]({{ '/ai-agent-workflow.html' | relative_url }}).
