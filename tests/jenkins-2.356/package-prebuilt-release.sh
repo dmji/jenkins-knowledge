@@ -141,7 +141,7 @@ lines.extend([
     "",
     f"sha256sum -c {asset_base}.tar.gz.sha256",
     f"tar -xzf {asset_base}.tar.gz",
-    "jenkins-runtime --package prebuilt-package plugins",
+    "jenkins-knowledge runtime --package prebuilt-package plugins",
     "",
     "This package is an example for the exact reference environment above. It is not a compatibility guarantee for other Jenkins, Java, or plugin versions. For another environment, collect a custom package from that Jenkins instance.",
     "",
