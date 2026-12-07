@@ -27,7 +27,7 @@ trap cleanup EXIT
 rm -rf "$OUT"
 mkdir -p "$(dirname "$OUT")" "$TEMP/docker-context/plugins"
 cargo build --locked --manifest-path crates/knowledge-builder/Cargo.toml
-cargo build --locked --manifest-path crates/jenkins-runtime/Cargo.toml --bin jenkins-runtime
+cargo build --locked --manifest-path crates/jenkins-runtime/Cargo.toml --bin jenkins-knowledge
 
 python3 tests/jenkins-2.356/test_resolve_plugins.py
 cp tests/jenkins-2.356/Dockerfile "$TEMP/docker-context/Dockerfile"
