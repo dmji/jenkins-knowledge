@@ -1,4 +1,4 @@
-# Configure Runtime CLI
+# Configure the unified CLI Runtime namespace
 
 Runtime is a local read-only consumer. It does not contact Jenkins/Git, use collection credentials, start Builder, or refresh package contents.
 
