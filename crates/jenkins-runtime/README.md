@@ -83,18 +83,18 @@ The package manifest's `sourceFiles` index maps each payload to its Shared Libra
 
 ```sh
 # Find a symbol, then resolve its pinned implementation
-jenkins-runtime --package ./package search deployApp --source-kind shared-library
-jenkins-runtime --package ./package get platform-lib:deployApp
-jenkins-runtime --package ./package symbol-source platform-lib:deployApp
+jenkins-knowledge runtime --package ./package search deployApp --source-kind shared-library
+jenkins-knowledge runtime --package ./package get platform-lib:deployApp
+jenkins-knowledge runtime --package ./package symbol-source platform-lib:deployApp
 
 # List files in a library (bounded pages) and read the complete file
-jenkins-runtime --package ./package source-files --source platform-lib --limit 50
-jenkins-runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy
+jenkins-knowledge runtime --package ./package source-files --source platform-lib --limit 50
+jenkins-knowledge runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy
 
 # Read a one-based inclusive line range, or explicitly request a byte-limited partial response
-jenkins-runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --start-line 10 --end-line 30
-jenkins-runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --max-bytes 4096
-jenkins-runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --max-bytes 4096 --byte-offset 4096
+jenkins-knowledge runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --start-line 10 --end-line 30
+jenkins-knowledge runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --max-bytes 4096
+jenkins-knowledge runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --max-bytes 4096 --byte-offset 4096
 ```
 
 `source-files` supports `--source`, `--offset`, and `--limit` (1–100). `symbol-source` resolves file-level provenance from the catalog to the matching package payloads. `source` accepts a package-relative payload path; full reads return the complete file or an explicit error. Line ranges are one-based and inclusive and require UTF-8. Binary files are returned as hex. The default/hard output ceiling is 1 MiB per read. An explicit `--max-bytes` may return a partial payload, marked with `truncated: true`, `complete: false`, and `nextByteOffset`; continue with `--byte-offset` set to that value. It never presents a partial file as complete. Use `--format text` for concise interactive output; JSON is the default for agents.
