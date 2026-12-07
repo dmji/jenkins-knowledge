@@ -94,7 +94,23 @@ jenkins-knowledge completion generate zsh
 jenkins-knowledge completion generate fish
 ```
 
-For Bash, source the generated script from your shell startup file. For Zsh, place it in a directory listed in `fpath` and enable completion. For Fish, save it under `~/.config/fish/completions/jenkins-knowledge.fish`. The `jk` alias is included in each script.
+Install the generated scripts with the shell's standard paths:
+
+```sh
+# Bash
+mkdir -p ~/.local/share/bash-completion/completions
+jenkins-knowledge completion generate bash > ~/.local/share/bash-completion/completions/jenkins-knowledge
+
+# Zsh (ensure ~/.zsh/completions is in fpath before compinit)
+mkdir -p ~/.zsh/completions
+jenkins-knowledge completion generate zsh > ~/.zsh/completions/_jenkins-knowledge
+
+# Fish
+mkdir -p ~/.config/fish/completions
+jenkins-knowledge completion generate fish > ~/.config/fish/completions/jenkins-knowledge.fish
+```
+
+The `jk` alias is included in each script. Restart the shell or reload its completion configuration after installing.
 
 ## Migration
 
