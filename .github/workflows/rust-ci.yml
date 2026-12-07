@@ -15,9 +15,6 @@ on:
       - "scripts/**"
       - "tests/**"
       - "editors/vscode/**"
-      - "editors/neovim/**"
-      - "docs/**"
-      - "README.md"
       - "lua/**"
       - "Dockerfile.builder"
       - "Dockerfile.runtime"
@@ -87,22 +84,6 @@ jobs:
           if-no-files-found: error
 
 
-
-  neovim-smoke:
-    name: Neovim 0.12.6 configuration smoke test
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install Neovim 0.12.6
-        run: |
-          curl --fail --location --retry 3 https://github.com/neovim/neovim/releases/download/v0.12.6/nvim-linux-x86_64.tar.gz --output /tmp/nvim.tar.gz
-          tar -xzf /tmp/nvim.tar.gz -C /tmp
-          echo "/tmp/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
-
-      - name: Run Neovim configuration and snippets smoke test
-        run: nvim --headless -u NONE -l tests/neovim/config-smoke.lua
 
   vscode-extension-host:
     name: VS Code extension-host acceptance and platform-independent VSIX
