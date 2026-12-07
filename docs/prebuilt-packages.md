@@ -1,6 +1,6 @@
 # Choose and operate a Knowledge Package
 
-Jenkins Knowledge supports two package acquisition paths. They produce the same Knowledge Package format and are consumed by the offline Runtime CLI, portable agent Skill, LSP, and optional MCP server.
+Jenkins Knowledge supports two package acquisition paths. They produce the same Knowledge Package format and are consumed by the offline unified CLI, portable agent Skill, LSP, and optional MCP server.
 
 - **Prebuilt reference package:** for someone who does not administer a Jenkins controller and wants to start querying immediately. Download a published release, verify it, and select the extracted directory.
 - **Custom package:** for an administrator who needs knowledge collected from their own Jenkins controller and its actual Java/plugin environment. Run Builder against that controller, then distribute the resulting package to developers.
@@ -11,7 +11,7 @@ A prebuilt package is a convenience snapshot for one declared reference environm
 
 ### Available releases
 
-Published assets are listed on the [Jenkins Knowledge GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases). Each versioned release contains the portable Knowledge Package, ready-to-run platform tool bundles for Linux x86_64 and Windows x86_64, and one platform-independent VS Code VSIX. Each tool bundle contains knowledge-builder, jenkins-runtime, jenkins-mcp, jenkins-lsp, and groovy-stubs; the executables are separate from the package data. The VSIX is not platform-specific and is not rebuilt per operating system.
+Published assets are listed on the [Jenkins Knowledge GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases). Each versioned release contains the portable Knowledge Package, ready-to-run platform tool bundles for Linux x86_64 and Windows x86_64, and one platform-independent VS Code VSIX. Each tool bundle contains knowledge-builder, jenkins-knowledge, jenkins-mcp, jenkins-lsp, and groovy-stubs; the executables are separate from the package data. The VSIX is not platform-specific and is not rebuilt per operating system.
 
 The current reference profile is Jenkins 2.356 / Java 17 with the exact plugin versions recorded in the release catalog. The asset name includes both the product release version and the reference environment identifier:
 
@@ -66,7 +66,7 @@ curl -fLO "${BASE_URL}/${TOOLS_ARCHIVE}"
 curl -fLO "${BASE_URL}/${TOOLS_ARCHIVE}.sha256"
 sha256sum -c "${TOOLS_ARCHIVE}.sha256"
 mkdir -p tools && tar -xzf "${TOOLS_ARCHIVE}" -C tools
-RUNTIME="$PWD/tools/bin/jenkins-runtime"
+CLI="$PWD/tools/bin/jenkins-knowledge"
 BUILDER="$PWD/tools/bin/knowledge-builder"
 MCP="$PWD/tools/bin/jenkins-mcp"
 LSP="$PWD/tools/bin/jenkins-lsp"
@@ -83,9 +83,9 @@ On Windows, extract the `.tar.gz` archive with a compatible archiver and invoke 
 
 The `compatibility` command without a target reports the environment recorded by the package and returns `not-compared` / `unknown`. Runtime is offline and does not infer a Jenkins installation from the machine on which it runs.
 
-### Use with OpenCode Skill + Runtime CLI (recommended)
+### Use with OpenCode Skill + unified CLI (recommended)
 
-The default AI workflow is the portable Jenkins Knowledge Skill plus the local Runtime CLI. MCP is not required. Install the Skill in the OpenCode project from the same tagged source revision:
+The default AI workflow is the portable Jenkins Knowledge Skill plus the local unified CLI. MCP is not required. Install the Skill in the OpenCode project from the same tagged source revision:
 
 ```sh
 TAG=vX.Y.Z
