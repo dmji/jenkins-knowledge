@@ -34,6 +34,7 @@ Both paths produce the same package contract and use the same offline Runtime. T
 - [Runtime CLI and optional MCP](https://github.com/dmji/jenkins-knowledge/tree/master/crates/jenkins-runtime)
 - [LSP server](https://github.com/dmji/jenkins-knowledge/tree/master/crates/jenkins-lsp)
 - [VS Code extension](https://github.com/dmji/jenkins-knowledge/tree/master/editors/vscode)
+- [Neovim integration](https://github.com/dmji/jenkins-knowledge/tree/master/editors/neovim) — native LSP client setup and installation guidance
 
 ## Publishing
 
