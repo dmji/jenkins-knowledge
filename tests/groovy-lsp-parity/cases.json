@@ -1,0 +1,432 @@
+{
+  "schemaVersion": 1,
+  "groovyVersion": "4.0",
+  "upstream": {
+    "repository": "https://github.com/GroovyLanguageServer/groovy-language-server",
+    "status": "not-provisioned",
+    "policy": "Do not silently treat an unavailable upstream result as a pass. The local Jenkins Knowledge expectation is still asserted."
+  },
+  "normalization": {
+    "sortUnorderedCollections": true,
+    "ignoreUriSchemesAndWorkspaceRoots": true,
+    "ignoreAbsoluteRangeOffsets": true,
+    "preserveLineAndCharacter": true,
+    "preserveSymbolNames": true,
+    "preserveTypesAndSignatures": true
+  },
+  "sources": [
+    "closures.groovy",
+    "completion.groovy",
+    "definition.groovy",
+    "extensions.groovy",
+    "generics.groovy",
+    "highlights.groovy",
+    "hover.groovy",
+    "imports/MissingThing.groovy",
+    "imports/UseImport.groovy",
+    "inheritance.groovy",
+    "organize-imports.groovy",
+    "references.groovy",
+    "rename.groovy",
+    "signature.groovy",
+    "traits.groovy",
+    "type-definition.groovy",
+    "workspace-symbol.groovy",
+    "jenkinsfile.Jenkinsfile",
+    "shared-library/vars/deployApp.groovy"
+  ],
+  "cases": [
+    {
+      "id": "completion-method",
+      "capability": "completion",
+      "source": "completion.groovy",
+      "line": 4,
+      "marker": "gre",
+      "offset": 3,
+      "operation": "completion",
+      "expected": [
+        "greet"
+      ],
+      "cursor": {
+        "line": 4,
+        "character": 11
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "hover-local-type",
+      "capability": "hover",
+      "source": "hover.groovy",
+      "line": 4,
+      "marker": "message",
+      "offset": 1,
+      "operation": "hover",
+      "expected": [
+        "Groovy local",
+        "String"
+      ],
+      "cursor": {
+        "line": 4,
+        "character": 9
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "definition-method",
+      "capability": "definition",
+      "source": "definition.groovy",
+      "line": 2,
+      "marker": "target",
+      "offset": 1,
+      "operation": "definition",
+      "expected": [
+        "definition.groovy"
+      ],
+      "cursor": {
+        "line": 2,
+        "character": 18
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "type-definition-property",
+      "capability": "type-definition",
+      "source": "type-definition.groovy",
+      "line": 4,
+      "marker": "widget",
+      "offset": 1,
+      "operation": "typeDefinition",
+      "expected": [
+        "type-definition.groovy",
+        "\"line\":1"
+      ],
+      "cursor": {
+        "line": 4,
+        "character": 18
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "references-method",
+      "capability": "references",
+      "source": "references.groovy",
+      "line": 2,
+      "marker": "target",
+      "offset": 1,
+      "operation": "references",
+      "expected": [
+        "references.groovy"
+      ],
+      "cursor": {
+        "line": 2,
+        "character": 18
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "rename-local",
+      "capability": "rename",
+      "source": "rename.groovy",
+      "line": 2,
+      "marker": "count",
+      "offset": 1,
+      "operation": "rename",
+      "newName": "totalCount",
+      "expected": [
+        "totalCount"
+      ],
+      "cursor": {
+        "line": 2,
+        "character": 22
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "signature-overload",
+      "capability": "signature-help",
+      "source": "signature.groovy",
+      "line": 6,
+      "marker": ")",
+      "offset": 0,
+      "operation": "signatureHelp",
+      "expected": [
+        "combine",
+        "String left",
+        "Integer right"
+      ],
+      "cursor": {
+        "line": 6,
+        "character": 22
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "workspace-symbol",
+      "capability": "workspace-symbol",
+      "source": "workspace-symbol.groovy",
+      "line": 0,
+      "marker": "package",
+      "offset": 0,
+      "operation": "workspaceSymbols",
+      "query": "WorkspaceSymbolFixture",
+      "expected": [
+        "WorkspaceSymbolFixture"
+      ],
+      "cursor": {
+        "line": 0,
+        "character": 0
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "document-highlights",
+      "capability": "document-highlights",
+      "source": "highlights.groovy",
+      "line": 2,
+      "marker": "value",
+      "offset": 1,
+      "operation": "highlights",
+      "expected": [
+        "\"line\":2",
+        "\"kind\":3",
+        "\"kind\":2"
+      ],
+      "cursor": {
+        "line": 2,
+        "character": 22
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "missing-import",
+      "capability": "imports",
+      "source": "imports/UseImport.groovy",
+      "line": 2,
+      "marker": "MissingThing",
+      "offset": 1,
+      "operation": "missingImport",
+      "expected": [
+        "groovy.missing-import"
+      ],
+      "cursor": {
+        "line": 2,
+        "character": 5
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "missing-import-quick-fix",
+      "capability": "code-actions",
+      "source": "imports/UseImport.groovy",
+      "line": 2,
+      "marker": "MissingThing",
+      "offset": 1,
+      "operation": "codeActions",
+      "expected": [
+        "quickfix",
+        "parity.imports.types.MissingThing"
+      ],
+      "cursor": {
+        "line": 2,
+        "character": 5
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "closure-delegate-completion",
+      "capability": "closures",
+      "source": "closures.groovy",
+      "line": 7,
+      "marker": "delegateM",
+      "offset": 7,
+      "operation": "completion",
+      "expected": [
+        "delegateMethod"
+      ],
+      "cursor": {
+        "line": 7,
+        "character": 19
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "inherited-method-completion",
+      "capability": "inheritance",
+      "source": "inheritance.groovy",
+      "line": 4,
+      "marker": "inheritedM",
+      "offset": 10,
+      "operation": "completion",
+      "expected": [
+        "inheritedMethod"
+      ],
+      "cursor": {
+        "line": 4,
+        "character": 16
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "trait-method-completion",
+      "capability": "traits",
+      "source": "traits.groovy",
+      "line": 4,
+      "marker": "deployT",
+      "offset": 7,
+      "operation": "completion",
+      "expected": [
+        "deployTraitMethod"
+      ],
+      "cursor": {
+        "line": 4,
+        "character": 15
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "generic-member-completion",
+      "capability": "generics",
+      "source": "generics.groovy",
+      "line": 6,
+      "marker": "toU",
+      "offset": 3,
+      "operation": "completion",
+      "expected": [
+        "toUpperCase"
+      ],
+      "cursor": {
+        "line": 6,
+        "character": 21
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "extension-method-source",
+      "capability": "extension-methods",
+      "source": "extensions.groovy",
+      "line": 2,
+      "marker": "re",
+      "offset": 2,
+      "operation": "parse",
+      "expected": [
+        "re"
+      ],
+      "cursor": {
+        "line": 2,
+        "character": 27
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "organize-imports-source",
+      "capability": "organize-imports",
+      "source": "organize-imports.groovy",
+      "line": 0,
+      "marker": "package",
+      "offset": 0,
+      "operation": "parse",
+      "expected": [
+        "import zeta.Zed",
+        "import alpha.Alpha"
+      ],
+      "cursor": {
+        "line": 0,
+        "character": 0
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "jenkinsfile-pipeline",
+      "capability": "jenkinsfile",
+      "source": "jenkinsfile.Jenkinsfile",
+      "line": 0,
+      "marker": "pipeline",
+      "offset": 4,
+      "operation": "parse",
+      "expected": [
+        "pipeline",
+        "deployApp"
+      ],
+      "cursor": {
+        "line": 0,
+        "character": 3
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    },
+    {
+      "id": "shared-library-source",
+      "capability": "shared-library",
+      "source": "shared-library/vars/deployApp.groovy",
+      "line": 0,
+      "marker": "call",
+      "offset": 4,
+      "operation": "parse",
+      "expected": [
+        "String target",
+        "echo"
+      ],
+      "cursor": {
+        "line": 0,
+        "character": 8
+      },
+      "upstream": {
+        "status": "not-run",
+        "reason": "The upstream Groovy Language Server is not provisioned in the deterministic CI environment; the fixture remains catalogued for an opt-in differential run."
+      }
+    }
+  ]
+}
