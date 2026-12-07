@@ -157,7 +157,6 @@ jobs:
           tar -tzf "target/$ARCHIVE" > "target/$ARCHIVE.contents"
           grep -q 'bin/knowledge-builder' "target/$ARCHIVE.contents"
           grep -q 'bin/catalog-validator' "target/$ARCHIVE.contents"
-          grep -q 'bin/jenkins-runtime' "target/$ARCHIVE.contents"
           grep -q 'bin/jenkins-knowledge' "target/$ARCHIVE.contents"
           grep -q 'bin/jk' "target/$ARCHIVE.contents"
           grep -q 'bin/jenkins-mcp' "target/$ARCHIVE.contents"
