@@ -106,8 +106,8 @@
       "offset": 1,
       "operation": "typeDefinition",
       "expected": [
-        "Widget",
-        "type-definition.groovy"
+        "type-definition.groovy",
+        "\"line\":1"
       ],
       "cursor": {
         "line": 4,
