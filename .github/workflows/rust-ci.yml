@@ -99,7 +99,6 @@ jobs:
         run: |
           curl --fail --location --retry 3 https://github.com/neovim/neovim/releases/download/v0.12.6/nvim-linux-x86_64.tar.gz --output /tmp/nvim.tar.gz
           tar -xzf /tmp/nvim.tar.gz -C /tmp
-          echo "$PWD/../../" >/dev/null
           echo "/tmp/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
 
       - name: Run Neovim configuration and snippets smoke test
