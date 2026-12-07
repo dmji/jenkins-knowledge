@@ -24,6 +24,8 @@ profiles/       Reproducible source selections
 examples/       Example profiles and catalog data
 scripts/        Local validation workflow
 editors/vscode/ Thin VS Code extension host
+editors/neovim/ Neovim integration entry point (Lua plugin lives at repository root)
+lua/            Neovim plugin modules loaded from the repository root
 ```
 
 ## Design principles
@@ -180,9 +182,9 @@ An optional Docker Compose environment starts an isolated Jenkins 2.356/Java 17 
 
 ## VS Code integration
 
-The VS Code extension is distributed as one platform-independent VSIX. It uses the platform-specific `jenkins-lsp` executable and an explicitly selected Knowledge Package. The LSP provides Pipeline completion, Signature Help, hover, navigation, and evidence-based diagnostics in Jenkinsfiles. It enables Shared Library completion/hover/navigation/signatures in local `.groovy` files only when the Git remote and repository-relative path match a pinned source snapshot in the selected package; unrelated Groovy projects retain their normal Groovy tooling without Jenkins-specific suggestions. The same LSP features are available in Neovim 0.12.6 through its built-in client.
+The VS Code extension is distributed as one platform-independent VSIX. It uses the platform-specific `jenkins-lsp` executable and an explicitly selected Knowledge Package. The LSP provides Pipeline completion, Signature Help, hover, navigation, and evidence-based diagnostics in Jenkinsfiles. It enables Shared Library completion/hover/navigation/signatures in local `.groovy` files only when the Git remote and repository-relative path match a pinned source snapshot in the selected package; unrelated Groovy projects retain their normal Groovy tooling without Jenkins-specific suggestions. The same LSP features are available in Neovim 0.12.6 through its built-in client. The Neovim plugin is installed from the repository root, so its runtime modules intentionally remain under `lua/`.
 
-Install the VSIX through **Extensions: Install from VSIX...**, then configure `jenkinsKnowledge.serverPath` and `jenkinsKnowledge.packagePath`. See [VS Code setup and smoke tests](editors/vscode/README.md), the [Neovim 0.12.6/LazyVim guide](docs/neovim.md), and the [editor snippet reference](docs/editor-snippets.md). Build the server with `cargo --locked build --release -p jenkins-lsp`. The [Groovy LSP parity fixture suite](docs/groovy-lsp-parity.md) documents deterministic capability regression tests and the upstream comparison status.
+Install the VSIX through **Extensions: Install from VSIX...**, then configure `jenkinsKnowledge.serverPath` and `jenkinsKnowledge.packagePath`. See [VS Code setup and smoke tests](editors/vscode/README.md), the [Neovim integration entry point](editors/neovim/README.md), the [detailed Neovim guide](docs/neovim.md), and the [editor snippet reference](docs/editor-snippets.md). Build the server with `cargo --locked build --release -p jenkins-lsp`. The [Groovy LSP parity fixture suite](docs/groovy-lsp-parity.md) documents deterministic capability regression tests and the upstream comparison status.
 
 
 ## Choose a Knowledge Package
