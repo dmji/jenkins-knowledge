@@ -32,13 +32,33 @@ const RUNTIME_COMMANDS: &[(&str, &str)] = &[
 enum ColorMode { Auto, Always, Never }
 
 fn main() -> ExitCode {
-    match run(env::args().skip(1).collect()) {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let color = requested_color(&args);
+    match run(args) {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
-            eprintln!("{}", paint(&format!("error: {error}"), "31", color_enabled(ColorMode::Auto, io::stderr().is_terminal())));
+            eprintln!("{}", paint(&format!("error: {error}"), "31", color_enabled(color, io::stderr().is_terminal())));
             ExitCode::from(2)
         }
     }
+}
+
+fn requested_color(args: &[String]) -> ColorMode {
+    let mut mode = ColorMode::Auto;
+    for (index, arg) in args.iter().enumerate() {
+        let value = if arg == "--color" {
+            args.get(index + 1).map(String::as_str)
+        } else {
+            arg.strip_prefix("--color=")
+        };
+        match value {
+            Some("always") => mode = ColorMode::Always,
+            Some("never") => mode = ColorMode::Never,
+            Some("auto") => mode = ColorMode::Auto,
+            _ => {}
+        }
+    }
+    mode
 }
 
 fn run(mut args: Vec<String>) -> Result<u8, String> {
@@ -236,6 +256,10 @@ fn dispatch_project(args: &[String]) -> Result<u8, String> {
         namespace_help("project");
         return Ok(0);
     }
+    if args.len() > 1 && (args[1] == "--help" || args[1] == "-h") {
+        namespace_help("project");
+        return Ok(0);
+    }
     match args[0].as_str() {
         "build" => run_sibling("knowledge-builder", &args[1..]),
         "validate" => run_sibling("catalog-validator", &args[1..]),
@@ -341,14 +365,14 @@ fn sibling_path(directory: &Path, name: &str) -> PathBuf {
 fn bash_completion() -> &'static str {
     r#"_jenkins_knowledge() {
   local cur prev
-  cur="\${COMP_WORDS[COMP_CWORD]}"
-  prev="\${COMP_WORDS[COMP_CWORD-1]}"
+  cur="${COMP_WORDS[COMP_CWORD]}"
+  prev="${COMP_WORDS[COMP_CWORD-1]}"
   local root="lsp mcp runtime project config completion version --help --version --color"
   local runtime="search list get examples step steps globals declarative types library-symbols plugin-symbols controller plugins sources source-files symbol-source source coverage compatibility"
-  if [[ "\${COMP_WORDS[1]}" == "runtime" && \${COMP_CWORD} -ge 2 ]]; then
-    COMPREPLY=( $(compgen -W "\${runtime}" -- "\${cur}") )
+  if [[ "${COMP_WORDS[1]}" == "runtime" && ${COMP_CWORD} -ge 2 ]]; then
+    COMPREPLY=( $(compgen -W "${runtime}" -- "${cur}") )
   else
-    COMPREPLY=( $(compgen -W "\${root}" -- "\${cur}") )
+    COMPREPLY=( $(compgen -W "${root}" -- "${cur}") )
   fi
 }
 complete -F _jenkins_knowledge jenkins-knowledge jk
