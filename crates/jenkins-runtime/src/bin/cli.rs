@@ -206,10 +206,7 @@ fn dispatch_mcp(args: &[String]) -> Result<u8, String> {
         return Ok(0);
     }
     let package = select_package(args)?;
-    let mut forwarded = args[1..].to_vec();
-    if !has_package_arg(args) {
-        forwarded.splice(0..0, ["--package".to_owned(), package]);
-    }
+    let forwarded = normalize_package_args(&args[1..], package);
     run_sibling("jenkins-mcp", &forwarded)
 }
 
@@ -228,10 +225,7 @@ fn dispatch_runtime(args: &[String]) -> Result<u8, String> {
         return Ok(0);
     }
     let package = select_package(args)?;
-    let mut forwarded = args.to_vec();
-    if !has_package_arg(args) {
-        forwarded.splice(0..0, ["--package".to_owned(), package]);
-    }
+    let forwarded = normalize_package_args(args, package);
     run_sibling("jenkins-runtime", &forwarded)
 }
 
@@ -257,7 +251,11 @@ fn dispatch_project(args: &[String]) -> Result<u8, String> {
         return Ok(0);
     }
     if args.len() > 1 && (args[1] == "--help" || args[1] == "-h") {
-        namespace_help("project");
+        match args[0].as_str() {
+            "build" => println!("Usage: jenkins-knowledge project build <profile.yml> <output-package-dir>\\n\\nBuild a Knowledge Package from a collection profile."),
+            "validate" => println!("Usage: jenkins-knowledge project validate <catalog.json> <schema.json>\\n\\nValidate a catalog against the repository JSON Schema."),
+            _ => namespace_help("project"),
+        }
         return Ok(0);
     }
     match args[0].as_str() {
@@ -270,6 +268,14 @@ fn dispatch_project(args: &[String]) -> Result<u8, String> {
 fn dispatch_config(args: &[String]) -> Result<u8, String> {
     if args.is_empty() || args == ["--help"] || args == ["-h"] {
         namespace_help("config");
+        return Ok(0);
+    }
+    if args.len() > 1 && (args[1] == "--help" || args[1] == "-h") {
+        match args[0].as_str() {
+            "show" => println!("Usage: jenkins-knowledge config show\\n\\nPrint the selected package path and selection source."),
+            "path" => println!("Usage: jenkins-knowledge config path\\n\\nPrint only the selected package path."),
+            _ => namespace_help("config"),
+        }
         return Ok(0);
     }
     if args.len() != 1 {
@@ -288,6 +294,10 @@ fn dispatch_config(args: &[String]) -> Result<u8, String> {
 }
 
 fn dispatch_completion(args: &[String]) -> Result<u8, String> {
+    if args.len() == 2 && args[0] == "generate" && (args[1] == "--help" || args[1] == "-h") {
+        println!("Usage: jenkins-knowledge completion generate <bash|zsh|fish>\\n\\nGenerate a completion script for the selected shell and print it to stdout.");
+        return Ok(0);
+    }
     if args.len() != 2 || args[0] != "generate" {
         if args.is_empty() || args == ["--help"] || args == ["-h"] {
             namespace_help("completion");
@@ -304,8 +314,32 @@ fn dispatch_completion(args: &[String]) -> Result<u8, String> {
     Ok(0)
 }
 
-fn has_package_arg(args: &[String]) -> bool {
-    args.iter().any(|arg| arg == "--package" || arg == "-p" || arg.starts_with("--package="))
+fn normalize_package_args(args: &[String], discovered_package: String) -> Vec<String> {
+    let mut normalized = Vec::with_capacity(args.len() + 2);
+    let mut has_package = false;
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if arg == "--package" || arg == "-p" {
+            let value = args.get(index + 1).cloned().unwrap_or_default();
+            normalized.push("--package".to_owned());
+            normalized.push(value);
+            has_package = true;
+            index += 2;
+        } else if let Some(value) = arg.strip_prefix("--package=") {
+            normalized.push("--package".to_owned());
+            normalized.push(value.to_owned());
+            has_package = true;
+            index += 1;
+        } else {
+            normalized.push(arg.clone());
+            index += 1;
+        }
+    }
+    if !has_package {
+        normalized.splice(0..0, ["--package".to_owned(), discovered_package]);
+    }
+    normalized
 }
 
 fn select_package(args: &[String]) -> Result<String, String> {
