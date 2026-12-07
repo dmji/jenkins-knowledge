@@ -5840,7 +5840,7 @@ mod tests {
             let path = path.as_str().unwrap();
             let source = fs::read_to_string(fixture_root.join(path))
                 .unwrap_or_else(|error| panic!("cannot read parity fixture {path}: {error}"));
-            let uri = format!("file:///groovy-lsp-parity/{}", path.replace('\\\\', "/"));
+            let uri = format!("file:///groovy-lsp-parity/{}", path);
             index
                 .update_source(&uri, &source, PositionEncoding::Utf16)
                 .unwrap_or_else(|error| panic!("cannot index parity fixture {path}: {error}"));
