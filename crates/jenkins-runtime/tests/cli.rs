@@ -88,7 +88,8 @@ fn package() -> tempfile::TempDir {
 }
 
 fn run(package: &tempfile::TempDir, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_jenkins-runtime"))
+    Command::new(env!("CARGO_BIN_EXE_jenkins-knowledge"))
+        .arg("runtime")
         .arg("--package")
         .arg(package.path())
         .args(args)
