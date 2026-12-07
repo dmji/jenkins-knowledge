@@ -135,7 +135,7 @@ jobs:
           bin/catalog-validator  Validate a catalog against a JSON Schema.
           bin/jenkins-knowledge  Unified namespace CLI (also available as jk). Keep companion binaries beside it.
           bin/jk                 Short alias for jenkins-knowledge.
-                    bin/jenkins-mcp        Local MCP stdio server for AI-agent clients.
+          bin/jenkins-mcp        Local MCP stdio server for AI-agent clients.
           bin/jenkins-lsp        Local LSP stdio server for editor integrations.
           bin/groovy-stubs       Offline Groovy stub generator for a selected package.
 
