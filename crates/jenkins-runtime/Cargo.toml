@@ -22,3 +22,11 @@ path = "src/bin/mcp.rs"
 [[bin]]
 name = "groovy-stubs"
 path = "src/bin/groovy-stubs.rs"
+
+[[bin]]
+name = "jenkins-knowledge"
+path = "src/bin/jenkins-knowledge.rs"
+
+[[bin]]
+name = "jk"
+path = "src/bin/jk.rs"

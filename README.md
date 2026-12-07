@@ -125,6 +125,10 @@ cargo --locked run -p jenkins-runtime -- --package target/fixture-package symbol
 
 The optional `--profile` must match the package manifest; selecting another profile requires selecting its package explicitly. Results include the source snapshot, profile, and confidence.
 
+## Unified CLI
+
+The `jenkins-knowledge` command (also available as `jk`) groups Runtime, LSP, MCP, package build/validation, configuration inspection, and shell completion under one namespace-based interface. See the [CLI reference](docs/cli.md) for command help, package discovery, color, and completion setup.
+
 ## AI agent workflow: Skill + CLI
 
 Install the portable Skill from `skills/jenkins-knowledge/SKILL.md` into `.opencode/skills/jenkins-knowledge/SKILL.md` and provide the local Runtime executable plus a selected Knowledge Package. The Skill teaches an agent to search catalog evidence, inspect exact symbol details/examples, resolve pinned Shared Library source files, and preserve unknown type/API information. MCP is optional; the CLI can complete the workflow without an MCP server. See [the AI agent workflow and CLI/MCP comparison](docs/ai-agent-workflow.md).

@@ -1,0 +1,117 @@
+# Unified CLI
+
+The Jenkins Knowledge command-line interface provides one namespace-based entry point:
+
+- `jenkins-knowledge` is the canonical command.
+- `jk` is a short alias with identical behavior.
+
+The command targets are built from the `jenkins-runtime` Cargo package:
+
+```sh
+cargo build --release --bins -p jenkins-runtime -p jenkins-lsp -p knowledge-builder -p catalog-validator
+```
+
+The complete CLI bundle includes the command dispatcher and its companion executables (`jenkins-runtime`, `jenkins-lsp`, `jenkins-mcp`, `knowledge-builder`, and `catalog-validator`). Keep these executables together in the same directory: the dispatcher invokes the existing implementations rather than maintaining duplicate server/runtime code.
+
+## Command overview
+
+```text
+jenkins-knowledge
+├── lsp start
+├── mcp start
+├── runtime <search|list|get|examples|step|steps|globals|declarative|types|...>
+├── project <build|validate>
+├── config <show|path>
+├── completion generate <bash|zsh|fish>
+└── version
+```
+
+Run `jenkins-knowledge --help` for the current command list. Every namespace supports `--help`; runtime leaf commands support command-specific help, for example:
+
+```sh
+jenkins-knowledge runtime --help
+jenkins-knowledge runtime search --help
+jenkins-knowledge project --help
+```
+
+### Common commands
+
+```sh
+# Start the language server (stdio)
+jenkins-knowledge lsp start
+
+# Start the read-only MCP server
+jenkins-knowledge mcp start --package ./target/fixture-package
+
+# Search the selected package
+jenkins-knowledge runtime search deploy --package ./target/fixture-package
+
+# Package discovery also works when JENKINS_KNOWLEDGE_PACKAGE is set
+export JENKINS_KNOWLEDGE_PACKAGE="$PWD/target/fixture-package"
+jenkins-knowledge runtime search deploy
+
+# Build and validate
+jenkins-knowledge project build profiles/fixture.yml target/fixture-package
+jenkins-knowledge project validate target/fixture-package/catalog.json schemas/catalog.schema.json
+
+# Inspect package selection
+jenkins-knowledge config show
+jenkins-knowledge config path
+```
+
+The existing `jenkins-runtime`, `jenkins-mcp`, `jenkins-lsp`, `knowledge-builder`, and `catalog-validator` executables remain available for existing integrations and scripts.
+
+## Package discovery and precedence
+
+For Runtime and MCP commands, package selection uses this order:
+
+1. Explicit `--package <directory|manifest.json>` or `-p`.
+2. `JENKINS_KNOWLEDGE_PACKAGE`.
+3. The nearest ancestor of the current working directory containing a valid `manifest.json` with a `catalog` field.
+
+No new configuration file format is introduced. If no package can be selected, the command exits with an actionable error. An explicit package argument always wins over environment and directory discovery.
+
+`config show` prints the selected path and its source; `config path` prints only the path. These commands use the same environment and directory discovery rules.
+
+## Color
+
+The root `--color` option accepts `auto`, `always`, or `never`:
+
+- `auto` (default) colors CLI help and diagnostics only when the relevant output is a terminal.
+- `auto` respects the `NO_COLOR` environment variable.
+- `always` forces color for CLI-owned help and diagnostics.
+- `never` disables color.
+
+The dispatcher does not inject ANSI codes into Runtime JSON/text output or MCP/LSP protocol streams.
+
+## Shell completion
+
+Generate scripts to stdout:
+
+```sh
+jenkins-knowledge completion generate bash
+jenkins-knowledge completion generate zsh
+jenkins-knowledge completion generate fish
+```
+
+Install the generated scripts with the shell's standard paths:
+
+```sh
+# Bash
+mkdir -p ~/.local/share/bash-completion/completions
+jenkins-knowledge completion generate bash > ~/.local/share/bash-completion/completions/jenkins-knowledge
+
+# Zsh (ensure ~/.zsh/completions is in fpath before compinit)
+mkdir -p ~/.zsh/completions
+jenkins-knowledge completion generate zsh > ~/.zsh/completions/_jenkins-knowledge
+
+# Fish
+mkdir -p ~/.config/fish/completions
+jenkins-knowledge completion generate fish > ~/.config/fish/completions/jenkins-knowledge.fish
+```
+
+The `jk` alias is included in each script. Restart the shell or reload its completion configuration after installing.
+
+## Migration
+
+The old standalone executables and their argument forms are retained. The unified namespace interface is additive; existing editor integrations should continue to invoke `jenkins-lsp` directly. No formatter command is exposed because the repository does not currently provide a Groovy formatter.
