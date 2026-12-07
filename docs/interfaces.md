@@ -8,14 +8,14 @@ Neovim users can follow the dedicated [Neovim 0.12.6 and LazyVim setup guide]({{
 
 Jenkins Knowledge has two complementary user workflows over one selected Knowledge Package:
 
-- **AI-assisted reuse:** the portable OpenCode Skill guides an agent to use the local Runtime CLI for catalog search, exact symbol details, examples, and bounded reads of pinned Shared Library source files. This is the default workflow and does not require MCP.
+- **AI-assisted reuse:** the portable OpenCode Skill guides an agent to use the local unified CLI for catalog search, exact symbol details, examples, and bounded reads of pinned Shared Library source files. This is the default workflow and does not require MCP.
 - **IDE-assisted authoring:** the Rust LSP powers VS Code and Neovim completion, Signature Help, hover, navigation, and evidence-based diagnostics. It supports Jenkinsfiles and only those Shared Library Groovy files whose local repository identity/path match a package source snapshot.
 
 **MCP is optional.** It is a thin structured-tool adapter for clients that benefit from native MCP discovery; it is not the primary retrieval path and does not expose the CLI's bounded source-file read command. All paths use the read-only Runtime and the same package. They do not contact Jenkins or remote Git, run Pipelines, refresh a package, or substitute for the administrative Builder. The LSP may read local `.git/config` metadata to verify a Groovy file's repository identity; it does not run Git or access the network.
 
 ## Choose an interface
 
-| Task | Skill + Runtime CLI (agent workflow) | LSP in an editor | MCP (optional) |
+| Task | Skill + unified CLI (agent workflow) | LSP in an editor | MCP (optional) |
 |---|---|---|---|
 | Reuse a pinned Shared Library implementation | `symbol-source`, `source-files`, and bounded `source` reads | Completion, hover, Signature Help, and definition in a matching local checkout | Catalog metadata and provenance; no exact source-file read |
 | Complete a Pipeline step while typing | Guides code generation from retrieved evidence | Yes, in supported Jenkinsfile documents | Search and retrieve step metadata; no inline completion |
