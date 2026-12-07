@@ -1,6 +1,6 @@
 # Jenkins Knowledge for Neovim
 
-The Neovim integration is a small Lua plugin for the existing Rust `jenkins-lsp` executable. It uses Neovim's built-in LSP client; it does not add a second language server, catalog implementation, or mandatory plugin dependency.
+The Neovim integration is a self-contained Lua plugin under this directory. It configures Neovim's built-in LSP client for the existing Rust `jenkins-lsp` executable; it does not add a second language server, catalog implementation, or mandatory plugin dependency.
 
 ## Requirements
 
@@ -10,15 +10,19 @@ The Neovim integration is a small Lua plugin for the existing Rust `jenkins-lsp`
 
 ## Install
 
-The repository itself is the Neovim plugin. Keep the Lua module at the repository root: plugin managers add that root to Neovim's runtime path and load `lua/jenkins_knowledge.lua` from there.
+The repository is a monorepo, so the Neovim plugin root is `editors/neovim/`, not the repository root. Plugin managers must add that subdirectory to Neovim's runtime path.
 
 ### Stock Neovim 0.12+
 
-Add the repository with Neovim's built-in package manager in `init.lua`:
+Use the native `vim.pack` manager. Its `load` callback receives the installed repository path, allowing the plugin subdirectory to be added to `runtimepath`:
 
 ```lua
 vim.pack.add({
   { src = "https://github.com/dmji/jenkins-knowledge" },
+}, {
+  load = function(plugin)
+    vim.opt.rtp:prepend(plugin.path .. "/editors/neovim")
+  end,
 })
 
 require("jenkins_knowledge").setup({
@@ -37,7 +41,8 @@ return {
   {
     "dmji/jenkins-knowledge",
     lazy = false,
-    config = function()
+    config = function(plugin)
+      vim.opt.rtp:prepend(plugin.dir .. "/editors/neovim")
       require("jenkins_knowledge").setup({
         server_path = "/opt/jenkins-knowledge/bin/jenkins-lsp",
         package_path = "/srv/jenkins-knowledge/production-pipelines",
@@ -61,6 +66,8 @@ The integration configures Neovim's native LSP client for Groovy buffers and reg
 
 Unrelated Groovy files do not receive Jenkins-specific catalog suggestions. The integration does not execute Groovy or Pipeline code and does not connect to Jenkins.
 
+The standalone snippet module is available as `require("jenkins_knowledge_snippets").setup()`. It does not require the LSP or a Knowledge Package.
+
 ## Verify
 
 From the repository root, run the configuration smoke test:
@@ -69,7 +76,7 @@ From the repository root, run the configuration smoke test:
 nvim --headless -u NONE -l tests/neovim/config-smoke.lua
 ```
 
-This is a headless configuration test: it verifies module loading, LSP configuration/enablement, filetype registration, root resolution, and snippets. It does **not** launch `jenkins-lsp` or prove end-to-end protocol communication.
+This headless configuration test verifies module loading, LSP configuration/enablement, filetype registration, root resolution, and snippets. It does **not** launch `jenkins-lsp` or prove end-to-end protocol communication.
 
 For an end-to-end check, open a Jenkinsfile with a real package configured, verify `:checkhealth vim.lsp` and an attached `jenkins_knowledge` client, then exercise completion, Signature Help, hover, and definition. For Shared Library features, open a matching checkout and verify its remote and relative path are present in the selected package.
 
