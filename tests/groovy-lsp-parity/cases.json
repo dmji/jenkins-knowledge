@@ -211,7 +211,9 @@
       "offset": 1,
       "operation": "highlights",
       "expected": [
-        "highlights.groovy"
+        "\"line\":2",
+        "\"kind\":3",
+        "\"kind\":2"
       ],
       "cursor": {
         "line": 2,
