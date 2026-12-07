@@ -113,22 +113,28 @@ jobs:
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             cp target/release/knowledge-builder.exe "$STAGING/bin/"
             cp target/release/jenkins-runtime.exe "$STAGING/bin/"
+            cp target/release/jenkins-knowledge.exe "$STAGING/bin/"
+            cp target/release/jk.exe "$STAGING/bin/"
             cp target/release/jenkins-mcp.exe "$STAGING/bin/"
             cp target/release/jenkins-lsp.exe "$STAGING/bin/"
             cp target/release/groovy-stubs.exe "$STAGING/bin/"
           else
             cp target/release/knowledge-builder "$STAGING/bin/"
             cp target/release/jenkins-runtime "$STAGING/bin/"
+            cp target/release/jenkins-knowledge "$STAGING/bin/"
+            cp target/release/jk "$STAGING/bin/"
             cp target/release/jenkins-mcp "$STAGING/bin/"
             cp target/release/jenkins-lsp "$STAGING/bin/"
             cp target/release/groovy-stubs "$STAGING/bin/"
-            chmod 755 "$STAGING/bin/knowledge-builder" "$STAGING/bin/jenkins-runtime" "$STAGING/bin/jenkins-mcp" "$STAGING/bin/jenkins-lsp" "$STAGING/bin/groovy-stubs"
+            chmod 755 "$STAGING/bin/knowledge-builder" "$STAGING/bin/jenkins-runtime" "$STAGING/bin/jenkins-knowledge" "$STAGING/bin/jk" "$STAGING/bin/jenkins-mcp" "$STAGING/bin/jenkins-lsp" "$STAGING/bin/groovy-stubs"
           fi
           cat > "$STAGING/README.txt" <<'EOF'
           Jenkins Knowledge platform tool bundle
 
           bin/knowledge-builder  Build/refresh a Knowledge Package from a configured Jenkins controller.
-          bin/jenkins-runtime    Offline CLI for searching and inspecting a selected package.
+          bin/jenkins-knowledge  Unified namespace CLI (also available as jk). Keep companion binaries beside it.
+          bin/jk                 Short alias for jenkins-knowledge.
+          bin/jenkins-runtime    Backward-compatible Runtime CLI for package inspection.
           bin/jenkins-mcp        Local MCP stdio server for AI-agent clients.
           bin/jenkins-lsp        Local LSP stdio server for editor integrations.
           bin/groovy-stubs       Offline Groovy stub generator for a selected package.
@@ -138,6 +144,7 @@ jobs:
           and groovy-stubs only read a local package and do not contact Jenkins/Git.
 
           Builder usage: knowledge-builder plan <profile.yml> and knowledge-builder build <profile.yml> <package-dir>.
+          Unified usage: jenkins-knowledge runtime search <query> --package <package-dir>.
           Runtime usage: jenkins-runtime --package <package-dir> search <query>.
           Stub generation: groovy-stubs --package <package-dir> --output <stubs.groovy>.
           The MCP server receives --package <directory> (or JENKINS_KNOWLEDGE_PACKAGE).
@@ -151,6 +158,8 @@ jobs:
           tar -tzf "target/$ARCHIVE" > "target/$ARCHIVE.contents"
           grep -q 'bin/knowledge-builder' "target/$ARCHIVE.contents"
           grep -q 'bin/jenkins-runtime' "target/$ARCHIVE.contents"
+          grep -q 'bin/jenkins-knowledge' "target/$ARCHIVE.contents"
+          grep -q 'bin/jk' "target/$ARCHIVE.contents"
           grep -q 'bin/jenkins-mcp' "target/$ARCHIVE.contents"
           grep -q 'bin/jenkins-lsp' "target/$ARCHIVE.contents"
           grep -q 'bin/groovy-stubs' "target/$ARCHIVE.contents"
@@ -169,12 +178,16 @@ jobs:
           if [[ "$RUNNER_OS" == "Windows" ]]; then PYTHON=python; else PYTHON=python3; fi
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             BUILDER="$BIN/knowledge-builder.exe"
+            UNIFIED="$BIN/jenkins-knowledge.exe"
+            ALIAS="$BIN/jk.exe"
             CLI="$BIN/jenkins-runtime.exe"
             MCP="$BIN/jenkins-mcp.exe"
             LSP="$BIN/jenkins-lsp.exe"
             STUBS="$BIN/groovy-stubs.exe"
           else
             BUILDER="$BIN/knowledge-builder"
+            UNIFIED="$BIN/jenkins-knowledge"
+            ALIAS="$BIN/jk"
             CLI="$BIN/jenkins-runtime"
             MCP="$BIN/jenkins-mcp"
             LSP="$BIN/jenkins-lsp"
@@ -191,8 +204,14 @@ jobs:
           grep -q 'knowledge-builder build' target/builder-help.txt
           "$BUILDER" plan profiles/prebuilt-jenkins-2.356.yml > target/builder-plan.json
           "$PYTHON" -c 'import json; p=json.load(open("target/builder-plan.json")); assert p'
+          "$UNIFIED" --help
+          "$ALIAS" --version
+          "$UNIFIED" runtime --help
+          "$UNIFIED" completion generate bash > target/jk-completion.bash
+          grep -q "complete -F" target/jk-completion.bash
+          JENKINS_KNOWLEDGE_PACKAGE=target/prebuilt-package "$UNIFIED" runtime plugins > target/runtime-plugins.json
           "$CLI" --help
-          "$CLI" --package target/prebuilt-package plugins > target/runtime-plugins.json
+          "$CLI" --package target/prebuilt-package plugins > target/runtime-plugins-legacy.json
           "$STUBS" --help
           "$STUBS" --package target/prebuilt-package --output target/groovy-stubs.groovy
           test -s target/groovy-stubs.groovy
@@ -312,6 +331,8 @@ jobs:
             tar -tzf "$archive" > "$archive.contents"
             grep -q 'bin/knowledge-builder' "$archive.contents"
             grep -q 'bin/jenkins-runtime' "$archive.contents"
+            grep -q 'bin/jenkins-knowledge' "$archive.contents"
+            grep -q 'bin/jk' "$archive.contents"
             grep -q 'bin/jenkins-mcp' "$archive.contents"
             grep -q 'bin/jenkins-lsp' "$archive.contents"
             grep -q 'bin/groovy-stubs' "$archive.contents"
@@ -326,8 +347,9 @@ jobs:
 
           Download the tool bundle matching your host platform and the separate
           Knowledge Package archive. Verify each checksum before extraction.
-          Each bundle contains knowledge-builder, jenkins-runtime, jenkins-mcp,
-          jenkins-lsp, and groovy-stubs. Supported hosts: Linux x86_64 and Windows x86_64. No Rust
+          Each bundle contains jenkins-knowledge (also named jk), knowledge-builder,
+          jenkins-runtime, jenkins-mcp, jenkins-lsp, and groovy-stubs. The unified
+          dispatcher and companion executables must remain in the same bin directory. Supported hosts: Linux x86_64 and Windows x86_64. No Rust
           toolchain or source checkout is required to run the bundled executables.
 
           Builder collection requires network access and Jenkins/Git credentials.
