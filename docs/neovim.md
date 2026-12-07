@@ -19,13 +19,17 @@ The server advertises text synchronization, completion, Signature Help, hover, a
 
 ## Stock Neovim with the built-in package manager
 
-Add the repository using Neovim 0.12's native `vim.pack` manager. The repository root contains the reusable `lua/jenkins_knowledge.lua` module.
+Install the repository with Neovim 0.12's native `vim.pack` manager and add the Neovim subdirectory to the runtime path. The plugin modules live under `editors/neovim/lua/`.
 
 In `init.lua`:
 
 ```lua
 vim.pack.add({
   { src = "https://github.com/dmji/jenkins-knowledge" },
+}, {
+  load = function(plugin)
+    vim.opt.rtp:append(plugin.path .. "/editors/neovim")
+  end,
 })
 
 require("jenkins_knowledge").setup({
@@ -48,7 +52,8 @@ return {
   {
     "dmji/jenkins-knowledge",
     lazy = false,
-    config = function()
+    config = function(plugin)
+      vim.opt.rtp:append(plugin.dir .. "/editors/neovim")
       require("jenkins_knowledge").setup({
         server_path = "/opt/jenkins-knowledge/bin/jenkins-lsp",
         package_path = "/srv/jenkins-knowledge/production-pipelines",
