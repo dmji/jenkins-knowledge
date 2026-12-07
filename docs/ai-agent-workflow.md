@@ -1,6 +1,6 @@
-# AI agent workflow: Skill + Runtime CLI
+# AI agent workflow: Skill + unified CLI
 
-Jenkins Knowledge's default AI workflow is a portable Skill that teaches an agent to query the existing Runtime CLI. MCP remains an optional adapter for clients that benefit from native structured tool discovery; neither MCP nor a live Jenkins connection is required.
+Jenkins Knowledge's default AI workflow is a portable Skill that teaches an agent to query the existing unified CLI. MCP remains an optional adapter for clients that benefit from native structured tool discovery; neither MCP nor a live Jenkins connection is required.
 
 ## Prerequisites
 
@@ -92,7 +92,7 @@ Expected: draft Declarative or Scripted Pipeline syntax using only the recorded 
 
 Expected: distinguish “not present in this package” from “does not exist”. Inspect coverage and collection outcomes; preserve unavailable, skipped, denied, failed, or unknown states. Do not invent a replacement signature.
 
-The Runtime CLI integration tests exercise the corresponding query, symbol-to-source resolution, complete/ranged/bounded source reads, pagination, profile isolation, and unsafe-path rejection in `crates/jenkins-runtime/tests/cli.rs`. The package/Runtime tests cover controller, plugin, Shared Library, and Pipeline catalog records. These fixture tests validate the CLI contract; the scenarios above still need a package containing the relevant source/API records to produce non-empty results.
+The unified CLI integration tests exercise the corresponding query, symbol-to-source resolution, complete/ranged/bounded source reads, pagination, profile isolation, and unsafe-path rejection in `crates/jenkins-runtime/tests/cli.rs`. The package/Runtime tests cover controller, plugin, Shared Library, and Pipeline catalog records. These fixture tests validate the CLI contract; the scenarios above still need a package containing the relevant source/API records to produce non-empty results.
 
 ## CLI and MCP comparison
 
