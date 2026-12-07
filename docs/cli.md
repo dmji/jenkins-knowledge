@@ -8,7 +8,7 @@ The Jenkins Knowledge command-line interface provides one namespace-based entry 
 The command targets are built from the `jenkins-runtime` Cargo package:
 
 ```sh
-cargo build --release -p jenkins-runtime --bins
+cargo build --release --bins -p jenkins-runtime -p jenkins-lsp -p knowledge-builder -p catalog-validator
 ```
 
 The complete CLI bundle includes the command dispatcher and its companion executables (`jenkins-runtime`, `jenkins-lsp`, `jenkins-mcp`, `knowledge-builder`, and `catalog-validator`). Keep these executables together in the same directory: the dispatcher invokes the existing implementations rather than maintaining duplicate server/runtime code.
