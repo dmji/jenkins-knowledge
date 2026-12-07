@@ -289,7 +289,7 @@
       "id": "inherited-method-completion",
       "capability": "inheritance",
       "source": "inheritance.groovy",
-      "line": 3,
+      "line": 4,
       "marker": "inheritedM",
       "offset": 10,
       "operation": "completion",
@@ -297,8 +297,8 @@
         "inheritedMethod"
       ],
       "cursor": {
-        "line": 3,
-        "character": 27
+        "line": 4,
+        "character": 16
       },
       "upstream": {
         "status": "not-run",
@@ -309,7 +309,7 @@
       "id": "trait-method-completion",
       "capability": "traits",
       "source": "traits.groovy",
-      "line": 3,
+      "line": 4,
       "marker": "deployT",
       "offset": 7,
       "operation": "completion",
@@ -317,8 +317,8 @@
         "deployTraitMethod"
       ],
       "cursor": {
-        "line": 3,
-        "character": 24
+        "line": 4,
+        "character": 15
       },
       "upstream": {
         "status": "not-run",
