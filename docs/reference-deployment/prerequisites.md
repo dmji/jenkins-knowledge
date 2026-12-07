@@ -16,7 +16,7 @@ Node.js 26.13.1/npm 11.20.0 are needed to build/test the VS Code extension. Dock
 
 ## Consumer hosts
 
-Runtime/MCP/LSP need the selected package and executable; they do not need Jenkins/Git credentials, Docker, or controller network access. VS Code additionally requires VS Code and the built `jenkins-lsp` binary.
+unified CLI/MCP/LSP need the selected package and executable; they do not need Jenkins/Git credentials, Docker, or controller network access. VS Code additionally requires VS Code and the built `jenkins-lsp` binary.
 
 ## Evidence-based compatibility
 
