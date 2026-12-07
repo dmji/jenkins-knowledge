@@ -23,7 +23,7 @@ Results are sorted by symbol name and then stable symbol ID. The default limit i
 
 The Runtime also exposes catalog coverage without converting missing or unavailable coverage into verified symbols.
 
-## CLI
+## Unified CLI usage
 
 ```sh
 cargo run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package search deploy --kind global-variable --confidence inferred --limit 20
