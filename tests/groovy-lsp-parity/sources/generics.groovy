@@ -1,7 +1,9 @@
 package parity.generics
+class Item { void toUpperCase() {} }
+class Box<T> { T value }
 class GenericFixture {
     void run() {
-        List<String> values = ["a"]
-        values.each { item -> item.toU }
+        Box<Item> box = new Box<Item>()
+        box.value.toU
     }
 }
