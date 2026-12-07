@@ -79,6 +79,7 @@ cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- --help
 cargo --locked run -p jenkins-runtime --bin jk -- --version
 JENKINS_KNOWLEDGE_PACKAGE=target/fixture-package cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime search deploy
 JENKINS_KNOWLEDGE_PACKAGE=/missing cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime search deploy --package target/fixture-package
+rm -rf target/cli-package
 cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- project build profiles/fixture.yml target/cli-package
 cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- project validate target/cli-package/catalog.json schemas/catalog.schema.json
 JENKINS_KNOWLEDGE_PACKAGE=target/fixture-package cargo --locked run -p jenkins-runtime --bin jk -- config show

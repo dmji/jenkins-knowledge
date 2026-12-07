@@ -4,6 +4,8 @@ title: Neovim integration
 
 # Neovim 0.12.6 and LazyVim
 
+The concise editor-facing installation and configuration entry point is [editors/neovim/README.md](../editors/neovim/README.md). This page retains the detailed setup walkthrough and manual acceptance checklist.
+
 Jenkins Knowledge provides a small Lua setup module for the existing `jenkins-lsp` executable. The module configures the native Neovim LSP client; it does not implement catalog lookup in Lua. The LSP reads a local Knowledge Package and does not connect to Jenkins.
 
 ## Prerequisites

@@ -7,6 +7,9 @@ on:
       - "lua/**"
       - "tests/neovim/**"
       - "docs/neovim.md"
+      - "editors/neovim/**"
+      - "README.md"
+      - "docs/index.md"
   push:
     branches: [master]
     paths:
