@@ -7,7 +7,6 @@ on:
       - "editors/neovim/**"
       - "tests/neovim/**"
       - "docs/neovim.md"
-      - "editors/neovim/**"
       - "README.md"
       - "docs/index.md"
   push:
