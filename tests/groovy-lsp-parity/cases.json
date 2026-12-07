@@ -163,7 +163,7 @@
       "id": "signature-overload",
       "capability": "signature-help",
       "source": "signature.groovy",
-      "line": 5,
+      "line": 6,
       "marker": ")",
       "offset": 0,
       "operation": "signatureHelp",
@@ -173,8 +173,8 @@
         "Integer right"
       ],
       "cursor": {
-        "line": 5,
-        "character": 35
+        "line": 6,
+        "character": 22
       },
       "upstream": {
         "status": "not-run",
