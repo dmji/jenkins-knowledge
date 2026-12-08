@@ -9,12 +9,12 @@ Use the selected Jenkins Knowledge Package as the evidence source for Jenkins-sp
 
 ## Locate the Runtime and package
 
-Find the installed `jenkins-runtime` executable and the package directory containing `manifest.json`. Use explicit absolute paths:
+Find the installed `jenkins-knowledge` executable and the package directory containing `manifest.json`. Use explicit absolute paths:
 
 ```sh
-RUNTIME="${JENKINS_KNOWLEDGE_RUNTIME:-/opt/jenkins-knowledge/bin/jenkins-runtime}"
+CLI="${JENKINS_KNOWLEDGE_CLI:-/opt/jenkins-knowledge/bin/jenkins-knowledge}"
 PACKAGE="${JENKINS_KNOWLEDGE_PACKAGE:-/srv/jenkins-knowledge/production}"
-"$RUNTIME" --package "$PACKAGE" controller
+"$CLI" runtime --package "$PACKAGE" controller
 ```
 
 The CLI defaults to JSON. Add `--format text` only for human-readable inspection. The Runtime is offline and read-only. Do not run Builder, connect to Jenkins/Git, or refresh the package as part of a query.
@@ -35,13 +35,13 @@ Exact source reads return the complete file (up to the Runtime's 1 MiB per-read 
 Example:
 
 ```sh
-"$RUNTIME" --package "$PACKAGE" search deployApp --source-kind shared-library
-"$RUNTIME" --package "$PACKAGE" get platform-lib:deployApp
-"$RUNTIME" --package "$PACKAGE" examples platform-lib:deployApp
-"$RUNTIME" --package "$PACKAGE" symbol-source platform-lib:deployApp
-"$RUNTIME" --package "$PACKAGE" source-files --source platform-lib
+"$CLI" runtime --package "$PACKAGE" search deployApp --source-kind shared-library
+"$CLI" runtime --package "$PACKAGE" get platform-lib:deployApp
+"$CLI" runtime --package "$PACKAGE" examples platform-lib:deployApp
+"$CLI" runtime --package "$PACKAGE" symbol-source platform-lib:deployApp
+"$CLI" runtime --package "$PACKAGE" source-files --source platform-lib
 # Read the exact package-relative path returned above:
-"$RUNTIME" --package "$PACKAGE" source sources/<source-key>/vars/deployApp.groovy
+"$CLI" runtime --package "$PACKAGE" source sources/<source-key>/vars/deployApp.groovy
 ```
 
 ## Evidence rules

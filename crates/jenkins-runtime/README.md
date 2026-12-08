@@ -59,18 +59,18 @@ Runtime search/list filters apply across the symbols in the selected package: `-
 Examples:
 
 ```sh
-jenkins-runtime --package ./knowledge-package steps --controller jenkins-ci --context steps
-jenkins-runtime --package ./knowledge-package globals --source-kind shared-library
-jenkins-runtime --package ./knowledge-package declarative
-jenkins-runtime --package ./knowledge-package types --controller jenkins-ci
-jenkins-runtime --package ./knowledge-package library-symbols --confidence inferred
-jenkins-runtime --package ./knowledge-package plugin-symbols --plugin workflow-basic-steps
-jenkins-runtime --package ./knowledge-package search deploy --source-kind shared-library --confidence inferred
-jenkins-runtime --package ./knowledge-package get ShellStep
-jenkins-runtime --package ./knowledge-package controller
-jenkins-runtime --package ./knowledge-package compatibility
-jenkins-runtime --package ./knowledge-package plugins
-jenkins-runtime --package ./knowledge-package sources
+jenkins-knowledge runtime --package ./knowledge-package steps --controller jenkins-ci --context steps
+jenkins-knowledge runtime --package ./knowledge-package globals --source-kind shared-library
+jenkins-knowledge runtime --package ./knowledge-package declarative
+jenkins-knowledge runtime --package ./knowledge-package types --controller jenkins-ci
+jenkins-knowledge runtime --package ./knowledge-package library-symbols --confidence inferred
+jenkins-knowledge runtime --package ./knowledge-package plugin-symbols --plugin workflow-basic-steps
+jenkins-knowledge runtime --package ./knowledge-package search deploy --source-kind shared-library --confidence inferred
+jenkins-knowledge runtime --package ./knowledge-package get ShellStep
+jenkins-knowledge runtime --package ./knowledge-package controller
+jenkins-knowledge runtime --package ./knowledge-package compatibility
+jenkins-knowledge runtime --package ./knowledge-package plugins
+jenkins-knowledge runtime --package ./knowledge-package sources
 ```
 
 Search/list results also carry controller identity and `executionConstraintsSummary`, with missing evidence explicitly marked `unknown`. `get` and `step` results preserve catalog confidence, evidence, source revision, and profile. They add `members` only when member declarations are linked to a class by `declaringClass` (plus properties embedded in the class record), and `typeReferences` for catalog-declared superclass, interface, return, and parameter types. Each type reference reports `resolved`, `partial`, `ambiguous`, `unknown`, or `inaccessible`; Runtime does not guess a type relationship from a matching word. Member status similarly distinguishes `available`, `partial`, `unknown`, and `inaccessible`. `executionConstraintsSummary` exposes CPS, Sandbox, declared contexts, and plugin availability. Missing evidence is reported as `unknown`, never upgraded to verified. Raw catalog `executionConstraints`, `availability`, `confidence`, and `provenance` remain unchanged.
@@ -83,18 +83,18 @@ The package manifest's `sourceFiles` index maps each payload to its Shared Libra
 
 ```sh
 # Find a symbol, then resolve its pinned implementation
-jenkins-runtime --package ./package search deployApp --source-kind shared-library
-jenkins-runtime --package ./package get platform-lib:deployApp
-jenkins-runtime --package ./package symbol-source platform-lib:deployApp
+jenkins-knowledge runtime --package ./package search deployApp --source-kind shared-library
+jenkins-knowledge runtime --package ./package get platform-lib:deployApp
+jenkins-knowledge runtime --package ./package symbol-source platform-lib:deployApp
 
 # List files in a library (bounded pages) and read the complete file
-jenkins-runtime --package ./package source-files --source platform-lib --limit 50
-jenkins-runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy
+jenkins-knowledge runtime --package ./package source-files --source platform-lib --limit 50
+jenkins-knowledge runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy
 
 # Read a one-based inclusive line range, or explicitly request a byte-limited partial response
-jenkins-runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --start-line 10 --end-line 30
-jenkins-runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --max-bytes 4096
-jenkins-runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --max-bytes 4096 --byte-offset 4096
+jenkins-knowledge runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --start-line 10 --end-line 30
+jenkins-knowledge runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --max-bytes 4096
+jenkins-knowledge runtime --package ./package source sources/0123456789abcdef/vars/deployApp.groovy --max-bytes 4096 --byte-offset 4096
 ```
 
 `source-files` supports `--source`, `--offset`, and `--limit` (1–100). `symbol-source` resolves file-level provenance from the catalog to the matching package payloads. `source` accepts a package-relative payload path; full reads return the complete file or an explicit error. Line ranges are one-based and inclusive and require UTF-8. Binary files are returned as hex. The default/hard output ceiling is 1 MiB per read. An explicit `--max-bytes` may return a partial payload, marked with `truncated: true`, `complete: false`, and `nextByteOffset`; continue with `--byte-offset` set to that value. It never presents a partial file as complete. Use `--format text` for concise interactive output; JSON is the default for agents.

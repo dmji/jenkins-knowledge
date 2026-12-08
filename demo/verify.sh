@@ -70,8 +70,8 @@ if [ "$pipeline_result" != "SUCCESS" ]; then
 fi
 
 echo "Checking Runtime against the collected Shared Library..."
-"${COMPOSE[@]}" run --rm --no-deps --entrypoint jenkins-runtime runtime \
-    --package /package/knowledge-package --profile jenkins-2356-demo \
+"${COMPOSE[@]}" run --rm --no-deps --entrypoint jenkins-knowledge runtime \
+    runtime --package /package/knowledge-package --profile jenkins-2356-demo \
     search example1 --source-kind shared-library --limit 10 > "$OUT/runtime-search.json"
 grep -q '"name": "example1"' "$OUT/runtime-search.json"
 

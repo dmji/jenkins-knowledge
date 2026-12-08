@@ -8,14 +8,14 @@ Neovim users can follow the dedicated [Neovim 0.12.6 and LazyVim setup guide]({{
 
 Jenkins Knowledge has two complementary user workflows over one selected Knowledge Package:
 
-- **AI-assisted reuse:** the portable OpenCode Skill guides an agent to use the local Runtime CLI for catalog search, exact symbol details, examples, and bounded reads of pinned Shared Library source files. This is the default workflow and does not require MCP.
+- **AI-assisted reuse:** the portable OpenCode Skill guides an agent to use the local unified CLI for catalog search, exact symbol details, examples, and bounded reads of pinned Shared Library source files. This is the default workflow and does not require MCP.
 - **IDE-assisted authoring:** the Rust LSP powers VS Code and Neovim completion, Signature Help, hover, navigation, and evidence-based diagnostics. It supports Jenkinsfiles and only those Shared Library Groovy files whose local repository identity/path match a package source snapshot.
 
 **MCP is optional.** It is a thin structured-tool adapter for clients that benefit from native MCP discovery; it is not the primary retrieval path and does not expose the CLI's bounded source-file read command. All paths use the read-only Runtime and the same package. They do not contact Jenkins or remote Git, run Pipelines, refresh a package, or substitute for the administrative Builder. The LSP may read local `.git/config` metadata to verify a Groovy file's repository identity; it does not run Git or access the network.
 
 ## Choose an interface
 
-| Task | Skill + Runtime CLI (agent workflow) | LSP in an editor | MCP (optional) |
+| Task | Skill + unified CLI (agent workflow) | LSP in an editor | MCP (optional) |
 |---|---|---|---|
 | Reuse a pinned Shared Library implementation | `symbol-source`, `source-files`, and bounded `source` reads | Completion, hover, Signature Help, and definition in a matching local checkout | Catalog metadata and provenance; no exact source-file read |
 | Complete a Pipeline step while typing | Guides code generation from retrieved evidence | Yes, in supported Jenkinsfile documents | Search and retrieve step metadata; no inline completion |
@@ -140,7 +140,7 @@ Search/list limits are bounded to 1–100 results; list supports offsets up to 1
 
 ## Skill + CLI: portable AI workflow
 
-The recommended agent workflow is a portable Skill backed by the existing `jenkins-runtime` CLI. It works without MCP and provides source-file retrieval for pinned Shared Libraries in addition to catalog queries. Install [the Jenkins Knowledge Skill](https://github.com/dmji/jenkins-knowledge/tree/master/skills/jenkins-knowledge) in the OpenCode project at `.opencode/skills/jenkins-knowledge/SKILL.md`, then configure the Runtime executable and selected package paths in the agent's local environment.
+The recommended agent workflow is a portable Skill backed by the unified `jenkins-knowledge runtime` namespace. It works without MCP and provides source-file retrieval for pinned Shared Libraries in addition to catalog queries. Install [the Jenkins Knowledge Skill](https://github.com/dmji/jenkins-knowledge/tree/master/skills/jenkins-knowledge) in the OpenCode project at `.opencode/skills/jenkins-knowledge/SKILL.md`, then configure the unified CLI executable and selected package paths in the agent's local environment.
 
 The Skill directs the agent to search before generating code, inspect exact symbol details and examples, resolve Shared Library symbols to package-relative source paths, and preserve confidence/provenance/unknown values. See the [AI agent workflow](ai-agent-workflow.md) for setup, repeatable task walkthroughs, and the CLI/MCP comparison.
 
@@ -261,7 +261,7 @@ OpenCode connects to local MCP servers over stdio. Its current configuration for
 ~~~sh
 npm install -g @opencode/cli
 ~~~
-2. Download the platform tool bundle for Linux x86_64 or Windows x86_64 from the [Jenkins Knowledge Releases](https://github.com/dmji/jenkins-knowledge/releases) page. Each bundle contains knowledge-builder, jenkins-runtime, jenkins-mcp, jenkins-lsp, and groovy-stubs under bin/.
+2. Download the platform tool bundle for Linux x86_64 or Windows x86_64 from the [Jenkins Knowledge Releases](https://github.com/dmji/jenkins-knowledge/releases) page. Each bundle contains knowledge-builder, jenkins-knowledge, jenkins-mcp, jenkins-lsp, and groovy-stubs under bin/.
 3. Verify the archive's adjacent .sha256 file before extracting it. On Linux use sha256sum -c; on Windows use Get-FileHash as shown below.
 4. Select a Knowledge Package directory containing manifest.json. For a quick demonstration, download the separate reference-package archive from the same release and verify its adjacent checksum. For useful controller-specific answers, an administrator must first build a package from the user's own Jenkins instance and configured Shared Libraries.
 
@@ -304,7 +304,7 @@ $MCP = (Resolve-Path "tools/bin/jenkins-mcp.exe").Path
 The project-provided reference package is a fixed Jenkins 2.356 / Java 17 demonstration snapshot. It is not a current inventory of your controller. If the matching release archive is not yet published, build the MCP executable from the source checkout:
 
 ~~~sh
-cargo build --locked --release --manifest-path crates/jenkins-runtime/Cargo.toml --bin jenkins-mcp
+cargo build --locked --release --manifest-path crates/jenkins-knowledge/Cargo.toml --bin jenkins-mcp
 ~~~
 
 Use bin/jenkins-mcp from the extracted tool bundle as the command path (bin/jenkins-mcp.exe on Windows). To collect your own package, configure a Builder profile and run the Builder from the repository with JENKINS_USERNAME and JENKINS_API_TOKEN supplied to the process:
@@ -407,8 +407,8 @@ Other useful prompts:
 
 ## Implementation references
 
-- [MCP server and tool/resource schemas](https://github.com/dmji/jenkins-knowledge/blob/master/crates/jenkins-runtime/src/bin/mcp.rs)
-- [Runtime package API](https://github.com/dmji/jenkins-knowledge/blob/master/crates/jenkins-runtime/src/lib.rs)
+- [MCP server and tool/resource schemas](https://github.com/dmji/jenkins-knowledge/blob/master/crates/jenkins-knowledge/src/bin/mcp.rs)
+- [Runtime package API](https://github.com/dmji/jenkins-knowledge/blob/master/crates/jenkins-knowledge/src/lib.rs)
 - [LSP server](https://github.com/dmji/jenkins-knowledge/blob/master/crates/jenkins-lsp/src/main.rs)
 - [VS Code client](https://github.com/dmji/jenkins-knowledge/tree/master/editors/vscode)
 - [Builder usage and profile contract](https://github.com/dmji/jenkins-knowledge/blob/master/crates/knowledge-builder/README.md)

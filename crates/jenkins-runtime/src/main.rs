@@ -1,21 +1,17 @@
 use jenkins_runtime::{Runtime, SearchOptions, DEFAULT_SEARCH_LIMIT, MAX_SEARCH_RESULTS};
 use serde_json::{json, Value};
-use std::{env, process};
 
 fn usage() {
-    eprintln!("Usage: jenkins-runtime --package <dir|manifest.json> [--profile <name>] <command> [arguments] [--kind <kind>] [--source <source-id>] [--controller <id|name|url>] [--source-kind <kind>] [--plugin <id>] [--owner <name>] [--type <type>] [--context <context>] [--confidence <level>] [--limit <1..100>] [--offset <0..10000>] [--start-line <n> --end-line <n>] [--max-bytes <1..1048576>] [--byte-offset <n>] [--format json|text]");
+    eprintln!("Usage: jenkins-knowledge runtime --package <dir|manifest.json> [--profile <name>] <command> [arguments] [--kind <kind>] [--source <source-id>] [--controller <id|name|url>] [--source-kind <kind>] [--plugin <id>] [--owner <name>] [--type <type>] [--context <context>] [--confidence <level>] [--limit <1..100>] [--offset <0..10000>] [--start-line <n> --end-line <n>] [--max-bytes <1..1048576>] [--byte-offset <n>] [--format json|text]");
     eprintln!("Commands: search <query>, list, get <name-or-id>, examples <name-or-id>, step <step-name>, steps, globals, declarative, types, library-symbols, plugin-symbols, controller, plugins, sources, source-files [--source <id>], symbol-source <name-or-id>, source <package-relative-path>, coverage, compatibility");
 }
 
-fn main() {
-    if let Err(error) = run() {
-        eprintln!("error: {error}");
-        process::exit(1);
-    }
+/// Execute Runtime CLI arguments from the unified `jenkins-knowledge runtime` namespace.
+pub fn run_embedded(args: &[String]) -> Result<(), String> {
+    run_args(args.iter().cloned()).map_err(|error| error.to_string())
 }
 
-fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let mut args = env::args().skip(1);
+fn run_args(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn std::error::Error>> {
     let mut package = None;
     let mut profile = None;
     let mut positional = Vec::new();

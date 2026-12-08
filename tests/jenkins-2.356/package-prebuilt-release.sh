@@ -141,7 +141,7 @@ lines.extend([
     "",
     f"sha256sum -c {asset_base}.tar.gz.sha256",
     f"tar -xzf {asset_base}.tar.gz",
-    "jenkins-runtime --package prebuilt-package plugins",
+    "jenkins-knowledge runtime --package prebuilt-package plugins",
     "",
     "This package is an example for the exact reference environment above. It is not a compatibility guarantee for other Jenkins, Java, or plugin versions. For another environment, collect a custom package from that Jenkins instance.",
     "",
@@ -162,9 +162,9 @@ EXTRACTED="$TEMP/extracted/$(basename "$PACKAGE_DIR")"
 test -f "$EXTRACTED/manifest.json"
 test -f "$EXTRACTED/catalog.json"
 
-target/debug/jenkins-runtime --package "$EXTRACTED" plugins > "$TEMP/plugins.json"
-target/debug/jenkins-runtime --package "$EXTRACTED" steps > "$TEMP/steps.json"
-target/debug/jenkins-runtime --package "$EXTRACTED" search example1 --source-kind shared-library > "$TEMP/library.json"
+target/debug/jenkins-knowledge runtime --package "$EXTRACTED" plugins > "$TEMP/plugins.json"
+target/debug/jenkins-knowledge runtime --package "$EXTRACTED" steps > "$TEMP/steps.json"
+target/debug/jenkins-knowledge runtime --package "$EXTRACTED" search example1 --source-kind shared-library > "$TEMP/library.json"
 python3 - "$TEMP/plugins.json" "$TEMP/steps.json" "$TEMP/library.json" <<'PY'
 import json
 import sys

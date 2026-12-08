@@ -27,7 +27,7 @@ trap cleanup EXIT
 rm -rf "$OUT"
 mkdir -p "$(dirname "$OUT")" "$TEMP/docker-context/plugins"
 cargo build --locked --manifest-path crates/knowledge-builder/Cargo.toml
-cargo build --locked --manifest-path crates/jenkins-runtime/Cargo.toml --bin jenkins-runtime
+cargo build --locked --manifest-path crates/jenkins-runtime/Cargo.toml --bin jenkins-knowledge
 
 python3 tests/jenkins-2.356/test_resolve_plugins.py
 cp tests/jenkins-2.356/Dockerfile "$TEMP/docker-context/Dockerfile"
@@ -96,9 +96,9 @@ JENKINS_KNOWLEDGE_CACHE_DIR="$TEMP/cache" \
     target/debug/knowledge-builder build profiles/prebuilt-jenkins-2.356.yml "$OUT"
 
 echo "Validating package metadata, completeness, plugin lock, and Runtime queries..."
-target/debug/jenkins-runtime --package "$OUT" plugins > "$TEMP/plugin-query.json"
-target/debug/jenkins-runtime --package "$OUT" search example1 --source-kind shared-library > "$TEMP/library-query.json"
-target/debug/jenkins-runtime --package "$OUT" steps > "$TEMP/pipeline-query.json"
+target/debug/jenkins-knowledge runtime --package "$OUT" plugins > "$TEMP/plugin-query.json"
+target/debug/jenkins-knowledge runtime --package "$OUT" search example1 --source-kind shared-library > "$TEMP/library-query.json"
+target/debug/jenkins-knowledge runtime --package "$OUT" steps > "$TEMP/pipeline-query.json"
 
 python3 - "$OUT" "$TEMP/plugins.lock.json" "$TEMP/plugin-query.json" "$TEMP/library-query.json" "$TEMP/pipeline-query.json" "$collector_token" <<'PY'
 import hashlib

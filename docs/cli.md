@@ -11,7 +11,7 @@ The command targets are built from the `jenkins-runtime` Cargo package:
 cargo build --release --bins -p jenkins-runtime -p jenkins-lsp -p knowledge-builder -p catalog-validator
 ```
 
-The complete CLI bundle includes the command dispatcher and its companion executables (`jenkins-runtime`, `jenkins-lsp`, `jenkins-mcp`, `knowledge-builder`, and `catalog-validator`). Keep these executables together in the same directory: the dispatcher invokes the existing implementations rather than maintaining duplicate server/runtime code.
+The CLI bundle exposes `jenkins-knowledge` (and its `jk` alias) as the sole user-facing command. Protocol adapters and build helpers remain separate implementation executables and are invoked by the unified command where required. Runtime queries execute in-process; no standalone Runtime CLI is installed.
 
 ## Command overview
 
@@ -59,7 +59,7 @@ jenkins-knowledge config show
 jenkins-knowledge config path
 ```
 
-The existing `jenkins-runtime`, `jenkins-mcp`, `jenkins-lsp`, `knowledge-builder`, and `catalog-validator` executables remain available for existing integrations and scripts.
+The standalone `jenkins-runtime` CLI has been removed. Use `jenkins-knowledge runtime ...` for package queries. The Runtime library remains shared by LSP, MCP, and the unified CLI; `jenkins-lsp` remains the editor protocol server.
 
 ## Package discovery and precedence
 

@@ -1,3 +1,7 @@
+#[path = "../main.rs"]
+#[allow(dead_code)]
+mod runtime_cli;
+
 use std::{
     env, fs,
     io::{self, IsTerminal},
@@ -259,7 +263,7 @@ fn dispatch_runtime(args: &[String]) -> Result<u8, String> {
     }
     let package = select_package(args)?;
     let forwarded = normalize_package_args(args, package);
-    run_sibling("jenkins-runtime", &forwarded)
+    runtime_cli::run_embedded(&forwarded).map(|()| 0)
 }
 
 fn runtime_command_help(command: &str) -> Result<(), String> {
@@ -533,11 +537,11 @@ mod tests {
 
     #[test]
     fn sibling_executable_name_is_platform_aware() {
-        let path = sibling_path(Path::new("/tmp"), "jenkins-runtime");
+        let path = sibling_path(Path::new("/tmp"), "jenkins-lsp");
         #[cfg(windows)]
-        assert!(path.ends_with("jenkins-runtime.exe"));
+        assert!(path.ends_with("jenkins-lsp.exe"));
         #[cfg(not(windows))]
-        assert!(path.ends_with("jenkins-runtime"));
+        assert!(path.ends_with("jenkins-lsp"));
     }
 
     #[test]

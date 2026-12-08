@@ -2,8 +2,8 @@
 name = "jenkins-runtime"
 version = "0.1.0"
 edition = "2021"
-default-run = "jenkins-runtime"
 publish = false
+autobins = false
 
 [dependencies]
 catalog-validator = { path = "../catalog-validator" }

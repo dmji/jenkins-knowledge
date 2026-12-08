@@ -56,7 +56,7 @@ Do not create replacement work for the existing collection/provenance/completene
 
 - `crates/jenkins-runtime/Cargo.toml`: Runtime dependencies are local validator, JSON Schema, serialization and hashing libraries; no HTTP/Git client.
 - `crates/jenkins-lsp/Cargo.toml`: LSP depends on Runtime and the stdio LSP protocol library; no HTTP/Git client.
-- `crates/jenkins-runtime/src/main.rs`: CLI exposes controller, plugins, sources and coverage in addition to symbol queries.
+- `crates/jenkins-runtime/src/bin/cli.rs`: the unified CLI exposes controller, plugins, sources and coverage through its `runtime` namespace.
 - `crates/jenkins-lsp/src/main.rs`: completion, hover, definition, diagnostics and collection/controller/plugin requests are implemented and tested.
 - `crates/jenkins-contract-tests/tests/cross_component.rs`: builds the same fixture package through Builder and exercises Runtime, LSP and MCP, including profile isolation, partial collection and unavailable-plugin diagnostics.
 - `editors/vscode/src/extension.ts` and `editors/vscode/package.json`: extension is a thin LSP client with package path/profile settings and a reload command. Current CI compiles it; it does not launch a VS Code test host.

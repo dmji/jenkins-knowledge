@@ -1,6 +1,6 @@
 # Choose and operate a Knowledge Package
 
-Jenkins Knowledge supports two package acquisition paths. They produce the same Knowledge Package format and are consumed by the offline Runtime CLI, portable agent Skill, LSP, and optional MCP server.
+Jenkins Knowledge supports two package acquisition paths. They produce the same Knowledge Package format and are consumed by the offline unified CLI, portable agent Skill, LSP, and optional MCP server.
 
 - **Prebuilt reference package:** for someone who does not administer a Jenkins controller and wants to start querying immediately. Download a published release, verify it, and select the extracted directory.
 - **Custom package:** for an administrator who needs knowledge collected from their own Jenkins controller and its actual Java/plugin environment. Run Builder against that controller, then distribute the resulting package to developers.
@@ -11,7 +11,7 @@ A prebuilt package is a convenience snapshot for one declared reference environm
 
 ### Available releases
 
-Published assets are listed on the [Jenkins Knowledge GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases). Each versioned release contains the portable Knowledge Package, ready-to-run platform tool bundles for Linux x86_64 and Windows x86_64, and one platform-independent VS Code VSIX. Each tool bundle contains knowledge-builder, jenkins-runtime, jenkins-mcp, jenkins-lsp, and groovy-stubs; the executables are separate from the package data. The VSIX is not platform-specific and is not rebuilt per operating system.
+Published assets are listed on the [Jenkins Knowledge GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases). Each versioned release contains the portable Knowledge Package, ready-to-run platform tool bundles for Linux x86_64 and Windows x86_64, and one platform-independent VS Code VSIX. Each tool bundle contains knowledge-builder, jenkins-knowledge, jenkins-mcp, jenkins-lsp, and groovy-stubs; the executables are separate from the package data. The VSIX is not platform-specific and is not rebuilt per operating system.
 
 The current reference profile is Jenkins 2.356 / Java 17 with the exact plugin versions recorded in the release catalog. The asset name includes both the product release version and the reference environment identifier:
 
@@ -66,26 +66,26 @@ curl -fLO "${BASE_URL}/${TOOLS_ARCHIVE}"
 curl -fLO "${BASE_URL}/${TOOLS_ARCHIVE}.sha256"
 sha256sum -c "${TOOLS_ARCHIVE}.sha256"
 mkdir -p tools && tar -xzf "${TOOLS_ARCHIVE}" -C tools
-RUNTIME="$PWD/tools/bin/jenkins-runtime"
+CLI="$PWD/tools/bin/jenkins-knowledge"
 BUILDER="$PWD/tools/bin/knowledge-builder"
 MCP="$PWD/tools/bin/jenkins-mcp"
 LSP="$PWD/tools/bin/jenkins-lsp"
 STUBS="$PWD/tools/bin/groovy-stubs"
 
-"$RUNTIME" --package ./prebuilt-package plugins
-"$RUNTIME" --package ./prebuilt-package steps
-"$RUNTIME" --package ./prebuilt-package search deploy
-"$RUNTIME" --package ./prebuilt-package compatibility
-"$RUNTIME" --package ./prebuilt-package coverage
+"$CLI" runtime --package ./prebuilt-package plugins
+"$CLI" runtime --package ./prebuilt-package steps
+"$CLI" runtime --package ./prebuilt-package search deploy
+"$CLI" runtime --package ./prebuilt-package compatibility
+"$CLI" runtime --package ./prebuilt-package coverage
 ```
 
 On Windows, extract the `.tar.gz` archive with a compatible archiver and invoke the `.exe` files under `tools\\bin\\` from PowerShell. No macOS or ARM binaries are published. No Rust toolchain, Cargo, compiler, or source checkout is required to run the bundled executables.
 
 The `compatibility` command without a target reports the environment recorded by the package and returns `not-compared` / `unknown`. Runtime is offline and does not infer a Jenkins installation from the machine on which it runs.
 
-### Use with OpenCode Skill + Runtime CLI (recommended)
+### Use with OpenCode Skill + unified CLI (recommended)
 
-The default AI workflow is the portable Jenkins Knowledge Skill plus the local Runtime CLI. MCP is not required. Install the Skill in the OpenCode project from the same tagged source revision:
+The default AI workflow is the portable Jenkins Knowledge Skill plus the local unified CLI. MCP is not required. Install the Skill in the OpenCode project from the same tagged source revision:
 
 ```sh
 TAG=vX.Y.Z
@@ -97,17 +97,17 @@ curl -fL "https://raw.githubusercontent.com/dmji/jenkins-knowledge/${TAG}/skills
 Set the Runtime and package paths in the shell environment used by OpenCode:
 
 ```sh
-export JENKINS_KNOWLEDGE_RUNTIME="/absolute/path/to/tools/bin/jenkins-runtime"
+export JENKINS_KNOWLEDGE_CLI="/absolute/path/to/tools/bin/jenkins-knowledge"
 export JENKINS_KNOWLEDGE_PACKAGE="/absolute/path/to/prebuilt-package"
 ```
 
 The Skill directs the agent to search the selected package, inspect exact symbol details/examples, resolve Shared Library symbols to pinned source files, and preserve provenance and unknowns. Example source-reuse commands:
 
 ```sh
-"$JENKINS_KNOWLEDGE_RUNTIME" --package "$JENKINS_KNOWLEDGE_PACKAGE" search deployApp --source-kind shared-library
-"$JENKINS_KNOWLEDGE_RUNTIME" --package "$JENKINS_KNOWLEDGE_PACKAGE" symbol-source platform-lib:deployApp
-"$JENKINS_KNOWLEDGE_RUNTIME" --package "$JENKINS_KNOWLEDGE_PACKAGE" source-files --source platform-lib
-"$JENKINS_KNOWLEDGE_RUNTIME" --package "$JENKINS_KNOWLEDGE_PACKAGE" source sources/<source-key>/vars/deployApp.groovy
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" search deployApp --source-kind shared-library
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" symbol-source platform-lib:deployApp
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" source-files --source platform-lib
+"$JENKINS_KNOWLEDGE_CLI" runtime --package "$JENKINS_KNOWLEDGE_PACKAGE" source sources/<source-key>/vars/deployApp.groovy
 ```
 
 Use the exact package-relative path returned by `symbol-source` or `source-files`. For setup, task walkthroughs, and the interface comparison, see the [AI agent workflow]({{ '/ai-agent-workflow.html' | relative_url }}).
@@ -189,9 +189,9 @@ Use this path when the package must reflect your own controller, its actual Java
 4. Inspect the generated `manifest.json`, `catalog.json`, source outcomes, and plugin inventory. Use Runtime to query the package exactly as you would query a prebuilt package:
 
    ```sh
-   "$RUNTIME" --package ./target/custom-package plugins
-   "$RUNTIME" --package ./target/custom-package steps
-   "$RUNTIME" --package ./target/custom-package compatibility
+   "$CLI" runtime --package ./target/custom-package plugins
+   "$CLI" runtime --package ./target/custom-package steps
+   "$CLI" runtime --package ./target/custom-package compatibility
    "$STUBS" --package ./target/custom-package --output ./jenkins-knowledge-stubs.groovy
    ```
 
@@ -217,7 +217,7 @@ The current reference collector has one known bounded limitation: Jenkins 2.356 
 Run:
 
 ```sh
-"$RUNTIME" --package ./prebuilt-package compatibility
+"$CLI" runtime --package ./prebuilt-package compatibility
 ```
 
 Without a target environment, the report describes only the package's recorded environment and collection limitations. Its comparison status is `not-compared`; compatibility is `unknown`. This is expected for an offline package.

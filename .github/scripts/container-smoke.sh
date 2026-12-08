@@ -16,7 +16,7 @@ docker run --rm \
 
 docker run --rm \
   --volume "$package_parent/package:/package:ro" \
-  "$runtime_image" --package /package search deploy
+  "$runtime_image" runtime --package /package search deploy
 
 docker run --rm --entrypoint groovy-stubs \
   --volume "$package_parent/package:/package:ro" \
@@ -32,7 +32,7 @@ docker run --rm --entrypoint sh "$runtime_image" -ec '
       exit 1
     fi
   done
-  for tool in jenkins-runtime jenkins-mcp groovy-stubs; do
+  for tool in jenkins-knowledge jenkins-mcp groovy-stubs; do
     command -v "$tool" >/dev/null
   done
   test ! -e /root/.ssh

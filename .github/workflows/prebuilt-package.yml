@@ -113,7 +113,6 @@ jobs:
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             cp target/release/knowledge-builder.exe "$STAGING/bin/"
             cp target/release/catalog-validator.exe "$STAGING/bin/"
-            cp target/release/jenkins-runtime.exe "$STAGING/bin/"
             cp target/release/jenkins-knowledge.exe "$STAGING/bin/"
             cp target/release/jk.exe "$STAGING/bin/"
             cp target/release/jenkins-mcp.exe "$STAGING/bin/"
@@ -122,13 +121,12 @@ jobs:
           else
             cp target/release/knowledge-builder "$STAGING/bin/"
             cp target/release/catalog-validator "$STAGING/bin/"
-            cp target/release/jenkins-runtime "$STAGING/bin/"
             cp target/release/jenkins-knowledge "$STAGING/bin/"
             cp target/release/jk "$STAGING/bin/"
             cp target/release/jenkins-mcp "$STAGING/bin/"
             cp target/release/jenkins-lsp "$STAGING/bin/"
             cp target/release/groovy-stubs "$STAGING/bin/"
-            chmod 755 "$STAGING/bin/knowledge-builder" "$STAGING/bin/catalog-validator" "$STAGING/bin/jenkins-runtime" "$STAGING/bin/jenkins-knowledge" "$STAGING/bin/jk" "$STAGING/bin/jenkins-mcp" "$STAGING/bin/jenkins-lsp" "$STAGING/bin/groovy-stubs"
+            chmod 755 "$STAGING/bin/knowledge-builder" "$STAGING/bin/catalog-validator"  "$STAGING/bin/jenkins-knowledge" "$STAGING/bin/jk" "$STAGING/bin/jenkins-mcp" "$STAGING/bin/jenkins-lsp" "$STAGING/bin/groovy-stubs"
           fi
           cat > "$STAGING/README.txt" <<'EOF'
           Jenkins Knowledge platform tool bundle
@@ -137,7 +135,6 @@ jobs:
           bin/catalog-validator  Validate a catalog against a JSON Schema.
           bin/jenkins-knowledge  Unified namespace CLI (also available as jk). Keep companion binaries beside it.
           bin/jk                 Short alias for jenkins-knowledge.
-          bin/jenkins-runtime    Backward-compatible Runtime CLI for package inspection.
           bin/jenkins-mcp        Local MCP stdio server for AI-agent clients.
           bin/jenkins-lsp        Local LSP stdio server for editor integrations.
           bin/groovy-stubs       Offline Groovy stub generator for a selected package.
@@ -148,7 +145,6 @@ jobs:
 
           Builder usage: knowledge-builder plan <profile.yml> and knowledge-builder build <profile.yml> <package-dir>.
           Unified usage: jenkins-knowledge runtime search <query> --package <package-dir>.
-          Runtime usage: jenkins-runtime --package <package-dir> search <query>.
           Stub generation: groovy-stubs --package <package-dir> --output <stubs.groovy>.
           The MCP server receives --package <directory> (or JENKINS_KNOWLEDGE_PACKAGE).
           The LSP server receives packagePath/profile in the LSP initialize.initializationOptions.
@@ -161,7 +157,6 @@ jobs:
           tar -tzf "target/$ARCHIVE" > "target/$ARCHIVE.contents"
           grep -q 'bin/knowledge-builder' "target/$ARCHIVE.contents"
           grep -q 'bin/catalog-validator' "target/$ARCHIVE.contents"
-          grep -q 'bin/jenkins-runtime' "target/$ARCHIVE.contents"
           grep -q 'bin/jenkins-knowledge' "target/$ARCHIVE.contents"
           grep -q 'bin/jk' "target/$ARCHIVE.contents"
           grep -q 'bin/jenkins-mcp' "target/$ARCHIVE.contents"
@@ -184,7 +179,6 @@ jobs:
             BUILDER="$BIN/knowledge-builder.exe"
             UNIFIED="$BIN/jenkins-knowledge.exe"
             ALIAS="$BIN/jk.exe"
-            CLI="$BIN/jenkins-runtime.exe"
             MCP="$BIN/jenkins-mcp.exe"
             LSP="$BIN/jenkins-lsp.exe"
             STUBS="$BIN/groovy-stubs.exe"
@@ -192,7 +186,6 @@ jobs:
             BUILDER="$BIN/knowledge-builder"
             UNIFIED="$BIN/jenkins-knowledge"
             ALIAS="$BIN/jk"
-            CLI="$BIN/jenkins-runtime"
             MCP="$BIN/jenkins-mcp"
             LSP="$BIN/jenkins-lsp"
             STUBS="$BIN/groovy-stubs"
@@ -214,8 +207,6 @@ jobs:
           "$UNIFIED" completion generate bash > target/jk-completion.bash
           grep -q "complete -F" target/jk-completion.bash
           JENKINS_KNOWLEDGE_PACKAGE=target/prebuilt-package "$UNIFIED" runtime plugins > target/runtime-plugins.json
-          "$CLI" --help
-          "$CLI" --package target/prebuilt-package plugins > target/runtime-plugins-legacy.json
           "$STUBS" --help
           "$STUBS" --package target/prebuilt-package --output target/groovy-stubs.groovy
           test -s target/groovy-stubs.groovy
@@ -289,8 +280,8 @@ jobs:
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: 1.100.0
-      - name: Build Runtime for package archive verification
-        run: cargo build --locked --manifest-path crates/jenkins-runtime/Cargo.toml --bin jenkins-runtime
+      - name: Build unified CLI for package archive verification
+        run: cargo build --locked --manifest-path crates/jenkins-runtime/Cargo.toml --bin jenkins-knowledge
       - name: Download validated Knowledge Package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -335,7 +326,6 @@ jobs:
             tar -tzf "$archive" > "$archive.contents"
             grep -q 'bin/knowledge-builder' "$archive.contents"
             grep -q 'bin/catalog-validator' "$archive.contents"
-            grep -q 'bin/jenkins-runtime' "$archive.contents"
             grep -q 'bin/jenkins-knowledge' "$archive.contents"
             grep -q 'bin/jk' "$archive.contents"
             grep -q 'bin/jenkins-mcp' "$archive.contents"
@@ -354,8 +344,8 @@ jobs:
           Knowledge Package archive. Verify each checksum before extraction.
           Each bundle contains jenkins-knowledge (also named jk), knowledge-builder,
           catalog-validator,
-          jenkins-runtime, jenkins-mcp, jenkins-lsp, and groovy-stubs. The unified
-          dispatcher and companion executables must remain in the same bin directory. Supported hosts: Linux x86_64 and Windows x86_64. No Rust
+          jenkins-mcp, jenkins-lsp, and groovy-stubs. The unified
+          protocol/helper executables must remain in the same bin directory. Supported hosts: Linux x86_64 and Windows x86_64. No Rust
           toolchain or source checkout is required to run the bundled executables.
 
           Builder collection requires network access and Jenkins/Git credentials.
@@ -380,14 +370,14 @@ jobs:
           `jenkins-lsp` executable and a valid Knowledge Package to provide
           Jenkins catalog features.
 
-          ## AI agent workflow: Skill + Runtime CLI
+          ## AI agent workflow: Skill + unified CLI
 
           The default OpenCode workflow is the portable Jenkins Knowledge Skill
-          plus the local `jenkins-runtime` CLI. MCP is optional and is not
+          plus the local `jenkins-knowledge runtime` CLI. MCP is optional and is not
           required for source-aware Shared Library reuse. Install the Skill from
           the repository's `skills/jenkins-knowledge/SKILL.md` into
           `.opencode/skills/jenkins-knowledge/SKILL.md`, then set
-          `JENKINS_KNOWLEDGE_RUNTIME` to the bundled Runtime executable and
+          `JENKINS_KNOWLEDGE_CLI` to the bundled unified CLI executable and
           `JENKINS_KNOWLEDGE_PACKAGE` to the extracted package directory.
 
           The Skill guides the agent to search the selected catalog, inspect
@@ -413,8 +403,8 @@ jobs:
             if ! grep -q '^## VS Code extension$' target/release/EXISTING-RELEASE-NOTES.md; then
               sed -n '/^## VS Code extension$/,$p' target/release/RELEASE-NOTES.md >> target/release/EXISTING-RELEASE-NOTES.md
             fi
-            if ! grep -q '^## AI agent workflow: Skill + Runtime CLI$' target/release/EXISTING-RELEASE-NOTES.md; then
-              sed -n '/^## AI agent workflow: Skill + Runtime CLI$/,$p' target/release/RELEASE-NOTES.md >> target/release/EXISTING-RELEASE-NOTES.md
+            if ! grep -q '^## AI agent workflow: Skill + unified CLI$' target/release/EXISTING-RELEASE-NOTES.md; then
+              sed -n '/^## AI agent workflow: Skill + unified CLI$/,$p' target/release/RELEASE-NOTES.md >> target/release/EXISTING-RELEASE-NOTES.md
             fi
             gh release edit "$RELEASE_TAG" --notes-file target/release/EXISTING-RELEASE-NOTES.md
             gh release upload "$RELEASE_TAG" "$PACKAGE" "$CHECKSUM" target/runtime-assets/*.tar.gz target/runtime-assets/*.tar.gz.sha256 target/vscode-extension/jenkins-knowledge-0.1.0.vsix --clobber

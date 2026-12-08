@@ -74,7 +74,7 @@ SOURCE_DATE_EPOCH=0 cargo --locked run -p knowledge-builder -- build profiles/fi
 SOURCE_DATE_EPOCH=0 cargo --locked run -p knowledge-builder -- build profiles/fixture.yml target/fixture-package-repeat
 diff -ru target/fixture-package target/fixture-package-repeat
 cargo --locked run -p catalog-validator -- target/fixture-package/catalog.json schemas/catalog.schema.json
-cargo --locked run -p jenkins-runtime -- --package target/fixture-package search deploy
+cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package search deploy
 cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- --help
 cargo --locked run -p jenkins-runtime --bin jk -- --version
 JENKINS_KNOWLEDGE_PACKAGE=target/fixture-package cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime search deploy

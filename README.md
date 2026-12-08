@@ -7,7 +7,7 @@ Build and distribute verified Jenkins Pipeline API knowledge for IDEs and AI age
 The application has two deliberately separate stages:
 
 1. **Administrative collection (Builder):** an administrator maintains the controller and Shared Library profile and explicitly runs collection. Builder uses the configured Jenkins/Git credentials, gathers and validates source snapshots, and publishes a versioned Knowledge Package. Refresh is always an explicit administrative action.
-2. **Developer and agent workflows:** developers use the Runtime CLI through the portable OpenCode Skill, or edit Jenkinsfiles and matching Shared Library Groovy sources through the LSP in VS Code/Neovim. MCP is an optional structured adapter for compatible agents. All consumers use one selected, already-built Knowledge Package; none contacts Jenkins or remote Git, accesses collection credentials, invokes Builder, refreshes data, or mutates the package. The LSP may read local Git configuration to verify that an open Groovy file belongs to a pinned Shared Library snapshot.
+2. **Developer and agent workflows:** developers use the unified CLI through the portable OpenCode Skill, or edit Jenkinsfiles and matching Shared Library Groovy sources through the LSP in VS Code/Neovim. MCP is an optional structured adapter for compatible agents. All consumers use one selected, already-built Knowledge Package; none contacts Jenkins or remote Git, accesses collection credentials, invokes Builder, refreshes data, or mutates the package. The LSP may read local Git configuration to verify that an open Groovy file belongs to a pinned Shared Library snapshot.
 
 The **Knowledge Package** is the versioned handoff between these stages: manifest, catalog, pinned Shared Library source payloads, provenance, outcomes, and checksums. The **Catalog** remains the canonical symbol/API contract. Profiles select the exact controller snapshot and library revisions included in a package. Groovy stubs, MCP resources, editor completions, and documentation are derived from package evidence; they are not the source of truth.
 
@@ -110,18 +110,18 @@ SOURCE_DATE_EPOCH=0 cargo --locked run -p knowledge-builder -- build profiles/fi
 
 The output contains `catalog.json`, `manifest.json`, and (when configured Shared Libraries are collected) pinned source payloads under `sources/`. Profiles may set `collectionProfile: quick|standard|deep` (default `quick`). The manifest records package/catalog schema versions, profile identity, build timestamp, source revisions, source provenance, tool version, SHA-256 checksums for the catalog and every source payload, and explicit package-level/per-source collection outcomes. Optional-source failures preserve successful data and mark the package partial; mandatory controller metadata failure aborts the build. The `checksums` object covers every declared payload; `manifest.json` is not self-checksummed. Runtime verifies every declared file before parsing the catalog and rejects missing files, invalid digests, duplicate entries, unsafe paths, and symbolic links. Set `SOURCE_DATE_EPOCH=0` for a stable timestamp and byte-identical fixture package output. See [Builder documentation](crates/knowledge-builder/README.md) for live collection and credential requirements.
 
-## Read-only Runtime CLI
+## Read-only unified CLI
 
 A package directory contains `manifest.json`, the catalog file named by its `catalog` field (currently `catalog.json`), and any pinned Shared Library source payloads declared by `manifest.sourceFiles`. Runtime embeds the manifest and catalog schemas in the executable, verifies every file listed in `manifest.checksums` with SHA-256 before parsing the catalog, and rejects packages with missing or mismatched files, malformed or duplicate checksum entries, unsafe paths, or symbolic links. Schema loading and package validation are independent of the process working directory. It performs no Jenkins, Git, or network access.
 
 ```sh
-cargo --locked run -p jenkins-runtime -- --package target/fixture-package search deploy
-cargo --locked run -p jenkins-runtime -- --package target/fixture-package --profile fixture list --kind step
-cargo --locked run -p jenkins-runtime -- --package target/fixture-package get deployApp
-cargo --locked run -p jenkins-runtime -- --package target/fixture-package examples deployApp
-cargo --locked run -p jenkins-runtime -- --package target/fixture-package step sh
-cargo --locked run -p jenkins-runtime -- --package target/fixture-package source-files --source platform-lib
-cargo --locked run -p jenkins-runtime -- --package target/fixture-package symbol-source platform-lib:deployApp
+cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package search deploy
+cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package --profile fixture list --kind step
+cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package get deployApp
+cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package examples deployApp
+cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package step sh
+cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package source-files --source platform-lib
+cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package symbol-source platform-lib:deployApp
 ```
 
 The optional `--profile` must match the package manifest; selecting another profile requires selecting its package explicitly. Results include the source snapshot, profile, and confidence.
@@ -177,7 +177,7 @@ It contains no Git client, Rust toolchain, Builder, or Jenkins credentials.
 
 ## Local Jenkins 2.356 demo
 
-An optional Docker Compose environment starts an isolated Jenkins 2.356/Java 17 controller with the exact plugin lock used by the live compatibility test. It builds a local Knowledge Package, exposes the Runtime CLI, optional MCP, and LSP, and verifies the VS Code extension against a pinned Shared Library. It does not connect to a production Jenkins controller. See [the local demo guide](demo/README.md).
+An optional Docker Compose environment starts an isolated Jenkins 2.356/Java 17 controller with the exact plugin lock used by the live compatibility test. It builds a local Knowledge Package, exposes the unified CLI, optional MCP, and LSP, and verifies the VS Code extension against a pinned Shared Library. It does not connect to a production Jenkins controller. See [the local demo guide](demo/README.md).
 
 ## VS Code integration
 
@@ -190,7 +190,7 @@ Install the VSIX through **Extensions: Install from VSIX...**, then configure `j
 
 There are two ways to get a package; both use the same format and the same offline Runtime:
 
-- **Start without Jenkins:** download a versioned Jenkins 2.356 / Java 17 reference package and the matching Linux x86_64 or Windows x86_64 tool bundle from the [GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases), verify their SHA-256 assets, then use the Skill + Runtime CLI or configure an editor. Install the separate platform-independent VSIX for VS Code; MCP is optional.
+- **Start without Jenkins:** download a versioned Jenkins 2.356 / Java 17 reference package and the matching Linux x86_64 or Windows x86_64 tool bundle from the [GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases), verify their SHA-256 assets, then use the Skill + unified CLI or configure an editor. Install the separate platform-independent VSIX for VS Code; MCP is optional.
 - **Use your own Jenkins:** an administrator runs Builder against the actual controller, Java runtime, plugin inventory, and configured Shared Libraries. Developers then consume that custom package locally; they do not need Builder credentials.
 
 The [package lifecycle guide](docs/prebuilt-packages.md) explains both paths, exact commands, manifest and compatibility-report interpretation, and how reference packages are updated. The [local Jenkins demo](demo/README.md) is a separate disposable Builder example, not a prerequisite for the prebuilt path.
