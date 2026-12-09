@@ -114,4 +114,4 @@ The `jk` alias is included in each script. Restart the shell or reload its compl
 
 ## Migration
 
-The old standalone executables and their argument forms are retained. The unified namespace interface is additive; existing editor integrations should continue to invoke `jenkins-lsp` directly. No formatter command is exposed because the repository does not currently provide a Groovy formatter.
+The standalone Runtime CLI has been removed. Use `jenkins-knowledge runtime ...` (or its `jk` alias) for package queries; the former standalone Runtime command and argument forms are not supported. The separate `jenkins-lsp` and optional `jenkins-mcp` executables remain protocol adapters, not legacy Runtime CLI entry points. No formatter command is exposed because the repository does not currently provide a Groovy formatter.
