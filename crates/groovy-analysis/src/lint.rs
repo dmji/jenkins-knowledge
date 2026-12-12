@@ -101,7 +101,10 @@ fn unused_import_diagnostics(model: &SemanticModel) -> Vec<LintDiagnostic> {
         let used = if import.is_static {
             model.references.iter().any(|reference| {
                 reference.name == import.name
-                    && matches!(reference.kind, ReferenceKind::Variable | ReferenceKind::MethodCall)
+                    && matches!(
+                        reference.kind,
+                        ReferenceKind::Variable | ReferenceKind::MethodCall
+                    )
             })
         } else {
             let Some(import_symbol) = import_symbol else {
@@ -841,9 +844,8 @@ mod tests {
 
     #[test]
     fn skips_regular_and_static_wildcard_imports() {
-        let diagnostics = lint_source(
-            "import java.util.*\nimport static demo.Util.*\nclass Demo {}\n",
-        );
+        let diagnostics =
+            lint_source("import java.util.*\nimport static demo.Util.*\nclass Demo {}\n");
         assert!(!diagnostics
             .iter()
             .any(|item| item.rule_id == "groovy/unused-import"));
