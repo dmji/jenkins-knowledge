@@ -14,7 +14,8 @@ test -s "$OUT/deep/catalog.json"
 test -s "$OUT/deep/manifest.json"
 test -x "$BUILDER"
 
-cargo build --locked --release -p jenkins-runtime --bin jenkins-knowledge -p jenkins-lsp
+cargo build --locked --release -p jenkins-runtime --bin jenkins-knowledge
+cargo build --locked --release -p jenkins-lsp
 rm -rf "$PRIMARY" "$ALTERNATE"
 "$BUILDER" build crates/jenkins-contract-tests/tests/fixtures/primary/profile.yml "$PRIMARY"
 "$BUILDER" build crates/jenkins-contract-tests/tests/fixtures/alternate/profile.yml "$ALTERNATE"
