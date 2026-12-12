@@ -4056,6 +4056,7 @@ fn main() {
 }
 
 pub fn serve() -> Result<(), Box<dyn Error>> {
+    eprintln!("Jenkins Knowledge LSP v{} started; waiting for client initialization (stdio)", env!("CARGO_PKG_VERSION"));
     let (connection, io_threads) = Connection::stdio();
     let (initialize_id, initialization) = connection.initialize_start()?;
     connection.initialize_finish(initialize_id, json!({
