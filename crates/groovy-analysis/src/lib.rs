@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use groovy_syntax::{GroovyDocument, PositionEncoding, SyntaxNode, SyntaxRange};
 
 pub mod closure;
+pub mod lint;
 pub mod gdk;
 pub mod java_classpath;
 pub mod knowledge_package;
