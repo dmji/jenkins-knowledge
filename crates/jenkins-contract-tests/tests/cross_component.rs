@@ -138,6 +138,7 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
     );
     let initialized = lsp_response(&mut reader, 1);
     assert!(initialized["result"]["capabilities"]["hoverProvider"] == true);
+    assert!(initialized["result"]["capabilities"]["documentFormattingProvider"] == true);
     assert!(
         initialized["result"]["capabilities"]["signatureHelpProvider"]["triggerCharacters"]
             .as_array()
@@ -209,6 +210,27 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
             }}
         }),
     );
+    lsp_write(
+        &mut writer,
+        &json!({
+            "jsonrpc":"2.0",
+            "id":11,
+            "method":"textDocument/formatting",
+            "params":{"textDocument":{"uri":ordinary_uri},"options":{"tabSize":4,"insertSpaces":true}}
+        }),
+    );
+    let (formatting, notifications) = lsp_response_with_notifications(&mut reader, 11);
+    assert!(!formatting["result"].as_array().unwrap().is_empty());
+    let ordinary_diagnostics = notifications
+        .iter()
+        .filter(|message| message["method"] == "textDocument/publishDiagnostics")
+        .flat_map(|message| message["params"]["diagnostics"].as_array().into_iter().flatten())
+        .collect::<Vec<_>>();
+    assert!(ordinary_diagnostics.iter().any(|diagnostic| diagnostic["code"] == "groovy/unused-local"));
+    assert!(!ordinary_diagnostics.iter().any(|diagnostic| {
+        diagnostic["code"].as_str().is_some_and(|code| code.starts_with("jenkins."))
+    }));
+
     lsp_write(
         &mut writer,
         &json!({
