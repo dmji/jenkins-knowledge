@@ -4093,7 +4093,7 @@ mod tests {
 
     fn fixture_package(profile: &str, extra_symbols: Vec<Value>) -> std::path::PathBuf {
         let package = std::env::temp_dir().join(format!(
-            "jenkins-lsp-test-{}-{}",
+            "jenkins-knowledge-lsp-test-{}-{}",
             std::process::id(),
             NEXT_PACKAGE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
