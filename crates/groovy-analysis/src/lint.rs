@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use crate::{ReferenceAccess, SemanticModel, SymbolKind};
+use crate::{ReferenceAccess, ReferenceKind, SemanticModel, SymbolKind};
 use groovy_syntax::{GroovyDocument, SyntaxNode, SyntaxRange};
 
 /// Severity of one lint finding.
