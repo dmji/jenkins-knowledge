@@ -299,7 +299,6 @@ fn runtime_command_help(command: &str) -> Result<(), String> {
     Ok(())
 }
 
-
 fn dispatch_format(args: &[String]) -> Result<u8, String> {
     if args.is_empty() || args == ["--help"] || args == ["-h"] {
         println!("Usage: jenkins-knowledge format <FILE> [--write] [--indent N] [--tabs] [--crlf]\n\nFormat Groovy source and write the result to stdout. Use --write to replace the input file.");
