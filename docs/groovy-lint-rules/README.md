@@ -18,8 +18,9 @@ The upstream index groups rules into Basic, Braces, Comments, Concurrency, Conve
 - [Formatting, convention, and naming rules](style.md) — formatter responsibilities and configurable style policy.
 - [Jenkins CPS rules](jenkins-cps.md) — Jenkins-specific continuation-passing and serialization constraints.
 - [Security, concurrency, and exception rules](risk-rules.md) — risky APIs, synchronization, and exception-handling patterns.
+- [Design, Groovyism, logging, and complexity rules](design-groovyism.md) — design smells, Groovy idioms, logging conventions, and source metrics.
 
-The first documentation pass covers the high-value source-analysis groups and explicitly separates Jenkins CPS from general Groovy semantics. The remaining catalog work is lower-priority or depends on external framework/metric inputs.\n\nRemaining upstream groups to assess: Braces (covered by formatting), Comments, Design, DRY, Enhanced, Generic, Grails, Groovyism, JDBC, JUnit/Spock, Logging, Serialization, Size/Complexity, and Unnecessary. Some are framework-specific, depend on bytecode/coverage/classpath, or need further rule-by-rule review before an implementation commitment.
+The first documentation pass covers the high-value source-analysis groups and explicitly separates Jenkins CPS from general Groovy semantics. The remaining catalog work is lower-priority or depends on external framework/metric inputs.\n\nRemaining upstream groups to assess: Braces (covered by formatting), Comments, Generic, Grails, JDBC, JUnit/Spock, Serialization, and Unnecessary. Framework-specific and external-metric rules will be classified separately. Some are framework-specific, depend on bytecode/coverage/classpath, or need further rule-by-rule review before an implementation commitment.
 
 ## Classification vocabulary
 
