@@ -111,14 +111,14 @@ fn duplicate_switch_case_diagnostics(document: &GroovyDocument) -> Vec<LintDiagn
     let mut diagnostics = Vec::new();
     for switch_index in 0..nodes.len() {
         if nodes[switch_index].kind != "switch_block" { continue; }
-        let mut seen: HashMap<String, SyntaxRange> = HashMap::new();
+        let mut seen = HashSet::new();
         for case_index in &nodes[switch_index].children {
             let case = &nodes[*case_index];
             if !matches!(case.kind.as_str(), "switch_case" | "switch_arrow_case") { continue; }
             let Some(value_index) = field_child(case, &nodes, "value") else { continue; };
             let value = &nodes[value_index];
             let Some(identity) = literal_identity(document.source(), value) else { continue; };
-            if seen.contains_key(&identity) {
+            if !seen.insert(identity) {
                 diagnostics.push(LintDiagnostic {
                     rule_id: "groovy/duplicate-switch-case",
                     severity: LintSeverity::Warning,
