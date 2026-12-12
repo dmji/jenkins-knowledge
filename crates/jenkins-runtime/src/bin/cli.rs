@@ -731,6 +731,28 @@ mod tests {
     }
 
     #[test]
+    fn format_command_only_rewrites_with_explicit_write_flag() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Jenkinsfile");
+        fs::write(&path, "pipeline{agent any}").unwrap();
+        let path = path.to_string_lossy().into_owned();
+
+        assert_eq!(dispatch_format(&[path.clone()]).unwrap(), 0);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "pipeline{agent any}");
+        assert_eq!(dispatch_format(&[path.clone(), "--write".into()]).unwrap(), 0);
+        assert_ne!(fs::read_to_string(&path).unwrap(), "pipeline{agent any}");
+    }
+
+    #[test]
+    fn lint_command_returns_one_when_findings_exist() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Unused.groovy");
+        fs::write(&path, "def unused = 1").unwrap();
+        let path = path.to_string_lossy().into_owned();
+        assert_eq!(dispatch_lint(&[path]).unwrap(), 1);
+    }
+
+    #[test]
     fn all_runtime_commands_have_help_descriptions() {
         assert!(RUNTIME_COMMANDS
             .iter()
