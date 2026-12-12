@@ -6,7 +6,7 @@ title: Neovim integration
 
 The concise editor-facing installation and configuration entry point is [editors/neovim/README.md](../editors/neovim/README.md). This page retains the detailed setup walkthrough and manual acceptance checklist.
 
-Jenkins Knowledge provides a small Lua setup module for the unified `jenkins-knowledge` executable. The module configures the native Neovim LSP client; it does not implement catalog lookup in Lua. The LSP reads a local Knowledge Package and does not connect to Jenkins.
+Jenkins Knowledge provides a small Lua setup module for the unified `jenkins-knowledge` executable. The module configures the native Neovim LSP client; opening a matching Groovy buffer makes Neovim start `jenkins-knowledge lsp start` automatically. Do not start the server manually. The module does not implement catalog lookup in Lua. The LSP reads a local Knowledge Package and does not connect to Jenkins.
 
 ## Prerequisites
 
