@@ -55,7 +55,7 @@ return {
     config = function(plugin)
       vim.opt.rtp:prepend(plugin.dir .. "/editors/neovim")
       require("jenkins_knowledge").setup({
-        server_path = "/opt/jenkins-knowledge/bin/jenkins-lsp",
+        server_path = "/opt/jenkins-knowledge/bin/jenkins-knowledge",
         package_path = "/srv/jenkins-knowledge/production-pipelines",
         profile = "production-pipelines",
       })
@@ -87,7 +87,7 @@ Open an unrelated `.groovy` file and confirm that the LSP client may attach but 
 
 ## Troubleshooting
 
-- **No client starts:** run `jenkins-lsp` from a terminal to verify that the executable can start; check `server_path` and execute permissions.
+- **No client starts:** run `jenkins-knowledge lsp start` from a terminal to verify that the executable can start; check `server_path` and execute permissions.
 - **Package cannot be opened:** confirm that `package_path` is an absolute path to a built package directory containing `manifest.json`.
 - **Profile mismatch:** remove the optional `profile` setting or set it to the exact package profile.
 - **No completion or hover in a Groovy source file:** confirm its canonical path is listed in `manifest.sourceFiles`, its repository-relative path matches the entry, and a local Git remote matches the recorded repository URL. Confirm the selected package contains the requested symbol.
