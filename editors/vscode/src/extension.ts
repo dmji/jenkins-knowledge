@@ -19,7 +19,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
 
     const defaultServerPath = process.platform === 'win32' ? 'jenkins-knowledge.exe' : 'jenkins-knowledge';
-    const serverPath = configuration.get<string>('serverPath', defaultServerPath);
+    const serverPath = configuration.get<string>('serverPath', '') || defaultServerPath;
     const serverOptions: ServerOptions = {
         command: serverPath,
         args: ['lsp', 'start'],
