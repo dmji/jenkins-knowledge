@@ -1,0 +1,10 @@
+[package]
+name = "jenkins-knowledge"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+jenkins-lsp = { path = "../jenkins-lsp" }
+jenkins-runtime = { path = "../jenkins-runtime" }
+serde_json = "1"
