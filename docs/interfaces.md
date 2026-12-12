@@ -4,7 +4,7 @@ title: AI agent and IDE interfaces
 
 # AI agent and IDE workflows over one Knowledge Package
 
-Neovim users can follow the dedicated [Neovim 0.12.6 and LazyVim setup guide]({{ '/neovim.html' | relative_url }}). It uses the same `jenkins-lsp` server as VS Code.
+Neovim users can follow the dedicated [Neovim 0.12.6 and LazyVim setup guide]({{ '/neovim.html' | relative_url }}). It uses the same `jenkins-knowledge lsp start` command as VS Code.
 
 Jenkins Knowledge has two complementary user workflows over one selected Knowledge Package:
 
@@ -30,7 +30,7 @@ Skill + CLI, LSP, and MCP read the same package and preserve its profile, source
 
 ## LSP: editor assistance for Jenkinsfiles and Shared Library sources
 
-The LSP executable is jenkins-lsp. It communicates using LSP framing over stdin/stdout and receives the package selection in the LSP initialize options; it does not accept a --package command-line flag.
+The LSP server is embedded in `jenkins-knowledge` and starts with `jenkins-knowledge lsp start`. It communicates using LSP framing over stdin/stdout and receives the package selection in the LSP initialize options; it does not accept a --package command-line flag.
 
 ### Supported editor features
 
@@ -82,7 +82,7 @@ Configure the extension in the workspace settings:
 
 ~~~json
 {
-  "jenkinsKnowledge.serverPath": "/opt/jenkins-knowledge/tools/bin/jenkins-lsp",
+  "jenkinsKnowledge.serverPath": "/opt/jenkins-knowledge/tools/bin/jenkins-knowledge",
   "jenkinsKnowledge.packagePath": "/srv/jenkins-knowledge/production-pipelines",
   "jenkinsKnowledge.profile": "production-pipelines",
   "files.associations": {
@@ -93,7 +93,7 @@ Configure the extension in the workspace settings:
 }
 ~~~
 
-- serverPath points to the jenkins-lsp executable (or a command available on PATH).
+- serverPath points to the jenkins-knowledge executable (or a command available on PATH).
 - packagePath is an absolute path or a path relative to the workspace root. It must point to a built package directory containing manifest.json.
 - profile is optional; when set, it must exactly match the profile recorded in the package manifest.
 - The extension passes packagePath, profile, and workspaceRoot to the LSP during initialization. It does not start Builder.
