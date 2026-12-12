@@ -3,8 +3,10 @@
 //! Rules are based only on parser and semantic evidence. Dynamic or unresolved
 //! references are not treated as certain errors.
 
+use std::collections::HashMap;
+
 use crate::{ReferenceAccess, SemanticModel, SymbolKind};
-use groovy_syntax::{GroovyDocument, SyntaxRange};
+use groovy_syntax::{GroovyDocument, SyntaxNode, SyntaxRange};
 
 /// Severity of one lint finding.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -66,6 +68,9 @@ pub fn lint(document: &GroovyDocument) -> Vec<LintDiagnostic> {
         }
     }
 
+    diagnostics.extend(duplicate_map_key_diagnostics(document));
+    diagnostics.extend(duplicate_switch_case_diagnostics(document));
+
     diagnostics.sort_by(|left, right| {
         left.range
             .bytes
@@ -74,6 +79,72 @@ pub fn lint(document: &GroovyDocument) -> Vec<LintDiagnostic> {
             .then_with(|| left.rule_id.cmp(right.rule_id))
     });
     diagnostics
+}
+
+fn duplicate_map_key_diagnostics(document: &GroovyDocument) -> Vec<LintDiagnostic> {
+    let nodes = document.nodes();
+    let mut diagnostics = Vec::new();
+    for map_index in 0..nodes.len() {
+        if nodes[map_index].kind != "map_literal" { continue; }
+        let mut seen: HashMap<String, SyntaxRange> = HashMap::new();
+        for entry_index in &nodes[map_index].children {
+            let entry = &nodes[*entry_index];
+            if entry.kind != "map_entry" { continue; }
+            let Some(key_index) = field_child(entry, &nodes, "key") else { continue; };
+            let key = &nodes[key_index];
+            let Some(identity) = literal_identity(document.source(), key) else { continue; };
+            if seen.contains_key(&identity) {
+                diagnostics.push(LintDiagnostic {
+                    rule_id: "groovy/duplicate-map-key",
+                    severity: LintSeverity::Warning,
+                    message: "map literal contains a duplicate constant key".into(),
+                    range: key.range.clone(),
+                });
+            } else { seen.insert(identity, key.range.clone()); }
+        }
+    }
+    diagnostics
+}
+
+fn duplicate_switch_case_diagnostics(document: &GroovyDocument) -> Vec<LintDiagnostic> {
+    let nodes = document.nodes();
+    let mut diagnostics = Vec::new();
+    for switch_index in 0..nodes.len() {
+        if nodes[switch_index].kind != "switch_block" { continue; }
+        let mut seen: HashMap<String, SyntaxRange> = HashMap::new();
+        for case_index in &nodes[switch_index].children {
+            let case = &nodes[*case_index];
+            if !matches!(case.kind.as_str(), "switch_case" | "switch_arrow_case") { continue; }
+            let Some(value_index) = field_child(case, &nodes, "value") else { continue; };
+            let value = &nodes[value_index];
+            let Some(identity) = literal_identity(document.source(), value) else { continue; };
+            if seen.contains_key(&identity) {
+                diagnostics.push(LintDiagnostic {
+                    rule_id: "groovy/duplicate-switch-case",
+                    severity: LintSeverity::Warning,
+                    message: "switch contains a duplicate constant case label".into(),
+                    range: value.range.clone(),
+                });
+            } else { seen.insert(identity, value.range.clone()); }
+        }
+    }
+    diagnostics
+}
+
+fn field_child(parent: &SyntaxNode, nodes: &[SyntaxNode], field: &str) -> Option<usize> {
+    parent.children.iter().copied().find(|index| nodes[*index].field_name.as_deref() == Some(field))
+}
+
+// Compare source spellings only; Groovy coercion and numeric suffix equivalence require evaluation.
+fn literal_identity(source: &str, node: &SyntaxNode) -> Option<String> {
+    let text = source.get(node.range.bytes.clone())?;
+    match node.kind.as_str() {
+        "number_literal" => Some(format!("number:{text}")),
+        "boolean_literal" => Some(format!("boolean:{text}")),
+        "null_literal" => Some("null".into()),
+        "string_literal" if text.starts_with('\'') && text.ends_with('\'') => Some(format!("string:{text}")),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -131,5 +202,43 @@ mod tests {
         assert!(diagnostics
             .windows(2)
             .all(|pair| { pair[0].range.bytes.start <= pair[1].range.bytes.start }));
+    }
+    #[test]
+    fn reports_duplicate_literal_map_keys() {
+        let diagnostics = lint_source("def values = ['name': 1, 'name': 2, 3: 'a', 3: 'b']\n");
+        assert_eq!(diagnostics.iter().filter(|item| item.rule_id == "groovy/duplicate-map-key").count(), 2);
+    }
+
+    #[test]
+    fn ignores_dynamic_map_keys_and_distinct_literals() {
+        let diagnostics = lint_source("def key = 'name'\ndef values = [(key): 1, (key): 2, 'one': 1, 'two': 2]\n");
+        assert!(!diagnostics.iter().any(|item| item.rule_id == "groovy/duplicate-map-key"));
+    }
+
+    #[test]
+    fn reports_duplicate_switch_case_literals_across_case_styles() {
+        let diagnostics = lint_source("switch (value) { case 'a': break; case 'a' -> break; case 2: break; case 2 -> break }\n");
+        assert_eq!(diagnostics.iter().filter(|item| item.rule_id == "groovy/duplicate-switch-case").count(), 2);
+    }
+
+    #[test]
+    fn does_not_compare_dynamic_switch_labels() {
+        let diagnostics = lint_source("switch (value) { case first: break; case second: break }\n");
+        assert!(!diagnostics.iter().any(|item| item.rule_id == "groovy/duplicate-switch-case"));
+    }
+
+    #[test]
+    fn duplicate_literal_ranges_are_utf16_correct() {
+        let source = "def map = ['é': 1, 'é': 2]\n";
+        let diagnostics = lint_source(source);
+        let duplicate = diagnostics.iter().find(|item| item.rule_id == "groovy/duplicate-map-key").unwrap();
+        assert_eq!(&source[duplicate.range.bytes.clone()], "'é'");
+        assert_eq!(duplicate.range.start.character, 19);
+    }
+
+    #[test]
+    fn suppresses_duplicate_rules_for_parser_recovery_trees() {
+        let diagnostics = lint_source("def map = ['x': 1, 'x':\n");
+        assert!(!diagnostics.iter().any(|item| item.rule_id == "groovy/duplicate-map-key" || item.rule_id == "groovy/duplicate-switch-case"));
     }
 }
