@@ -120,5 +120,6 @@ test('activation wires the selected package to LSP and reloads it through the co
         && item.message.includes('missing-jenkins-knowledge lsp start')
         && item.message.includes('spawn ENOENT')),
     'startup failure must identify the configured executable, command and spawn error');
+    assert.equal(clients[1].stopped, true, 'failed client should be stopped after startup failure');
     await extension.deactivate();
 });
