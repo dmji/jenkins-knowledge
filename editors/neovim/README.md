@@ -53,7 +53,7 @@ return {
 }
 ```
 
-If `jenkins-knowledge` is on `PATH`, omit `server_path`. `package_path` is required and must point to a built package; `profile` is optional and, when supplied, must match the package manifest. Use absolute paths to avoid ambiguity.
+If `jenkins-knowledge` (or `jenkins-knowledge.exe` on Windows) is on `PATH`, omit `server_path`. `package_path` is required and must point to a built package; `profile` is optional and, when supplied, must match the package manifest. Use absolute paths to avoid ambiguity.
 
 ## Capabilities
 
