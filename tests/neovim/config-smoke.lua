@@ -7,16 +7,17 @@ vim.notify = function(message, level)
   table.insert(notifications, { message = message, level = level })
 end
 
+local missing_server = vim.fn.tempname() .. "-missing-jenkins-knowledge"
 local setup = require("jenkins_knowledge").setup
 setup({
-  server_path = "/tmp/jenkins-knowledge",
+  server_path = missing_server,
   package_path = "/tmp/jenkins-knowledge-package",
   profile = "smoke-test",
 })
 
 local config = vim.lsp.config.jenkins_knowledge
 assert(config, "LSP config was not registered")
-assert(config.cmd[1] == "/tmp/jenkins-knowledge", "server executable was not configured")
+assert(config.cmd[1] == missing_server, "server executable was not configured")
 assert(notifications[1].message:match("jenkins%-knowledge"), "missing executable should produce an actionable notification")
 assert(notifications[1].level == vim.log.levels.ERROR, "missing executable should be reported as an error")
 assert(config.cmd[2] == "lsp" and config.cmd[3] == "start", "unified LSP command arguments were not configured")
