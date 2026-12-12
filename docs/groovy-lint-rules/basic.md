@@ -51,13 +51,22 @@ Legend: **Implement** = syntax/local-flow evidence is usually enough; **Contextu
 | `ReturnFromFinallyBlock` | Flag return statements from finally blocks that suppress earlier returns/exceptions. | groovy / syntax | **Implement**; structurally reliable. |
 | `ThrowExceptionFromFinallyBlock` | Flag throws from finally blocks that replace an exception already in flight. | groovy / syntax | **Implement**; structurally reliable. |
 
+## Native implementation status
+
+The first implementation batch adds these conservative diagnostics in `groovy-analysis::lint`:
+
+- `groovy/duplicate-map-key` — duplicate exact literal keys within one map literal.
+- `groovy/duplicate-switch-case` — duplicate exact literal labels within one switch block.
+
+Both rules skip dynamic expressions and parser-recovery trees. Literal identity currently uses exact source spelling; numeric coercion and semantically equivalent alternate spellings are intentionally not inferred.
+
 ## Recommended native rule IDs
 
-These IDs are proposals, not implemented compatibility aliases:
+The remaining IDs below are proposals, not implemented compatibility aliases:
 
 - `groovy/assignment-in-condition`
 - `groovy/duplicate-map-key`
-- `groovy/duplicate-case-label`
+- `groovy/duplicate-switch-case`
 - `groovy/empty-catch`
 - `groovy/dead-code`
 - `groovy/return-from-finally`
