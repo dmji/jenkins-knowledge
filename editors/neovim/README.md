@@ -1,6 +1,6 @@
 # Jenkins Knowledge for Neovim
 
-The Neovim integration is a self-contained Lua plugin under this directory. It configures Neovim's built-in LSP client for the unified `jenkins-knowledge` executable; it does not add a second language server, catalog implementation, or mandatory plugin dependency.
+The Neovim integration is a self-contained Lua plugin under this directory. It configures Neovim's built-in LSP client to start `jenkins-knowledge lsp start` automatically for Groovy buffers; do not start the server manually. It does not add a second language server, catalog implementation, or mandatory plugin dependency.
 
 ## Requirements
 
