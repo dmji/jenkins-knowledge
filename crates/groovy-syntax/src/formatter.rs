@@ -96,9 +96,7 @@ pub fn format_groovy(source: &str, options: &FormatOptions) -> Result<String, St
 
         match text {
             "{" => {
-                if !line_start
-                    && !ends_with_space(&output)
-                    && !matches!(previous, "(" | "[" | ".")
+                if !line_start && !ends_with_space(&output) && !matches!(previous, "(" | "[" | ".")
                 {
                     push_space(&mut output);
                 }
@@ -223,8 +221,7 @@ fn is_control_keyword(value: &str) -> bool {
 fn is_operator(value: &str) -> bool {
     matches!(
         value,
-        "="
-            | "+"
+        "=" | "+"
             | "-"
             | "*"
             | "/"
