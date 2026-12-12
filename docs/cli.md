@@ -5,7 +5,7 @@ The Jenkins Knowledge command-line interface provides one namespace-based entry 
 - `jenkins-knowledge` is the canonical command.
 - `jk` is a short alias with identical behavior.
 
-The command targets are built from the `jenkins-runtime` Cargo package:
+The unified command is built from the `jenkins-knowledge` Cargo package:
 
 ```sh
 cargo build --release --bin jenkins-knowledge -p jenkins-knowledge -p knowledge-builder -p catalog-validator
