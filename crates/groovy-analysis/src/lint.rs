@@ -164,7 +164,7 @@ fn literal_identity(source: &str, node: &SyntaxNode) -> Option<String> {
         "null_literal" => Some("null".into()),
         "string_literal" if text.starts_with('\'') && text.ends_with('\'') => {
             Some(format!("string:{text}"))
-        },
+        }
         _ => None,
     }
 }
@@ -290,8 +290,7 @@ mod tests {
 
     #[test]
     fn reports_duplicate_boolean_and_null_map_keys() {
-        let diagnostics =
-            lint_source("def values = [true: 1, true: 2, null: 3, null: 4]\n");
+        let diagnostics = lint_source("def values = [true: 1, true: 2, null: 3, null: 4]\n");
         assert_eq!(
             diagnostics
                 .iter()
@@ -303,9 +302,8 @@ mod tests {
 
     #[test]
     fn analyzes_nested_map_literals_independently() {
-        let diagnostics = lint_source(
-            "def values = ['outer': ['inner': 1, 'inner': 2], 'outer': [:]]\n",
-        );
+        let diagnostics =
+            lint_source("def values = ['outer': ['inner': 1, 'inner': 2], 'outer': [:]]\n");
         assert_eq!(
             diagnostics
                 .iter()
@@ -314,5 +312,4 @@ mod tests {
             2
         );
     }
-
 }
