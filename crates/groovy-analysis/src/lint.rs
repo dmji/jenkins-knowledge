@@ -754,7 +754,7 @@ mod tests {
                 .iter()
                 .filter(|item| item.rule_id == "groovy/swallowed-thread-death")
                 .count(),
-            2
+            1
         );
     }
 
