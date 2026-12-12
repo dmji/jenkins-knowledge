@@ -20,6 +20,7 @@ The upstream index groups rules into Basic, Braces, Comments, Concurrency, Conve
 - [Security, concurrency, and exception rules](risk-rules.md) — risky APIs, synchronization, and exception-handling patterns.
 - [Design, Groovyism, logging, and complexity rules](design-groovyism.md) — design smells, Groovy idioms, logging conventions, and source metrics.
 - [Generic, comments, serialization, and unnecessary rules](generic-comments-serialization.md) — configurable governance, documentation quality, serialization contracts, and safe simplifications.
+- [Grails, JDBC, JUnit, and Spock rules](framework-rules.md) — framework-specific checks and explicit activation requirements.
 
 The first documentation pass covers the high-value source-analysis groups and explicitly separates Jenkins CPS from general Groovy semantics. The remaining catalog work is lower-priority or depends on external framework/metric inputs.\n\nRemaining upstream groups to assess: Braces (covered by formatting), Comments, Design, DRY, Enhanced, Generic, Grails, Groovyism, JDBC, JUnit/Spock, Logging, Serialization, Size/Complexity, and Unnecessary. Some are framework-specific, depend on bytecode/coverage/classpath, or need further rule-by-rule review before an implementation commitment.
 
