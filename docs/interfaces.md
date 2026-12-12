@@ -261,7 +261,7 @@ OpenCode connects to local MCP servers over stdio. Its current configuration for
 ~~~sh
 npm install -g @opencode/cli
 ~~~
-2. Download the platform tool bundle for Linux x86_64 or Windows x86_64 from the [Jenkins Knowledge Releases](https://github.com/dmji/jenkins-knowledge/releases) page. Each bundle contains knowledge-builder, jenkins-knowledge, jenkins-mcp, jenkins-lsp, and groovy-stubs under bin/.
+2. Download the platform tool bundle for Linux x86_64 or Windows x86_64 from the [Jenkins Knowledge Releases](https://github.com/dmji/jenkins-knowledge/releases) page. Each bundle contains knowledge-builder, jenkins-knowledge, jenkins-mcp, the internal LSP implementation companion, and groovy-stubs under bin/.
 3. Verify the archive's adjacent .sha256 file before extracting it. On Linux use sha256sum -c; on Windows use Get-FileHash as shown below.
 4. Select a Knowledge Package directory containing manifest.json. For a quick demonstration, download the separate reference-package archive from the same release and verify its adjacent checksum. For useful controller-specific answers, an administrator must first build a package from the user's own Jenkins instance and configured Shared Libraries.
 
