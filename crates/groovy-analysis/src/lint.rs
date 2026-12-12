@@ -70,6 +70,7 @@ pub fn lint(document: &GroovyDocument) -> Vec<LintDiagnostic> {
 
     diagnostics.extend(duplicate_map_key_diagnostics(document));
     diagnostics.extend(duplicate_switch_case_diagnostics(document));
+    diagnostics.extend(assignment_in_condition_diagnostics(document));
 
     diagnostics.sort_by(|left, right| {
         left.range
@@ -145,6 +146,50 @@ fn duplicate_switch_case_diagnostics(document: &GroovyDocument) -> Vec<LintDiagn
         }
     }
     diagnostics
+}
+
+fn assignment_in_condition_diagnostics(document: &GroovyDocument) -> Vec<LintDiagnostic> {
+    let nodes = document.nodes();
+    let mut diagnostics = Vec::new();
+    for index in 0..nodes.len() {
+        if !matches!(
+            nodes[index].kind.as_str(),
+            "if_statement" | "while_statement" | "do_while_statement" | "for_statement"
+        ) {
+            continue;
+        }
+        let Some(condition_index) = field_child(&nodes[index], &nodes, "condition") else {
+            continue;
+        };
+        let mut assignments = Vec::new();
+        collect_condition_assignments(condition_index, &nodes, &mut assignments);
+        for assignment_index in assignments {
+            let assignment = &nodes[assignment_index];
+            let Some(operator_index) = field_child(assignment, &nodes, "operator") else {
+                continue;
+            };
+            diagnostics.push(LintDiagnostic {
+                rule_id: "groovy/assignment-in-condition",
+                severity: LintSeverity::Warning,
+                message: "assignment expression used in a control-flow condition".into(),
+                range: nodes[operator_index].range.clone(),
+            });
+        }
+    }
+    diagnostics
+}
+
+fn collect_condition_assignments(index: usize, nodes: &[SyntaxNode], output: &mut Vec<usize>) {
+    let node = &nodes[index];
+    if node.kind == "closure" {
+        return;
+    }
+    if node.kind == "assignment_expression" {
+        output.push(index);
+    }
+    for child in &node.children {
+        collect_condition_assignments(*child, nodes, output);
+    }
 }
 
 fn field_child(parent: &SyntaxNode, nodes: &[SyntaxNode], field: &str) -> Option<usize> {
@@ -311,5 +356,51 @@ mod tests {
                 .count(),
             2
         );
+    }
+    #[test]
+    fn reports_plain_assignment_in_if_and_loop_conditions() {
+        let diagnostics = lint_source(
+            "if (ready = true) {}\nwhile (done = false) {}\ndo {} while (active = true)\nfor (; valid = true;) {}\n",
+        );
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|item| item.rule_id == "groovy/assignment-in-condition")
+                .count(),
+            4
+        );
+    }
+
+    #[test]
+    fn reports_compound_assignment_in_condition() {
+        let diagnostics = lint_source("if (count += 1) {}\n");
+        let diagnostic = diagnostics
+            .iter()
+            .find(|item| item.rule_id == "groovy/assignment-in-condition")
+            .unwrap();
+        assert_eq!(&"if (count += 1) {}"[diagnostic.range.bytes.clone()], "+=");
+    }
+
+    #[test]
+    fn ignores_assignments_outside_condition_slots_and_inside_closures() {
+        let diagnostics = lint_source(
+            "for (index = 0; index < 3; index++) {}\ndef value = (ready = true)\nif ({ ready = true }) {}\n",
+        );
+        assert!(!diagnostics
+            .iter()
+            .any(|item| item.rule_id == "groovy/assignment-in-condition"));
+    }
+
+    #[test]
+    fn assignment_condition_operator_range_uses_utf16_positions() {
+        let source = "// é\nif (ready = true) {}\n";
+        let diagnostics = lint_source(source);
+        let diagnostic = diagnostics
+            .iter()
+            .find(|item| item.rule_id == "groovy/assignment-in-condition")
+            .unwrap();
+        assert_eq!(&source[diagnostic.range.bytes.clone()], "=");
+        assert_eq!(diagnostic.range.start.line, 1);
+        assert_eq!(diagnostic.range.start.character, 10);
     }
 }
