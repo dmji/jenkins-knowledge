@@ -3201,7 +3201,7 @@ fn publish_diagnostics(
     if is_groovy_document_uri(uri) {
         diagnostics.extend(groovy_missing_import_diagnostics(index, uri, text));
         if let Ok(document) = GroovyDocument::new(text, PositionEncoding::Utf16) {
-            diagnostics.extend(groovy_analysis::lint::lint(&document).into_iter().map(|diagnostic| {
+            diagnostics.extend(groovy_analysis::lint::lint(&document).into_iter().filter(|diagnostic| diagnostic.rule_id != "groovy/syntax-error").map(|diagnostic| {
                 let severity = match diagnostic.severity {
                     groovy_analysis::lint::LintSeverity::Error => 1,
                     groovy_analysis::lint::LintSeverity::Warning => 2,
@@ -3834,7 +3834,7 @@ fn handle_request(
         "textDocument/formatting" => {
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let text = documents.get(uri).map(String::as_str).unwrap_or("");
-            if !is_groovy_document_uri(uri) {
+            if !is_groovy_document_uri(uri) || text.len() > 2 * 1024 * 1024 {
                 json!([])
             } else {
                 let tab_size = request.params.pointer("/options/tabSize")
