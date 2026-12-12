@@ -1,8 +1,8 @@
 # Configure the VS Code extension
 
-The repository's VS Code extension is a thin client for the Rust **jenkins-lsp** executable. It uses the Language Server Protocol over stdio and reads a selected local Knowledge Package through Runtime. It does not start Builder, contact Jenkins or remote Git, or run Git operations. For Shared Library Groovy-file scoping, the LSP reads local `.git/config` metadata only.
+The repository's VS Code extension is a thin client for the Rust LSP embedded in **jenkins-knowledge**. It uses the Language Server Protocol over stdio and reads a selected local Knowledge Package through Runtime. It does not start Builder, contact Jenkins or remote Git, or run Git operations. For Shared Library Groovy-file scoping, the LSP reads local `.git/config` metadata only.
 
-Install the platform-independent VS Code extension from a GitHub Release using **Extensions: Install from VSIX...**. The VSIX is shared by all supported platforms and does not include `jenkins-lsp` or a Knowledge Package. Download the matching platform tool bundle and select a valid Knowledge Package (either the reference package or one collected from your own Jenkins). Configure `jenkinsKnowledge.serverPath` to the extracted `jenkins-lsp` executable and `jenkinsKnowledge.packagePath` to the package directory.
+Install the platform-independent VS Code extension from a GitHub Release using **Extensions: Install from VSIX...**. The VSIX is shared by all supported platforms and does not include `jenkins-knowledge` or a Knowledge Package. Download the matching platform tool bundle and select a valid Knowledge Package (either the reference package or one collected from your own Jenkins). Configure `jenkinsKnowledge.serverPath` to the extracted `jenkins-knowledge` executable and `jenkinsKnowledge.packagePath` to the package directory.
 
 To build the extension from source instead, use the following commands:
 
@@ -16,7 +16,7 @@ Configure the workspace:
 
 ~~~json
 {
-  "jenkinsKnowledge.serverPath": "/opt/jenkins-knowledge/tools/bin/jenkins-lsp",
+  "jenkinsKnowledge.serverPath": "/opt/jenkins-knowledge/tools/bin/jenkins-knowledge",
   "jenkinsKnowledge.packagePath": "/srv/jenkins-knowledge/production-pipelines",
   "jenkinsKnowledge.profile": "production-pipelines",
   "files.associations": {
