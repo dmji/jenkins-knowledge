@@ -4,13 +4,13 @@ The Jenkins Knowledge command-line interface provides one namespace-based entry 
 
 - `jenkins-knowledge` is the canonical command.
 
-The command targets are built from the `jenkins-runtime` Cargo package:
+The unified command is built from the `jenkins-knowledge` Cargo package:
 
 ```sh
-cargo build --release --bins -p jenkins-runtime -p jenkins-lsp -p knowledge-builder -p catalog-validator
+cargo build --release -p jenkins-knowledge
 ```
 
-The CLI bundle exposes only `jenkins-knowledge` as the user-facing command. Protocol adapters and build helpers remain separate implementation executables and are invoked by the unified command where required. Runtime queries execute in-process; no standalone Runtime CLI is installed.
+The CLI bundle exposes only `jenkins-knowledge` as the user-facing command. The LSP server is linked into the unified executable; no separate LSP binary is installed. Runtime queries execute in-process; no standalone Runtime CLI is installed.
 
 ## Command overview
 
@@ -58,7 +58,7 @@ jenkins-knowledge config show
 jenkins-knowledge config path
 ```
 
-The standalone `jenkins-runtime` CLI has been removed. Use `jenkins-knowledge runtime ...` for package queries. The Runtime library remains shared by LSP, MCP, and the unified CLI; `jenkins-lsp` remains the editor protocol server.
+The standalone `jenkins-runtime` CLI has been removed. Use `jenkins-knowledge runtime ...` for package queries. The Runtime library remains shared by LSP, MCP, and the unified CLI; the LSP server is embedded in `jenkins-knowledge`.
 
 ## Package discovery and precedence
 
@@ -113,7 +113,7 @@ Restart the shell or reload its completion configuration after installing.
 
 ## Migration
 
-The standalone Runtime CLI has been removed. Use `jenkins-knowledge runtime ...` for package queries; the former standalone Runtime command and argument forms are not supported. The separate `jenkins-lsp` and optional `jenkins-mcp` executables remain protocol adapters, not legacy Runtime CLI entry points. No formatter command is exposed because the repository does not currently provide a Groovy formatter.
+The standalone Runtime CLI has been removed. Use `jenkins-knowledge runtime ...` for package queries; the former standalone Runtime command and argument forms are not supported. The optional `jenkins-mcp` executable remains a protocol adapter, not a legacy Runtime CLI entry point. No formatter command is exposed because the repository does not currently provide a Groovy formatter.
 
 ## Optional local command alias
 
