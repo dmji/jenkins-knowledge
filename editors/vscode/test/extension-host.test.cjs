@@ -6,7 +6,6 @@ const commands = new Map();
 const messages = [];
 let failStart = false;
 const configuration = {
-    serverPath: 'jenkins-knowledge',
     packagePath: './.knowledge',
     profile: 'contract-primary'
 };
@@ -78,7 +77,7 @@ test('activation wires the selected package to LSP and reloads it through the co
     const client = clients[0];
     assert.equal(client.id, 'jenkinsKnowledge');
     assert.equal(client.name, 'Jenkins Knowledge');
-    assert.equal(client.serverOptions.command, 'jenkins-knowledge');
+    assert.equal(client.serverOptions.command, process.platform === 'win32' ? 'jenkins-knowledge.exe' : 'jenkins-knowledge');
     assert.deepEqual(client.serverOptions.args, ['lsp', 'start']);
     assert.equal(client.serverOptions.options.cwd, '/workspace');
     assert.deepEqual(client.clientOptions.documentSelector, [
