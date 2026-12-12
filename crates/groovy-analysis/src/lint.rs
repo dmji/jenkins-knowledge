@@ -254,7 +254,10 @@ fn unreachable_statement_diagnostics(document: &GroovyDocument) -> Vec<LintDiagn
 }
 
 fn is_unconditional_exit(kind: &str) -> bool {
-    matches!(kind, "return_statement" | "throw_statement" | "break_statement" | "continue_statement")
+    matches!(
+        kind,
+        "return_statement" | "throw_statement" | "break_statement" | "continue_statement"
+    )
 }
 
 fn is_comment_node(kind: &str) -> bool {
