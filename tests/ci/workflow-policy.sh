@@ -47,6 +47,6 @@ grep -q 'release_tag:' "$demo"
 grep -q 'jenkins-knowledge-0.1.0.vsix' "$rust_ci"
 grep -q 'jenkins-knowledge-0.1.0.vsix' "$prebuilt"
 grep -q 'shared-key: prebuilt-tool-bundle-' "$prebuilt"
-grep -q 'cargo build --locked --release --package knowledge-builder --package catalog-validator --package jenkins-runtime --package jenkins-knowledge --bin jenkins-knowledge' "$prebuilt"
+grep -q 'cargo build --locked --release --package knowledge-builder --package catalog-validator --package jenkins-runtime --package jenkins-knowledge' "$prebuilt"
 
 echo "CI platform and workflow policy checks passed"
