@@ -6,6 +6,7 @@ members = [
     "crates/groovy-syntax",
     "crates/jenkins-gdsl-collector",
     "crates/jenkins-lsp",
+    "crates/jenkins-knowledge",
     "crates/jenkins-contract-tests",
     "crates/jenkins-runtime",
     "crates/knowledge-builder",

@@ -4,7 +4,7 @@ use groovy_syntax::{position_to_byte, GroovyDocument, PositionEncoding, SyntaxNo
 use jenkins_runtime::{Runtime, SearchOptions, MAX_SEARCH_OFFSET, MAX_SEARCH_RESULTS};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde_json::{json, Value};
-use std::{collections::{HashMap, HashSet}, error::Error, fs, path::{Path, PathBuf}, process, sync::{atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver}, Arc, Mutex}, thread::{self, JoinHandle}, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{collections::{HashMap, HashSet}, error::Error, fs, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver}, Arc, Mutex}, thread::{self, JoinHandle}, time::{Duration, SystemTime, UNIX_EPOCH}};
 
 fn log(connection: &Connection, message: impl Into<String>, kind: i64) {
     let notification = Notification::new(
@@ -4048,13 +4048,6 @@ fn handle_request(
     Ok(())
 }
 
-fn main() {
-    if let Err(error) = serve() {
-        eprintln!("jenkins-lsp: {error}");
-        process::exit(1);
-    }
-}
-
 pub fn serve() -> Result<(), Box<dyn Error>> {
     let (connection, io_threads) = Connection::stdio();
     let (initialize_id, initialization) = connection.initialize_start()?;
@@ -4100,7 +4093,7 @@ mod tests {
     fn fixture_package(profile: &str, extra_symbols: Vec<Value>) -> std::path::PathBuf {
         let package = std::env::temp_dir().join(format!(
             "jenkins-lsp-test-{}-{}",
-            process::id(),
+            std::process::id(),
             NEXT_PACKAGE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         let _ = fs::remove_dir_all(&package);

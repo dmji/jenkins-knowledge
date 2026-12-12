@@ -5,7 +5,7 @@ const Module = require('node:module');
 const commands = new Map();
 const messages = [];
 const configuration = {
-    serverPath: 'jenkins-lsp',
+    serverPath: 'jenkins-knowledge',
     packagePath: './.knowledge',
     profile: 'contract-primary'
 };
@@ -30,6 +30,7 @@ const vscode = {
 };
 
 const clients = [];
+let startError;
 class FakeLanguageClient {
     constructor(id, name, serverOptions, clientOptions) {
         this.id = id;
@@ -43,6 +44,7 @@ class FakeLanguageClient {
     }
 
     async start() {
+        if (startError) throw startError;
         this.started = true;
     }
 
@@ -76,8 +78,8 @@ test('activation wires the selected package to LSP and reloads it through the co
     const client = clients[0];
     assert.equal(client.id, 'jenkinsKnowledge');
     assert.equal(client.name, 'Jenkins Knowledge');
-    assert.equal(client.serverOptions.command, 'jenkins-lsp');
-    assert.deepEqual(client.serverOptions.args, []);
+    assert.equal(client.serverOptions.command, 'jenkins-knowledge');
+    assert.deepEqual(client.serverOptions.args, ['lsp', 'start']);
     assert.equal(client.serverOptions.options.cwd, '/workspace');
     assert.deepEqual(client.clientOptions.documentSelector, [
         { scheme: 'file', language: 'groovy' }
@@ -111,4 +113,19 @@ test('activation wires the selected package to LSP and reloads it through the co
 
     await extension.deactivate();
     assert.equal(client.stopped, true);
+});
+
+
+test('activation reports a useful error when the unified LSP process cannot start', async () => {
+    startError = new Error('spawn jenkins-knowledge ENOENT');
+    const context = { subscriptions: [] };
+    await extension.activate(context);
+    startError = undefined;
+
+    assert.ok(messages.some(item =>
+        item.level === 'error' &&
+        item.message.includes("'jenkins-knowledge lsp start'") &&
+        item.message.includes('spawn jenkins-knowledge ENOENT')
+    ));
+    assert.equal(context.subscriptions.length, 0);
 });

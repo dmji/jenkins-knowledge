@@ -65,7 +65,7 @@ Inspected upstream `main` at the time of this spike (crate manifest version 0.7.
 
 The workspace uses Rust 1.100.0 and edition 2021 for its current crates. The candidate grammar requires Rust 1.90 and edition 2024, so the repository toolchain is new enough. The parser crate's own dev tests use Tree-sitter 0.27; pin a compatible Tree-sitter runtime version when adding it to the workspace and verify API compatibility in the integration PR.
 
-The current `jenkins-lsp` depends on `jenkins-runtime` and implements Jenkins-specific completion, hover, definition, and signature help in one LSP binary. The parser should be introduced behind a small internal Groovy frontend module/crate; it must not replace Jenkins-specific symbol sources or the Knowledge Package model.
+The current LSP library depends on `jenkins-runtime` and implements Jenkins-specific completion, hover, definition, and signature help in one LSP binary. The parser should be introduced behind a small internal Groovy frontend module/crate; it must not replace Jenkins-specific symbol sources or the Knowledge Package model.
 
 ## Fixture coverage
 

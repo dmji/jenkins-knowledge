@@ -1,7 +1,7 @@
 local M = {}
 
 ---@class JenkinsKnowledgeOptions
----@field server_path? string Path or executable name for jenkins-lsp
+---@field server_path? string Path or executable name for jenkins-knowledge
 ---@field package_path string Absolute path to a built Knowledge Package directory
 ---@field profile? string Expected package profile
 
@@ -20,10 +20,32 @@ function M.setup(opts)
   })
 
   local package_path = vim.fn.fnamemodify(opts.package_path, ":p")
-  local server_path = opts.server_path or "jenkins-lsp"
+  local server_path = opts.server_path or "jenkins-knowledge"
+  local executable = vim.fn.exepath(server_path)
+  if executable == "" then
+    vim.notify(
+      ("Jenkins Knowledge LSP executable not found: %s. Install jenkins-knowledge or set server_path."):format(server_path),
+      vim.log.levels.ERROR
+    )
+    return
+  end
 
   vim.lsp.config("jenkins_knowledge", {
-    cmd = { server_path },
+    cmd = { executable, "lsp", "start" },
+    on_error = function(_, err)
+      vim.notify(
+        ("Jenkins Knowledge LSP process failed (%s): %s"):format(executable, tostring(err)),
+        vim.log.levels.ERROR
+      )
+    end,
+    on_exit = function(code, signal)
+      if code ~= 0 or signal ~= 0 then
+        vim.notify(
+          ("Jenkins Knowledge LSP exited unexpectedly (%s): exit code %d, signal %d"):format(executable, code, signal),
+          vim.log.levels.ERROR
+        )
+      end
+    end,
     filetypes = { "groovy" },
     init_options = {
       packagePath = package_path,

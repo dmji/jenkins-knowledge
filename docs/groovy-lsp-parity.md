@@ -15,7 +15,7 @@ Fixtures cover completion, hover, definition, type definition, references, renam
 From the repository root:
 
 ```sh
-cargo test --locked -p jenkins-lsp groovy_lsp_parity_corpus_asserts_capability_expectations -- --nocapture
+cargo test --locked -p jenkins-knowledge groovy_lsp_parity_corpus_asserts_capability_expectations -- --nocapture
 ```
 
 The normal `sh scripts/validate.sh` workflow runs this test as part of the workspace test suite, so pull requests receive the same deterministic checks in CI.
