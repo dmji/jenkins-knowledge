@@ -157,7 +157,7 @@ fn print_root_help(mode: ColorMode) {
     println!("Read-only Jenkins Pipeline knowledge for developers and tools.");
     println!();
     println!(
-        "Usage: jenkins-knowledge [--color auto|always|never] <namespace> <command> [options]"
+        "Usage: jenkins-knowledge [--color auto|always|never] <command> [arguments] [options]"
     );
     println!();
     println!("{}", paint("Namespaces:", "1", color));
