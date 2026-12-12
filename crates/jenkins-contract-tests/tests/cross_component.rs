@@ -919,7 +919,10 @@ fn product_crate_graph_preserves_builder_server_boundary() {
             "LSP adapter must delegate to Runtime, not depend on {forbidden}"
         );
     }
-    assert!(binaries(lsp).is_empty(), "LSP library must not produce a standalone executable");
+    assert!(
+        binaries(lsp).is_empty(),
+        "LSP library must not produce a standalone executable"
+    );
 
     let contract_tests = package("jenkins-contract-tests");
     let contract_dependencies = dependencies(contract_tests);
