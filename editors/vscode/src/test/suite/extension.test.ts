@@ -98,7 +98,7 @@ suite('Jenkins Knowledge VS Code extension host acceptance', function () {
 
     suiteSetup(async () => {
         const configuration = vscode.workspace.getConfiguration('jenkinsKnowledge');
-        await configuration.update('serverPath', process.env.JENKINS_LSP_PATH, vscode.ConfigurationTarget.Workspace);
+        await configuration.update('serverPath', process.env.JENKINS_KNOWLEDGE_PATH, vscode.ConfigurationTarget.Workspace);
         const livePackage = process.env.JENKINS_KNOWLEDGE_LIVE_PACKAGE;
         const liveProfile = process.env.JENKINS_KNOWLEDGE_LIVE_PROFILE || 'jenkins-2356-deep';
         const initialPackage = livePackage || process.env.JENKINS_KNOWLEDGE_PRIMARY_PACKAGE;
