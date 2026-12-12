@@ -206,7 +206,7 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
                 "uri":ordinary_uri,
                 "languageId":"groovy",
                 "version":1,
-                "text":"node {\\n  deployApp()\\n}\\n"
+                "text":"def unused = 1\nnode {\n  deployApp()\n}\n"
             }}
         }),
     );
