@@ -69,7 +69,7 @@ mkdir -p tools && tar -xzf "${TOOLS_ARCHIVE}" -C tools
 CLI="$PWD/tools/bin/jenkins-knowledge"
 BUILDER="$PWD/tools/bin/knowledge-builder"
 MCP="$PWD/tools/bin/jenkins-mcp"
-LSP="$PWD/tools/bin/jenkins-lsp"
+LSP="$PWD/tools/bin/jenkins-knowledge"
 STUBS="$PWD/tools/bin/groovy-stubs"
 
 "$CLI" runtime --package ./prebuilt-package plugins
@@ -148,7 +148,7 @@ Install the platform-independent VS Code extension once from the same release. D
 
 The extension is a client for the unified `jenkins-knowledge` executable. It does not bundle that executable or package data. Download and extract the matching platform tool bundle, then configure `jenkinsKnowledge.serverPath` to the extracted `jenkins-knowledge` path and `jenkinsKnowledge.packagePath` to the selected Knowledge Package directory. The package can be the reference package described above or a custom package collected from your own Jenkins instance. Both the LSP executable and a valid package are required for Jenkins catalog features.
 
-The bundle includes the `jenkins-lsp` executable. Configure the VS Code extension to use the same local package:
+The bundle includes the `jenkins-knowledge` executable. Configure the VS Code extension to use the same local package:
 
 ```json
 {
