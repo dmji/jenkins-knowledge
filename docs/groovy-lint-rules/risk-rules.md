@@ -73,6 +73,10 @@ These rules inspect potentially dangerous APIs and control-flow patterns. Their 
 | ThrowRuntimeException | Discourage throwing generic RuntimeException. | Optional style/API policy. |
 | ThrowThrowable | Discourage throwing Throwable. | Optional/contextual; broad throwable types are usually undesirable. |
 
+## Native implementation status
+
+- `groovy/swallowed-thread-death` detects exact `ThreadDeath` / `java.lang.ThreadDeath` catch types that do not directly rethrow the caught variable. Multi-catch and nested closure throws are deliberately excluded; a different thrown variable does not count as rethrowing the caught ThreadDeath.
+
 ## Jenkins-specific prioritization
 
 The upstream ruleset is broader than the risks present in a Jenkinsfile. Keep a generic Groovy profile and a Jenkins profile distinct; do not activate server, JDBC, or thread-management assumptions merely because the source is Groovy.
