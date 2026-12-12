@@ -154,10 +154,10 @@ fn paint(value: &str, code: &str, enabled: bool) -> String {
 fn print_root_help(mode: ColorMode) {
     let color = color_enabled(mode, io::stdout().is_terminal());
     println!("{}", paint("Jenkins Knowledge", "1;36", color));
-    println!("Read-only Jenkins Pipeline knowledge for developers and tools.");
+    println!("Jenkins Pipeline knowledge and Groovy developer tools.");
     println!();
     println!(
-        "Usage: jenkins-knowledge [--color auto|always|never] <namespace> <command> [options]"
+        "Usage: jenkins-knowledge [--color auto|always|never] <command> [arguments] [options]"
     );
     println!();
     println!("{}", paint("Namespaces:", "1", color));
@@ -728,6 +728,28 @@ mod tests {
 
         let discovered = normalize_package_args(&["search".into()], "./discovered".into());
         assert_eq!(discovered, ["--package", "./discovered", "search"]);
+    }
+
+    #[test]
+    fn format_command_only_rewrites_with_explicit_write_flag() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Jenkinsfile");
+        fs::write(&path, "pipeline{agent any}").unwrap();
+        let path = path.to_string_lossy().into_owned();
+
+        assert_eq!(dispatch_format(&[path.clone()]).unwrap(), 0);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "pipeline{agent any}");
+        assert_eq!(dispatch_format(&[path.clone(), "--write".into()]).unwrap(), 0);
+        assert_ne!(fs::read_to_string(&path).unwrap(), "pipeline{agent any}");
+    }
+
+    #[test]
+    fn lint_command_returns_one_when_findings_exist() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Unused.groovy");
+        fs::write(&path, "def unused = 1").unwrap();
+        let path = path.to_string_lossy().into_owned();
+        assert_eq!(dispatch_lint(&[path]).unwrap(), 1);
     }
 
     #[test]
