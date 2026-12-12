@@ -131,9 +131,9 @@ jobs:
 
           bin/knowledge-builder  Build/refresh a Knowledge Package from a configured Jenkins controller.
           bin/catalog-validator  Validate a catalog against a JSON Schema.
-          bin/jenkins-knowledge  Unified namespace CLI. Keep companion binaries beside it.
+          bin/jenkins-knowledge  Unified namespace CLI; editors launch `lsp start` through this entry point.
           bin/jenkins-mcp        Local MCP stdio server for AI-agent clients.
-          bin/jenkins-lsp        Local LSP stdio server for editor integrations.
+          bin/jenkins-lsp        Internal LSP implementation companion; do not invoke directly.
           bin/groovy-stubs       Offline Groovy stub generator for a selected package.
 
           Builder collection requires Git, network access to the configured Jenkins/Shared Library sources,
@@ -144,7 +144,7 @@ jobs:
           Unified usage: jenkins-knowledge runtime search <query> --package <package-dir>.
           Stub generation: groovy-stubs --package <package-dir> --output <stubs.groovy>.
           The MCP server receives --package <directory> (or JENKINS_KNOWLEDGE_PACKAGE).
-          The LSP server receives packagePath/profile in the LSP initialize.initializationOptions.
+          The unified command `jenkins-knowledge lsp start` receives packagePath/profile in LSP initialize.initializationOptions.
           See https://github.com/dmji/jenkins-knowledge for profiles and integration configuration.
           EOF
           ARCHIVE="jenkins-knowledge-tools-${RELEASE_TAG}-${PLATFORM}.tar.gz"
@@ -361,8 +361,8 @@ jobs:
           `jenkinsKnowledge.serverPath` to its `jenkins-lsp` executable and
           `jenkinsKnowledge.packagePath` to a Knowledge Package directory.
           The package may be the reference package from this release or one built
-          from your own Jenkins instance. The extension requires both the
-          `jenkins-lsp` executable and a valid Knowledge Package to provide
+          from your own Jenkins instance. The extension requires the
+          `jenkins-knowledge` executable and a valid Knowledge Package to provide
           Jenkins catalog features.
 
           ## AI agent workflow: Skill + unified CLI
