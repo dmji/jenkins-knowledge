@@ -38,6 +38,14 @@ function M.setup(opts)
         vim.log.levels.ERROR
       )
     end,
+    on_exit = function(code, signal)
+      if code ~= 0 or signal ~= 0 then
+        vim.notify(
+          ("Jenkins Knowledge LSP exited unexpectedly (%s): exit code %d, signal %d"):format(executable, code, signal),
+          vim.log.levels.ERROR
+        )
+      end
+    end,
     filetypes = { "groovy" },
     init_options = {
       packagePath = package_path,
