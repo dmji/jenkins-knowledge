@@ -3664,6 +3664,16 @@ fn run(connection: Connection, initialization: Value) -> Result<(), Box<dyn Erro
                         publish_diagnostics(&connection, workspace_indexes.for_uri(uri), uri, runtime.as_ref(), text);
                     }
                 }
+                "textDocument/didSave" => {
+                    if let Some(uri) = notification.params.pointer("/textDocument/uri").and_then(Value::as_str) {
+                        let text = notification.params.pointer("/text")
+                            .and_then(Value::as_str)
+                            .or_else(|| documents.get(uri).map(String::as_str));
+                        if let Some(text) = text {
+                            publish_diagnostics(&connection, workspace_indexes.for_uri(uri), uri, runtime.as_ref(), text);
+                        }
+                    }
+                }
                 "textDocument/didClose" => {
                     if let Some(uri) = notification.params.pointer("/textDocument/uri").and_then(Value::as_str) {
                         documents.remove(uri);
