@@ -39,7 +39,7 @@ enum ColorMode {
     Never,
 }
 
-pub fn run() -> ExitCode {
+pub fn entrypoint() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let color = requested_color(&args);
     match run(args) {
