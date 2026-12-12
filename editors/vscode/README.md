@@ -18,7 +18,8 @@ This is a thin VS Code client for the Rust language server in `crates/jenkins-ls
 From the repository root:
 
 ```sh
-cargo build --release -p jenkins-runtime --bin jenkins-knowledge -p jenkins-lsp
+cargo build --release -p jenkins-runtime --bin jenkins-knowledge
+cargo build --release -p jenkins-lsp
 cd editors/vscode
 npm ci
 npm run compile
@@ -97,7 +98,8 @@ cp crates/jenkins-contract-tests/tests/fixtures/primary/{profile.yml,catalog.jso
 sed -i 's#https://example.test/fixture-library.git#https://github.com/example/fixture-library.git#' target/vscode-acceptance-fixture/catalog.json
 rm -rf target/vscode-acceptance-package
 cargo --locked run -p knowledge-builder -- build target/vscode-acceptance-fixture/profile.yml target/vscode-acceptance-package
-cargo --locked build -p jenkins-runtime --bin jenkins-knowledge -p jenkins-lsp
+cargo --locked build -p jenkins-runtime --bin jenkins-knowledge
+cargo --locked build -p jenkins-lsp
 JENKINS_KNOWLEDGE_PATH="$PWD/target/debug/jenkins-knowledge" \
 JENKINS_KNOWLEDGE_PACKAGE="$PWD/target/vscode-acceptance-package" \
 xvfb-run -a npm --prefix editors/vscode test
