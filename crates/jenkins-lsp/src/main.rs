@@ -3815,6 +3815,40 @@ fn handle_request(
     } = context;
     let result = match request.method.as_str() {
         "shutdown" => Value::Null,
+        "textDocument/formatting" => {
+            let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
+            let text = documents.get(uri).map(String::as_str).unwrap_or("");
+            if !is_groovy_document_uri(uri) {
+                json!([])
+            } else {
+                let tab_size = request.params.pointer("/options/tabSize")
+                    .and_then(Value::as_u64).unwrap_or(4).clamp(1, 16) as usize;
+                let insert_spaces = request.params.pointer("/options/insertSpaces")
+                    .and_then(Value::as_bool).unwrap_or(true);
+                let options = groovy_syntax::formatter::FormatOptions {
+                    indent_width: tab_size,
+                    use_tabs: !insert_spaces,
+                    crlf: text.contains("\r\n"),
+                };
+                match groovy_syntax::formatter::format_groovy(text, &options) {
+                    Ok(formatted) if formatted != text => {
+                        let lines = text.split('\n').collect::<Vec<_>>();
+                        let last_line = lines.last().copied().unwrap_or("").trim_end_matches('\r');
+                        json!([{
+                            "range": {
+                                "start": {"line": 0, "character": 0},
+                                "end": {
+                                    "line": lines.len().saturating_sub(1),
+                                    "character": last_line.encode_utf16().count()
+                                }
+                            },
+                            "newText": formatted
+                        }])
+                    }
+                    _ => json!([]),
+                }
+            }
+        },
         "textDocument/completion" => {
             let uri = request.params.pointer("/textDocument/uri").and_then(Value::as_str).unwrap_or_default();
             let line = request.params.pointer("/position/line").and_then(Value::as_u64).unwrap_or(0) as usize;
