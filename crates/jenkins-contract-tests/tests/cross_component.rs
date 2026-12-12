@@ -885,7 +885,7 @@ fn product_crate_graph_preserves_builder_server_boundary() {
         );
     }
     let runtime_binaries = binaries(runtime);
-    for binary in ["jenkins-knowledge", "jk", "jenkins-mcp", "groovy-stubs"] {
+    for binary in ["jenkins-knowledge", "jenkins-mcp", "groovy-stubs"] {
         assert!(
             runtime_binaries.iter().any(|name| name == binary),
             "expected Runtime package binary {binary}"

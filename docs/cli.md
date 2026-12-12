@@ -3,7 +3,6 @@
 The Jenkins Knowledge command-line interface provides one namespace-based entry point:
 
 - `jenkins-knowledge` is the canonical command.
-- `jk` is a short alias with identical behavior.
 
 The command targets are built from the `jenkins-runtime` Cargo package:
 
@@ -11,7 +10,7 @@ The command targets are built from the `jenkins-runtime` Cargo package:
 cargo build --release --bins -p jenkins-runtime -p jenkins-lsp -p knowledge-builder -p catalog-validator
 ```
 
-The CLI bundle exposes `jenkins-knowledge` (and its `jk` alias) as the sole user-facing command. Protocol adapters and build helpers remain separate implementation executables and are invoked by the unified command where required. Runtime queries execute in-process; no standalone Runtime CLI is installed.
+The CLI bundle exposes only `jenkins-knowledge` as the user-facing command. Protocol adapters and build helpers remain separate implementation executables and are invoked by the unified command where required. Runtime queries execute in-process; no standalone Runtime CLI is installed.
 
 ## Command overview
 
@@ -110,8 +109,34 @@ mkdir -p ~/.config/fish/completions
 jenkins-knowledge completion generate fish > ~/.config/fish/completions/jenkins-knowledge.fish
 ```
 
-The `jk` alias is included in each script. Restart the shell or reload its completion configuration after installing.
+Restart the shell or reload its completion configuration after installing.
 
 ## Migration
 
-The standalone Runtime CLI has been removed. Use `jenkins-knowledge runtime ...` (or its `jk` alias) for package queries; the former standalone Runtime command and argument forms are not supported. The separate `jenkins-lsp` and optional `jenkins-mcp` executables remain protocol adapters, not legacy Runtime CLI entry points. No formatter command is exposed because the repository does not currently provide a Groovy formatter.
+The standalone Runtime CLI has been removed. Use `jenkins-knowledge runtime ...` for package queries; the former standalone Runtime command and argument forms are not supported. The separate `jenkins-lsp` and optional `jenkins-mcp` executables remain protocol adapters, not legacy Runtime CLI entry points. No formatter command is exposed because the repository does not currently provide a Groovy formatter.
+
+## Optional local command alias
+
+The release contains only the canonical `jenkins-knowledge` executable. If you prefer the shorter `jk` command, create an alias in your own shell; it is not installed or managed by Jenkins Knowledge.
+
+**Linux (Bash or Zsh):** add this to `~/.bashrc` or `~/.zshrc`:
+
+```sh
+alias jk=jenkins-knowledge
+```
+
+**Fish:** add this to `~/.config/fish/config.fish`:
+
+```fish
+function jk
+    jenkins-knowledge $argv
+end
+```
+
+**Windows (PowerShell):** add this function to your PowerShell profile (create it with `New-Item -ItemType File -Force $PROFILE` if needed):
+
+```powershell
+function jk { jenkins-knowledge @args }
+```
+
+Open a new shell after saving the profile. The executable's directory must be on `PATH`, or use its full path in the alias/function.

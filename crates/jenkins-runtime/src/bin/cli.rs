@@ -179,7 +179,6 @@ fn print_root_help(mode: ColorMode) {
     println!("  jenkins-knowledge mcp start --package ./package");
     println!("  jenkins-knowledge completion generate bash");
     println!();
-    println!("Short alias: jk");
 }
 
 fn namespace_help(namespace: &str) {
@@ -490,27 +489,35 @@ fn bash_completion() -> &'static str {
     COMPREPLY=( $(compgen -W "${root}" -- "${cur}") )
   fi
 }
-complete -F _jenkins_knowledge jenkins-knowledge jk
+complete -F _jenkins_knowledge jenkins-knowledge
 "#
 }
 
 fn zsh_completion() -> &'static str {
-    r#"#compdef jenkins-knowledge jk
+    r#"#compdef jenkins-knowledge
 _arguments '1:command:(lsp mcp runtime project config completion version)' '*:argument:'
 "#
 }
 
 fn fish_completion() -> &'static str {
     r#"complete -c jenkins-knowledge -f -a 'lsp mcp runtime project config completion version'
-complete -c jk -f -a 'lsp mcp runtime project config completion version'
 complete -c jenkins-knowledge -n '__fish_seen_subcommand_from runtime' -a 'search list get examples step steps globals declarative types library-symbols plugin-symbols controller plugins sources source-files symbol-source source coverage compatibility'
-complete -c jk -n '__fish_seen_subcommand_from runtime' -a 'search list get examples step steps globals declarative types library-symbols plugin-symbols controller plugins sources source-files symbol-source source coverage compatibility'
 "#
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_completions_only_register_the_canonical_command() {
+        assert!(bash_completion().contains("jenkins-knowledge"));
+        assert!(!bash_completion().contains(" jk"));
+        assert!(zsh_completion().contains("#compdef jenkins-knowledge"));
+        assert!(!zsh_completion().contains("jk"));
+        assert!(fish_completion().contains("complete -c jenkins-knowledge"));
+        assert!(!fish_completion().contains("complete -c jk"));
+    }
 
     #[test]
     fn color_auto_respects_terminal_and_no_color_convention() {
@@ -521,7 +528,8 @@ mod tests {
 
     #[test]
     fn package_directory_requires_a_manifest_with_catalog_reference() {
-        let root = env::temp_dir().join(format!("jk-cli-test-{}", std::process::id()));
+        let root =
+            env::temp_dir().join(format!("jenkins-knowledge-cli-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("manifest.json"), r#"{"profile":"test"}"#).unwrap();

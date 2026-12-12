@@ -128,7 +128,7 @@ The optional `--profile` must match the package manifest; selecting another prof
 
 ## Unified CLI
 
-The `jenkins-knowledge` command (also available as `jk`) groups Runtime, LSP, MCP, package build/validation, configuration inspection, and shell completion under one namespace-based interface. See the [CLI reference](docs/cli.md) for command help, package discovery, color, and completion setup.
+The `jenkins-knowledge` command groups Runtime, LSP, MCP, package build/validation, configuration inspection, and shell completion under one namespace-based interface. The release provides no `jk` CLI binary; users may optionally define a local `jk` alias in their shell profile (see the [CLI reference](docs/cli.md)). See the [CLI reference](docs/cli.md) for command help, package discovery, color, completion setup, and optional local aliases.
 
 ## AI agent workflow: Skill + CLI
 
