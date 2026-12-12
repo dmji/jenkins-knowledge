@@ -221,7 +221,9 @@ fn dispatch_server(namespace: &str, args: &[String]) -> Result<u8, String> {
             args[1]
         ));
     }
-    run_sibling("jenkins-lsp", &[])
+    jenkins_lsp::serve()
+        .map(|()| 0)
+        .map_err(|error| format!("LSP server failed: {error}"))
 }
 
 fn dispatch_mcp(args: &[String]) -> Result<u8, String> {
