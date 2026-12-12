@@ -4,8 +4,9 @@ const Module = require('node:module');
 
 const commands = new Map();
 const messages = [];
+let failStart = false;
 const configuration = {
-    serverPath: 'jenkins-lsp',
+    serverPath: 'jenkins-knowledge',
     packagePath: './.knowledge',
     profile: 'contract-primary'
 };
@@ -43,6 +44,7 @@ class FakeLanguageClient {
     }
 
     async start() {
+        if (failStart) throw new Error('spawn ENOENT');
         this.started = true;
     }
 
@@ -76,8 +78,8 @@ test('activation wires the selected package to LSP and reloads it through the co
     const client = clients[0];
     assert.equal(client.id, 'jenkinsKnowledge');
     assert.equal(client.name, 'Jenkins Knowledge');
-    assert.equal(client.serverOptions.command, 'jenkins-lsp');
-    assert.deepEqual(client.serverOptions.args, []);
+    assert.equal(client.serverOptions.command, 'jenkins-knowledge');
+    assert.deepEqual(client.serverOptions.args, ['lsp', 'start']);
     assert.equal(client.serverOptions.options.cwd, '/workspace');
     assert.deepEqual(client.clientOptions.documentSelector, [
         { scheme: 'file', language: 'groovy' }
@@ -111,4 +113,13 @@ test('activation wires the selected package to LSP and reloads it through the co
 
     await extension.deactivate();
     assert.equal(client.stopped, true);
+
+    failStart = true;
+    configuration.serverPath = 'missing-jenkins-knowledge';
+    await extension.activate({ subscriptions: [] });
+    assert.ok(messages.some(item => item.level === 'error'
+        && item.message.includes('missing-jenkins-knowledge lsp start')
+        && item.message.includes('spawn ENOENT')),
+    'startup failure must identify the configured executable, command and spawn error');
+    await extension.deactivate();
 });
