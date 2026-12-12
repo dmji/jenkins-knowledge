@@ -48,14 +48,17 @@ Each rule is assessed using these dimensions:
 
 ## Initial high-confidence implementation order
 
-1. Parser diagnostics (already part of the Groovy syntax layer).
-2. Duplicate map keys and duplicate switch cases where equality is syntactically obvious.
-3. Assignment in conditional expressions.
-4. Constant conditions and unreachable/dead statements only where control flow is locally provable.
-5. Empty catch blocks and suspicious exception swallowing.
-6. Duplicate/unused imports and unused local declarations, with conservative scope resolution.
-7. Formatting and whitespace checks through the shared formatter, not duplicate lint diagnostics.
-8. Jenkins CPS checks only after Jenkins source scoping, method resolution, and package/type metadata are available.
+Completed:
+1. Parser diagnostics (Groovy syntax layer).
+2. Duplicate literal map keys and switch cases.
+3. Assignment in control-flow conditions.
+4. Literal boolean conditions and block-local unreachable statements.
+5. Empty catch blocks and exact ThreadDeath swallowing.
+6. Unused imports and local declarations with conservative scope resolution.
+7. Formatting and whitespace through the shared formatter and LSP integration.
+
+In progress:
+8. Jenkins CPS rules, beginning with syntax-proven ClosureInGString in Jenkinsfile documents. Broader CPS call/serialization checks remain gated on source scoping, method resolution, and package/type compatibility metadata.
 
 The ordering intentionally favors low-false-positive checks over matching the full upstream rule count.
 
