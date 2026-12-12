@@ -24,6 +24,7 @@ assert(config.init_options.packagePath == vim.fn.fnamemodify(
 assert(config.init_options.profile == "smoke-test", "profile was not passed to initialize")
 assert(vim.lsp.is_enabled("jenkins_knowledge"), "LSP config was not enabled")
 assert(type(config.on_error) == "function", "LSP process errors must be reported")
+assert(type(config.on_exit) == "function", "unexpected LSP exits must be reported")
 assert(vim.tbl_contains(config.filetypes, "groovy"), "Groovy filetype is not enabled")
 
 assert(vim.filetype.match({ filename = "Jenkinsfile" }) == "groovy")
@@ -67,8 +68,6 @@ assert(plain_map.buffer ~= 1, "Jenkins snippets must not be installed for unrela
 vim.api.nvim_buf_delete(plain_buffer, { force = true })
 vim.api.nvim_buf_delete(buffer, { force = true })
 vim.fn.delete(workspace, "rf")
-print("Neovim Jenkins Knowledge configuration and snippets smoke test passed")
-vim.cmd("qa!")
 
 
 local notifications = {}
@@ -81,3 +80,6 @@ vim.notify = original_notify
 assert(#notifications == 1, "missing executable should notify the user")
 assert(notifications[1][1]:find("missing%-jenkins%-knowledge"), "missing executable notification should identify configured path")
 assert(notifications[1][2] == vim.log.levels.ERROR, "missing executable notification should be an error")
+
+print("Neovim Jenkins Knowledge configuration and snippets smoke test passed")
+vim.cmd("qa!")
