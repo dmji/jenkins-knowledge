@@ -3,6 +3,8 @@
 //! This crate deliberately exposes owned syntax metadata rather than Tree-sitter
 //! types so semantic analysis can evolve independently of the parser backend.
 
+pub mod formatter;
+
 use std::ops::Range;
 
 use dekobon_tree_sitter_groovy::LANGUAGE;
