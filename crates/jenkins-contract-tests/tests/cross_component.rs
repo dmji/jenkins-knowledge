@@ -885,12 +885,24 @@ fn product_crate_graph_preserves_builder_server_boundary() {
         );
     }
     let runtime_binaries = binaries(runtime);
-    for binary in ["jenkins-knowledge", "jenkins-mcp", "groovy-stubs"] {
+    for binary in ["jenkins-mcp", "groovy-stubs"] {
         assert!(
             runtime_binaries.iter().any(|name| name == binary),
             "expected Runtime package binary {binary}"
         );
     }
+
+    let unified_cli = package("jenkins-knowledge");
+    let unified_dependencies = dependencies(unified_cli);
+    for dependency in ["jenkins-runtime", "jenkins-lsp"] {
+        assert!(
+            unified_dependencies.iter().any(|name| name == dependency),
+            "Unified CLI must link {dependency}"
+        );
+    }
+    assert!(binaries(unified_cli)
+        .iter()
+        .any(|name| name == "jenkins-knowledge"));
 
     let lsp = package("jenkins-lsp");
     let lsp_dependencies = dependencies(lsp);
@@ -907,7 +919,7 @@ fn product_crate_graph_preserves_builder_server_boundary() {
             "LSP adapter must delegate to Runtime, not depend on {forbidden}"
         );
     }
-    assert!(binaries(lsp).iter().any(|name| name == "jenkins-lsp"));
+    assert!(binaries(lsp).is_empty(), "LSP library must not produce a standalone executable");
 
     let contract_tests = package("jenkins-contract-tests");
     let contract_dependencies = dependencies(contract_tests);
