@@ -871,6 +871,8 @@ dependencies = [
  "jenkins-lsp",
  "jenkins-runtime",
  "serde_json",
+ "sha2",
+ "tempfile",
 ]
 
 [[package]]
