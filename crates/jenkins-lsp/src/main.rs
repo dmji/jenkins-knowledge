@@ -4055,6 +4055,7 @@ pub fn serve() -> Result<(), Box<dyn Error>> {
     connection.initialize_finish(initialize_id, json!({
         "capabilities": {
             "textDocumentSync": {"openClose": true, "change": 1},
+            "documentFormattingProvider": true,
             "completionProvider": {"resolveProvider": false, "triggerCharacters": ["."]},
             "signatureHelpProvider": {"triggerCharacters": ["(", ","], "retriggerCharacters": [","]},
             "hoverProvider": true,
