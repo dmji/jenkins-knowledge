@@ -71,6 +71,7 @@ pub fn lint(document: &GroovyDocument) -> Vec<LintDiagnostic> {
     diagnostics.extend(duplicate_map_key_diagnostics(document));
     diagnostics.extend(duplicate_switch_case_diagnostics(document));
     diagnostics.extend(assignment_in_condition_diagnostics(document));
+    diagnostics.extend(constant_condition_diagnostics(document));
 
     diagnostics.sort_by(|left, right| {
         left.range
@@ -190,6 +191,31 @@ fn collect_condition_assignments(index: usize, nodes: &[SyntaxNode], output: &mu
     for child in &node.children {
         collect_condition_assignments(*child, nodes, output);
     }
+}
+
+fn constant_condition_diagnostics(document: &GroovyDocument) -> Vec<LintDiagnostic> {
+    let nodes = document.nodes();
+    let mut diagnostics = Vec::new();
+    for index in 0..nodes.len() {
+        if !matches!(nodes[index].kind.as_str(), "if_statement" | "ternary_expression") {
+            continue;
+        }
+        let Some(condition_index) = field_child(&nodes[index], &nodes, "condition") else {
+            continue;
+        };
+        let condition = &nodes[condition_index];
+        if condition.kind != "boolean_literal" {
+            continue;
+        }
+        let value = document.source().get(condition.range.bytes.clone()).unwrap_or("");
+        diagnostics.push(LintDiagnostic {
+            rule_id: "groovy/constant-condition",
+            severity: LintSeverity::Warning,
+            message: format!("condition is always {value}"),
+            range: condition.range.clone(),
+        });
+    }
+    diagnostics
 }
 
 fn field_child(parent: &SyntaxNode, nodes: &[SyntaxNode], field: &str) -> Option<usize> {
@@ -402,5 +428,51 @@ mod tests {
         assert_eq!(&source[diagnostic.range.bytes.clone()], "=");
         assert_eq!(diagnostic.range.start.line, 1);
         assert_eq!(diagnostic.range.start.character, 10);
+    }
+    #[test]
+    fn reports_boolean_literal_conditions_in_if_and_ternary_expressions() {
+        let diagnostics = lint_source(
+            "if (true) {}\nif (false) {}\ndef first = true ? 1 : 2\ndef second = false ? 3 : 4\n",
+        );
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|item| item.rule_id == "groovy/constant-condition")
+                .count(),
+            4
+        );
+        assert!(diagnostics.iter().any(|item| item.message == "condition is always true"));
+        assert!(diagnostics.iter().any(|item| item.message == "condition is always false"));
+    }
+
+    #[test]
+    fn ignores_computed_dynamic_and_loop_conditions() {
+        let diagnostics = lint_source(
+            "if (1 == 1) {}\nif (flag) {}\nwhile (true) {}\ndef value = (flag == true) ? 1 : 2\n",
+        );
+        assert!(!diagnostics
+            .iter()
+            .any(|item| item.rule_id == "groovy/constant-condition"));
+    }
+
+    #[test]
+    fn constant_condition_range_uses_utf16_positions() {
+        let source = "// é\nif (false) {}\n";
+        let diagnostics = lint_source(source);
+        let diagnostic = diagnostics
+            .iter()
+            .find(|item| item.rule_id == "groovy/constant-condition")
+            .unwrap();
+        assert_eq!(&source[diagnostic.range.bytes.clone()], "false");
+        assert_eq!(diagnostic.range.start.line, 1);
+        assert_eq!(diagnostic.range.start.character, 4);
+    }
+
+    #[test]
+    fn suppresses_constant_condition_findings_for_parser_recovery() {
+        let diagnostics = lint_source("if (true) {\n");
+        assert!(!diagnostics
+            .iter()
+            .any(|item| item.rule_id == "groovy/constant-condition"));
     }
 }
