@@ -299,6 +299,158 @@ fn runtime_command_help(command: &str) -> Result<(), String> {
     Ok(())
 }
 
+
+fn dispatch_format(args: &[String]) -> Result<u8, String> {
+    if args.is_empty() || args == ["--help"] || args == ["-h"] {
+        println!("Usage: jenkins-knowledge format <FILE> [--write] [--indent N] [--tabs] [--crlf]\n\nFormat Groovy source and write the result to stdout. Use --write to replace the input file.");
+        return Ok(0);
+    }
+
+    let mut path = None;
+    let mut write = false;
+    let mut options = groovy_syntax::formatter::FormatOptions::default();
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--write" => write = true,
+            "--tabs" => options.use_tabs = true,
+            "--crlf" => options.crlf = true,
+            "--indent" => {
+                let value = args.get(index + 1).ok_or("missing value for --indent")?;
+                options.indent_width = value
+                    .parse::<usize>()
+                    .map_err(|_| format!("invalid indentation width '{value}'"))?;
+                if !(1..=16).contains(&options.indent_width) {
+                    return Err("--indent must be between 1 and 16".into());
+                }
+                index += 1;
+            }
+            option if option.starts_with('-') && option != "-" => {
+                return Err(format!("unknown format option '{option}'"));
+            }
+            value if path.is_none() => path = Some(value.to_owned()),
+            value => return Err(format!("unexpected format argument '{value}'")),
+        }
+        index += 1;
+    }
+
+    let path = path.ok_or("format requires a source file path")?;
+    if write && path == "-" {
+        return Err("--write cannot be used with stdin".into());
+    }
+    let source = read_source(&path)?;
+    let formatted = groovy_syntax::formatter::format_groovy(&source, &options)?;
+    if write {
+        fs::write(&path, formatted)
+            .map_err(|error| format!("cannot write '{path}': {error}"))?;
+    } else {
+        print!("{formatted}");
+    }
+    Ok(0)
+}
+
+fn dispatch_lint(args: &[String]) -> Result<u8, String> {
+    if args.is_empty() || args == ["--help"] || args == ["-h"] {
+        println!("Usage: jenkins-knowledge lint <FILE> [--format text|json]\n\nRun static Groovy lint rules. Exit status: 0 clean, 1 findings, 2 invocation or runtime error.");
+        return Ok(0);
+    }
+
+    let mut path = None;
+    let mut output_format = "text";
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--format" => {
+                output_format = args
+                    .get(index + 1)
+                    .ok_or("missing value for --format")?;
+                if !matches!(output_format, "text" | "json") {
+                    return Err(format!("unsupported lint format '{output_format}'; expected text or json"));
+                }
+                index += 1;
+            }
+            option if option.starts_with('-') && option != "-" => {
+                return Err(format!("unknown lint option '{option}'"));
+            }
+            value if path.is_none() => path = Some(value.to_owned()),
+            value => return Err(format!("unexpected lint argument '{value}'")),
+        }
+        index += 1;
+    }
+
+    let path = path.ok_or("lint requires a source file path")?;
+    let source = read_source(&path)?;
+    let document = groovy_syntax::GroovyDocument::new(
+        source,
+        groovy_syntax::PositionEncoding::Utf16,
+    )?;
+    let diagnostics = groovy_analysis::lint::lint(&document);
+
+    if output_format == "json" {
+        let items = diagnostics
+            .iter()
+            .map(|diagnostic| {
+                serde_json::json!({
+                    "ruleId": diagnostic.rule_id,
+                    "severity": match diagnostic.severity {
+                        groovy_analysis::lint::LintSeverity::Error => "error",
+                        groovy_analysis::lint::LintSeverity::Warning => "warning",
+                        groovy_analysis::lint::LintSeverity::Information => "information",
+                    },
+                    "message": diagnostic.message,
+                    "range": {
+                        "start": {
+                            "line": diagnostic.range.start.line,
+                            "character": diagnostic.range.start.character,
+                        },
+                        "end": {
+                            "line": diagnostic.range.end.line,
+                            "character": diagnostic.range.end.character,
+                        },
+                    },
+                })
+            })
+            .collect::<Vec<_>>();
+        let output = serde_json::to_string_pretty(&serde_json::json!({
+            "path": path,
+            "diagnostics": items,
+        }))
+        .map_err(|error| error.to_string())?;
+        println!("{output}");
+    } else {
+        for diagnostic in &diagnostics {
+            let severity = match diagnostic.severity {
+                groovy_analysis::lint::LintSeverity::Error => "error",
+                groovy_analysis::lint::LintSeverity::Warning => "warning",
+                groovy_analysis::lint::LintSeverity::Information => "info",
+            };
+            println!(
+                "{}:{}:{}: {} [{}] {}",
+                path,
+                diagnostic.range.start.line + 1,
+                diagnostic.range.start.character + 1,
+                severity,
+                diagnostic.rule_id,
+                diagnostic.message
+            );
+        }
+    }
+
+    Ok(if diagnostics.is_empty() { 0 } else { 1 })
+}
+
+fn read_source(path: &str) -> Result<String, String> {
+    if path == "-" {
+        let mut source = String::new();
+        io::stdin()
+            .read_to_string(&mut source)
+            .map_err(|error| format!("cannot read stdin: {error}"))?;
+        Ok(source)
+    } else {
+        fs::read_to_string(path).map_err(|error| format!("cannot read '{path}': {error}"))
+    }
+}
+
 fn dispatch_project(args: &[String]) -> Result<u8, String> {
     if args.is_empty() || args == ["--help"] || args == ["-h"] {
         namespace_help("project");
