@@ -100,7 +100,7 @@ Configure the extension in the workspace settings:
 
 Use **Jenkins Knowledge: Reload Knowledge Package** after changing the selected package. The extension sends jenkinsKnowledge/reload; a successful reload switches the Runtime, while a failed reload clears the previous package and its diagnostics instead of leaving stale symbols visible. Configuration changes are also handled through workspace/didChangeConfiguration. For Neovim 0.12.6 and LazyVim setup, see the [dedicated guide]({{ '/neovim.html' | relative_url }}).
 
-For another LSP-compatible editor, launch jenkins-lsp with no arguments and send the package selection in initialize.initializationOptions:
+For another LSP-compatible editor, launch `jenkins-knowledge lsp start` and send the package selection in initialize.initializationOptions:
 
 ~~~json
 {
@@ -261,7 +261,7 @@ OpenCode connects to local MCP servers over stdio. Its current configuration for
 ~~~sh
 npm install -g @opencode/cli
 ~~~
-2. Download the platform tool bundle for Linux x86_64 or Windows x86_64 from the [Jenkins Knowledge Releases](https://github.com/dmji/jenkins-knowledge/releases) page. Each bundle contains knowledge-builder, jenkins-knowledge, jenkins-mcp, jenkins-lsp, and groovy-stubs under bin/.
+2. Download the platform tool bundle for Linux x86_64 or Windows x86_64 from the [Jenkins Knowledge Releases](https://github.com/dmji/jenkins-knowledge/releases) page. Each bundle contains knowledge-builder, jenkins-knowledge, jenkins-mcp, and groovy-stubs under bin/.
 3. Verify the archive's adjacent .sha256 file before extracting it. On Linux use sha256sum -c; on Windows use Get-FileHash as shown below.
 4. Select a Knowledge Package directory containing manifest.json. For a quick demonstration, download the separate reference-package archive from the same release and verify its adjacent checksum. For useful controller-specific answers, an administrator must first build a package from the user's own Jenkins instance and configured Shared Libraries.
 
@@ -304,7 +304,7 @@ $MCP = (Resolve-Path "tools/bin/jenkins-mcp.exe").Path
 The project-provided reference package is a fixed Jenkins 2.356 / Java 17 demonstration snapshot. It is not a current inventory of your controller. If the matching release archive is not yet published, build the MCP executable from the source checkout:
 
 ~~~sh
-cargo build --locked --release --manifest-path crates/jenkins-knowledge/Cargo.toml --bin jenkins-mcp
+cargo build --locked --release --manifest-path crates/jenkins-runtime/Cargo.toml --bin jenkins-mcp
 ~~~
 
 Use bin/jenkins-mcp from the extracted tool bundle as the command path (bin/jenkins-mcp.exe on Windows). To collect your own package, configure a Builder profile and run the Builder from the repository with JENKINS_USERNAME and JENKINS_API_TOKEN supplied to the process:
