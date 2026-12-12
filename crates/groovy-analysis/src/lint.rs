@@ -55,9 +55,10 @@ pub fn lint(document: &GroovyDocument) -> Vec<LintDiagnostic> {
         let is_read = references
             .iter()
             .any(|reference| reference.access == ReferenceAccess::Read);
-        let has_unresolved_same_name = model.references.iter().any(|reference| {
-            reference.name == symbol.name && reference.resolved_symbol.is_none()
-        });
+        let has_unresolved_same_name = model
+            .references
+            .iter()
+            .any(|reference| reference.name == symbol.name && reference.resolved_symbol.is_none());
 
         if !is_read && !has_unresolved_same_name {
             diagnostics.push(LintDiagnostic {
@@ -93,8 +94,12 @@ mod tests {
     fn reports_parser_errors_with_stable_rule_and_range() {
         let diagnostics = lint_source("def value = (");
         assert!(!diagnostics.is_empty());
-        assert!(diagnostics.iter().all(|item| item.rule_id == "groovy/syntax-error"));
-        assert!(diagnostics.iter().all(|item| item.severity == LintSeverity::Error));
+        assert!(diagnostics
+            .iter()
+            .all(|item| item.rule_id == "groovy/syntax-error"));
+        assert!(diagnostics
+            .iter()
+            .all(|item| item.severity == LintSeverity::Error));
     }
 
     #[test]
@@ -102,7 +107,10 @@ mod tests {
         let diagnostics = lint_source("def unused = 1\ndef used = 2\nprintln used\n");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].rule_id, "groovy/unused-local");
-        assert_eq!(diagnostics[0].message, "local variable 'unused' is never read");
+        assert_eq!(
+            diagnostics[0].message,
+            "local variable 'unused' is never read"
+        );
     }
 
     #[test]
@@ -116,14 +124,16 @@ mod tests {
     #[test]
     fn does_not_guess_about_unresolved_dynamic_references() {
         let diagnostics = lint_source("def value = 1\ndynamicCall(value)\n");
-        assert!(!diagnostics.iter().any(|item| item.rule_id == "groovy/unused-local"));
+        assert!(!diagnostics
+            .iter()
+            .any(|item| item.rule_id == "groovy/unused-local"));
     }
 
     #[test]
     fn diagnostics_are_sorted_by_source_range() {
         let diagnostics = lint_source("def second = 2\ndef first = 1\n");
-        assert!(diagnostics.windows(2).all(|pair| {
-            pair[0].range.bytes.start <= pair[1].range.bytes.start
-        }));
+        assert!(diagnostics
+            .windows(2)
+            .all(|pair| { pair[0].range.bytes.start <= pair[1].range.bytes.start }));
     }
 }
