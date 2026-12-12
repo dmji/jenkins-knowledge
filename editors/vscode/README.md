@@ -9,7 +9,7 @@ The extension requires two separate runtime inputs:
 - The `jenkins-knowledge` executable from the platform-specific tool bundle matching your operating system and CPU architecture. The CLI starts the bundled LSP implementation with `lsp start`.
 - A valid Knowledge Package directory, either the published reference package or one built from your own Jenkins instance.
 
-Configure `jenkinsKnowledge.serverPath` (the unified CLI executable) and `jenkinsKnowledge.packagePath` as described below. The VSIX does not bundle either dependency.
+Configure `jenkinsKnowledge.serverPath` (the unified CLI executable; leave empty to use `jenkins-knowledge` or `jenkins-knowledge.exe` from PATH) and `jenkinsKnowledge.packagePath` as described below. The VSIX does not bundle either dependency.
 
 This is a thin VS Code client for the Rust language server in `crates/jenkins-lsp`. It coexists with installed Groovy tooling; ordinary Groovy parsing and language features remain the responsibility of that tooling. Jenkinsfile documents receive Pipeline catalog intelligence. Shared Library `.groovy` sources receive catalog features only when their local Git remote and repository-relative path match a pinned source file in the selected Knowledge Package; unrelated Groovy files remain isolated.
 
@@ -18,7 +18,7 @@ This is a thin VS Code client for the Rust language server in `crates/jenkins-ls
 From the repository root:
 
 ```sh
-cargo build --release --manifest-path crates/jenkins-lsp/Cargo.toml
+cargo build --release -p jenkins-runtime --bin jenkins-knowledge -p jenkins-lsp
 cd editors/vscode
 npm ci
 npm run compile
