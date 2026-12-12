@@ -6,7 +6,7 @@ Download `jenkins-knowledge-0.1.0.vsix` from the [GitHub Releases](https://githu
 
 The extension requires two separate runtime inputs:
 
-- The `jenkins-knowledge` executable from the platform-specific tool bundle matching your operating system and CPU architecture.
+- The `jenkins-knowledge` executable from the platform-specific tool bundle matching your operating system and CPU architecture. The CLI starts the bundled LSP implementation with `lsp start`.
 - A valid Knowledge Package directory, either the published reference package or one built from your own Jenkins instance.
 
 Configure `jenkinsKnowledge.serverPath` (the unified CLI executable) and `jenkinsKnowledge.packagePath` as described below. The VSIX does not bundle either dependency.
@@ -51,7 +51,7 @@ The package path is resolved relative to the workspace. Set `jenkinsKnowledge.gr
 
 ## Extension-host acceptance
 
-The reproducible acceptance suite launches a pinned VS Code 1.91.0 extension host with the real release `jenkins-lsp` binary. It starts from the Deep package collected from the ephemeral Jenkins 2.356 controller, then explicitly reloads deterministic primary and alternate packages built by Builder.
+The reproducible acceptance suite launches a pinned VS Code 1.91.0 extension host with the real release `jenkins-knowledge` CLI. It starts from the Deep package collected from the ephemeral Jenkins 2.356 controller, then explicitly reloads deterministic primary and alternate packages built by Builder.
 
 From the repository root, after `tests/jenkins-2.356/run.sh` has completed:
 
