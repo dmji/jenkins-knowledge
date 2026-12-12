@@ -94,7 +94,7 @@ These rules mostly suggest simplifications. They should not automatically produc
 | UnnecessaryModOne | Flag modulo-one expressions that always produce zero. | Implement for exact numeric operator semantics; overloaded mod may differ. |
 | UnnecessaryNullCheck | Remove provably redundant null checks or use safe navigation. | Contextual; evaluation order and repeated expression side effects matter. |
 | UnnecessaryNullCheckBeforeInstanceOf | Remove null check before instanceof, which is false for null. | Implement for exact expression pattern. |
-| UnnecessaryObjectReferences | Suggest with/identity when many consecutive statements repeat the same receiver. | Optional readability heuristic. |
+| UnnecessaryObjectReferences | Suggest with/identity when many consecutive statements repeat the same receiver. | Optional readability heuristic. |\n| UnnecessaryPackageReference | Remove explicit package qualification for Groovy default imports or already imported classes. | Contextual; requires Groovy-version-aware default imports and import resolution. |
 | UnnecessaryOverridingMethod | Remove an override that only delegates to the same superclass method. | Contextual; annotations, visibility, and side effects must be checked. |
 | UnnecessaryParenthesesForMethodCallWithClosure | Omit call parentheses when the only argument is an inline closure. | Formatter/style policy. |
 | UnnecessaryPublicModifier | Remove redundant public modifiers in Groovy declarations. | Implement as syntax simplification, respecting parser limitations. |
