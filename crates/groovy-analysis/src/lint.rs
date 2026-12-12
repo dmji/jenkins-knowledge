@@ -47,14 +47,10 @@ pub fn lint(document: &GroovyDocument) -> Vec<LintDiagnostic> {
         .iter()
         .filter(|symbol| symbol.kind == SymbolKind::Local)
     {
-        let references = model
-            .references
-            .iter()
-            .filter(|reference| reference.resolved_symbol == Some(symbol.id))
-            .collect::<Vec<_>>();
-        let is_read = references
-            .iter()
-            .any(|reference| reference.access == ReferenceAccess::Read);
+        let is_read = model.references.iter().any(|reference| {
+            reference.resolved_symbol == Some(symbol.id)
+                && reference.access == ReferenceAccess::Read
+        });
         let has_unresolved_same_name = model
             .references
             .iter()
