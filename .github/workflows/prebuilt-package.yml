@@ -116,7 +116,6 @@ jobs:
             cp target/release/jenkins-knowledge.exe "$STAGING/bin/"
             cp target/release/jk.exe "$STAGING/bin/"
             cp target/release/jenkins-mcp.exe "$STAGING/bin/"
-            cp target/release/jenkins-lsp.exe "$STAGING/bin/"
             cp target/release/groovy-stubs.exe "$STAGING/bin/"
           else
             cp target/release/knowledge-builder "$STAGING/bin/"
@@ -124,19 +123,17 @@ jobs:
             cp target/release/jenkins-knowledge "$STAGING/bin/"
             cp target/release/jk "$STAGING/bin/"
             cp target/release/jenkins-mcp "$STAGING/bin/"
-            cp target/release/jenkins-lsp "$STAGING/bin/"
             cp target/release/groovy-stubs "$STAGING/bin/"
-            chmod 755 "$STAGING/bin/knowledge-builder" "$STAGING/bin/catalog-validator"  "$STAGING/bin/jenkins-knowledge" "$STAGING/bin/jk" "$STAGING/bin/jenkins-mcp" "$STAGING/bin/jenkins-lsp" "$STAGING/bin/groovy-stubs"
+            chmod 755 "$STAGING/bin/knowledge-builder" "$STAGING/bin/catalog-validator"  "$STAGING/bin/jenkins-knowledge" "$STAGING/bin/jk" "$STAGING/bin/jenkins-mcp" "$STAGING/bin/groovy-stubs"
           fi
           cat > "$STAGING/README.txt" <<'EOF'
           Jenkins Knowledge platform tool bundle
 
           bin/knowledge-builder  Build/refresh a Knowledge Package from a configured Jenkins controller.
           bin/catalog-validator  Validate a catalog against a JSON Schema.
-          bin/jenkins-knowledge  Unified namespace CLI (also available as jk). Keep companion binaries beside it.
+          bin/jenkins-knowledge  Unified namespace CLI (also available as jk). Use `lsp start` for editor integration.
           bin/jk                 Short alias for jenkins-knowledge.
           bin/jenkins-mcp        Local MCP stdio server for AI-agent clients.
-          bin/jenkins-lsp        Local LSP stdio server for editor integrations.
           bin/groovy-stubs       Offline Groovy stub generator for a selected package.
 
           Builder collection requires Git, network access to the configured Jenkins/Shared Library sources,
@@ -160,7 +157,6 @@ jobs:
           grep -q 'bin/jenkins-knowledge' "target/$ARCHIVE.contents"
           grep -q 'bin/jk' "target/$ARCHIVE.contents"
           grep -q 'bin/jenkins-mcp' "target/$ARCHIVE.contents"
-          grep -q 'bin/jenkins-lsp' "target/$ARCHIVE.contents"
           grep -q 'bin/groovy-stubs' "target/$ARCHIVE.contents"
       - name: Smoke-test extracted platform tool bundle
         shell: bash
@@ -180,14 +176,14 @@ jobs:
             UNIFIED="$BIN/jenkins-knowledge.exe"
             ALIAS="$BIN/jk.exe"
             MCP="$BIN/jenkins-mcp.exe"
-            LSP="$BIN/jenkins-lsp.exe"
+            LSP="$BIN/jenkins-knowledge.exe"
             STUBS="$BIN/groovy-stubs.exe"
           else
             BUILDER="$BIN/knowledge-builder"
             UNIFIED="$BIN/jenkins-knowledge"
             ALIAS="$BIN/jk"
             MCP="$BIN/jenkins-mcp"
-            LSP="$BIN/jenkins-lsp"
+            LSP="$BIN/jenkins-knowledge"
             STUBS="$BIN/groovy-stubs"
           fi
           set +e
@@ -281,7 +277,7 @@ jobs:
         with:
           toolchain: 1.100.0
       - name: Build unified CLI for package archive verification
-        run: cargo build --locked --manifest-path crates/jenkins-runtime/Cargo.toml --bin jenkins-knowledge
+        run: cargo build --locked --manifest-path crates/jenkins-knowledge/Cargo.toml --bin jenkins-knowledge
       - name: Download validated Knowledge Package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -329,7 +325,6 @@ jobs:
             grep -q 'bin/jenkins-knowledge' "$archive.contents"
             grep -q 'bin/jk' "$archive.contents"
             grep -q 'bin/jenkins-mcp' "$archive.contents"
-            grep -q 'bin/jenkins-lsp' "$archive.contents"
             grep -q 'bin/groovy-stubs' "$archive.contents"
           done
       - name: Add platform support and quick-start notes
@@ -344,7 +339,7 @@ jobs:
           Knowledge Package archive. Verify each checksum before extraction.
           Each bundle contains jenkins-knowledge (also named jk), knowledge-builder,
           catalog-validator,
-          jenkins-mcp, jenkins-lsp, and groovy-stubs. The unified
+          jenkins-mcp and groovy-stubs. The unified
           protocol/helper executables must remain in the same bin directory. Supported hosts: Linux x86_64 and Windows x86_64. No Rust
           toolchain or source checkout is required to run the bundled executables.
 
