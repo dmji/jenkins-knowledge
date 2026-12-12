@@ -82,7 +82,7 @@ Configure the extension in the workspace settings:
 
 ~~~json
 {
-  "jenkinsKnowledge.serverPath": "/opt/jenkins-knowledge/tools/bin/jenkins-lsp",
+  "jenkinsKnowledge.serverPath": "/opt/jenkins-knowledge/tools/bin/jenkins-knowledge",
   "jenkinsKnowledge.packagePath": "/srv/jenkins-knowledge/production-pipelines",
   "jenkinsKnowledge.profile": "production-pipelines",
   "files.associations": {
@@ -93,7 +93,7 @@ Configure the extension in the workspace settings:
 }
 ~~~
 
-- serverPath points to the jenkins-lsp executable (or a command available on PATH).
+- serverPath points to the jenkins-knowledge executable; the extension invokes `lsp start` (or a command available on PATH).
 - packagePath is an absolute path or a path relative to the workspace root. It must point to a built package directory containing manifest.json.
 - profile is optional; when set, it must exactly match the profile recorded in the package manifest.
 - The extension passes packagePath, profile, and workspaceRoot to the LSP during initialization. It does not start Builder.
