@@ -3,14 +3,15 @@ package.path = "editors/neovim/lua/?.lua;" .. package.path
 
 local setup = require("jenkins_knowledge").setup
 setup({
-  server_path = "/tmp/jenkins-lsp",
+  server_path = "/tmp/jenkins-knowledge",
   package_path = "/tmp/jenkins-knowledge-package",
   profile = "smoke-test",
 })
 
 local config = vim.lsp.config.jenkins_knowledge
 assert(config, "LSP config was not registered")
-assert(config.cmd[1] == "/tmp/jenkins-lsp", "server executable was not configured")
+assert(config.cmd[1] == "/tmp/jenkins-knowledge", "server executable was not configured")
+assert(config.cmd[2] == "lsp" and config.cmd[3] == "start", "unified LSP command arguments were not configured")
 assert(config.init_options.packagePath == vim.fn.fnamemodify(
   "/tmp/jenkins-knowledge-package", ":p"
 ), "package path was not passed to initialize")
