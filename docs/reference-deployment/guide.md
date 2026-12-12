@@ -193,7 +193,7 @@ The server exposes read-only search/list, symbol details, examples, Pipeline ste
 
 ### VS Code extension
 
-Install the platform-independent `jenkins-knowledge-0.1.0.vsix` from the matching GitHub Release using **Extensions: Install from VSIX...** in VS Code. The VSIX is built once for both supported operating systems; it does not include the platform-specific LSP executable or package data. Download the matching tool bundle and configure the workspace settings to point at its `jenkins-knowledge` executable and the selected package. Building from source is optional:
+Install the platform-independent `jenkins-knowledge-0.1.0.vsix` from the matching GitHub Release using **Extensions: Install from VSIX...** in VS Code. The VSIX is built once for both supported operating systems; it does not include the platform-specific `jenkins-knowledge` executable or package data. Download the matching tool bundle and configure the workspace settings to point at its `jenkins-knowledge` executable and the selected package. Building from source is optional:
 
 ```sh
 cd editors/vscode
