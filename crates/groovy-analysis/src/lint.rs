@@ -3,7 +3,7 @@
 //! Rules are based only on parser and semantic evidence. Dynamic or unresolved
 //! references are not treated as certain errors.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 use crate::{ReferenceAccess, SemanticModel, SymbolKind};
 use groovy_syntax::{GroovyDocument, SyntaxNode, SyntaxRange};
@@ -86,21 +86,21 @@ fn duplicate_map_key_diagnostics(document: &GroovyDocument) -> Vec<LintDiagnosti
     let mut diagnostics = Vec::new();
     for map_index in 0..nodes.len() {
         if nodes[map_index].kind != "map_literal" { continue; }
-        let mut seen: HashMap<String, SyntaxRange> = HashMap::new();
+        let mut seen = HashSet::new();
         for entry_index in &nodes[map_index].children {
             let entry = &nodes[*entry_index];
             if entry.kind != "map_entry" { continue; }
             let Some(key_index) = field_child(entry, &nodes, "key") else { continue; };
             let key = &nodes[key_index];
             let Some(identity) = literal_identity(document.source(), key) else { continue; };
-            if seen.contains_key(&identity) {
+            if !seen.insert(identity) {
                 diagnostics.push(LintDiagnostic {
                     rule_id: "groovy/duplicate-map-key",
                     severity: LintSeverity::Warning,
                     message: "map literal contains a duplicate constant key".into(),
                     range: key.range.clone(),
                 });
-            } else { seen.insert(identity, key.range.clone()); }
+            }
         }
     }
     diagnostics
@@ -125,7 +125,7 @@ fn duplicate_switch_case_diagnostics(document: &GroovyDocument) -> Vec<LintDiagn
                     message: "switch contains a duplicate constant case label".into(),
                     range: value.range.clone(),
                 });
-            } else { seen.insert(identity, value.range.clone()); }
+            }
         }
     }
     diagnostics
