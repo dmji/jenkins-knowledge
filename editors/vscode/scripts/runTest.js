@@ -5,7 +5,7 @@ const { runTests } = require('@vscode/test-electron');
 
 async function main() {
     const liveOnly = process.env.JENKINS_KNOWLEDGE_LIVE_ONLY === 'true';
-    const required = ['JENKINS_LSP_PATH'];
+    const required = ['JENKINS_KNOWLEDGE_PATH'];
     if (!liveOnly) {
         required.push(
             'JENKINS_KNOWLEDGE_PRIMARY_PACKAGE',
@@ -32,7 +32,7 @@ async function main() {
     try {
         const extensionTestsEnv = {};
         for (const name of [
-            'JENKINS_LSP_PATH',
+            'JENKINS_KNOWLEDGE_PATH',
             'JENKINS_KNOWLEDGE_LIVE_PACKAGE',
             'JENKINS_KNOWLEDGE_LIVE_PROFILE',
             'JENKINS_KNOWLEDGE_PRIMARY_PACKAGE',
