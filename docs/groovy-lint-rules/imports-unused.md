@@ -4,6 +4,8 @@ This page covers the upstream Imports and Unused rule groups. These rules are es
 
 ## Imports rules
 
+CodeNarc documents these as file-based checks rather than ordinary AST-based rules. A native implementation can improve on that model by using the parser and symbol table, but it should preserve the upstream distinction between file-wide checks and declaration-level checks.
+
 | Upstream rule | Intent | Scope / evidence | Assessment |
 |---|---|---|---|
 | `DuplicateImport` | Report the same import declaration more than once. | groovy / syntax | **Implement**; compare normalized import declarations, including static and aliased forms. |
