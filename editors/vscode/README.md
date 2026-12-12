@@ -4,7 +4,7 @@
 
 Download `jenkins-knowledge-0.1.0.vsix` from the [GitHub Releases](https://github.com/dmji/jenkins-knowledge/releases) page. In VS Code, open the Extensions view, select the `...` menu, choose **Extensions: Install from VSIX...**, and select the downloaded file. The VSIX is platform-independent.
 
-The extension requires two separate runtime inputs:
+The extension starts `jenkins-knowledge lsp start` as a child process when a Groovy document activates it; users do not start the LSP manually. The extension requires two separate runtime inputs:
 
 - The `jenkins-knowledge` executable from the platform-specific tool bundle matching your operating system and CPU architecture. The CLI starts the bundled LSP implementation with `lsp start`.
 - A valid Knowledge Package directory, either the published reference package or one built from your own Jenkins instance.
