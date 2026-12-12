@@ -100,7 +100,7 @@ jobs:
           path: smoke-helpers
       - name: Build all user-facing executables
         run: |
-          cargo build --locked --release --package knowledge-builder --package catalog-validator --package jenkins-runtime --package jenkins-lsp --bins
+          cargo build --locked --release --package knowledge-builder --package catalog-validator --package jenkins-runtime --package jenkins-knowledge --bin jenkins-knowledge
       - name: Package platform binaries and verify checksum
         shell: bash
         env:
@@ -363,11 +363,11 @@ jobs:
           The VSIX is platform-independent and is published once for all supported
           operating systems; it does not include platform binaries or a Knowledge
           Package. Install the matching platform tool bundle and configure
-          `jenkinsKnowledge.serverPath` to its `jenkins-lsp` executable and
+          `jenkinsKnowledge.serverPath` to its `jenkins-knowledge` executable and
           `jenkinsKnowledge.packagePath` to a Knowledge Package directory.
           The package may be the reference package from this release or one built
           from your own Jenkins instance. The extension requires both the
-          `jenkins-lsp` executable and a valid Knowledge Package to provide
+          `jenkins-knowledge` executable and a valid Knowledge Package to provide
           Jenkins catalog features.
 
           ## AI agent workflow: Skill + unified CLI
