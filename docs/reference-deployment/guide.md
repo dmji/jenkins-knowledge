@@ -193,7 +193,7 @@ The server exposes read-only search/list, symbol details, examples, Pipeline ste
 
 ### VS Code extension
 
-Install the platform-independent `jenkins-knowledge-0.1.0.vsix` from the matching GitHub Release using **Extensions: Install from VSIX...** in VS Code. The VSIX is built once for both supported operating systems; it does not include the platform-specific LSP executable or package data. Download the matching tool bundle and configure the workspace settings to point at its `jenkins-lsp` executable and the selected package. Building from source is optional:
+Install the platform-independent `jenkins-knowledge-0.1.0.vsix` from the matching GitHub Release using **Extensions: Install from VSIX...** in VS Code. The VSIX is built once for both supported operating systems; it does not include the platform-specific LSP executable or package data. Download the matching tool bundle and configure the workspace settings to point at its `jenkins-knowledge` executable and the selected package. Building from source is optional:
 
 ```sh
 cd editors/vscode
@@ -217,7 +217,7 @@ Jenkinsfiles receive context-aware Pipeline completion, Signature Help, hover, n
 
 ### Neovim 0.12.6 / LazyVim
 
-The same `jenkins-lsp` executable works with Neovim 0.12.6's built-in LSP client. Add the repository with `vim.pack` or LazyVim and call `require("jenkins_knowledge").setup({ server_path = ".../jenkins-lsp", package_path = ".../package", profile = "..." })`. The module attaches to Groovy buffers; the LSP scopes Jenkins features to Jenkinsfiles and matching pinned Shared Library sources. See the [Neovim guide]({{ '/neovim.html' | relative_url }}) for full setup and snippets.
+The same `jenkins-knowledge` executable works with Neovim 0.12.6's built-in LSP client. Add the repository with `vim.pack` or LazyVim and call `require("jenkins_knowledge").setup({ server_path = ".../jenkins-lsp", package_path = ".../package", profile = "..." })`. The module attaches to Groovy buffers; the LSP scopes Jenkins features to Jenkinsfiles and matching pinned Shared Library sources. See the [Neovim guide]({{ '/neovim.html' | relative_url }}) for full setup and snippets.
 
 Validate both consumer workflows: use the Skill + CLI to search a Shared Library symbol and read its exact source file; use VS Code or Neovim to complete a Jenkinsfile and a matching Shared Library Groovy file, request Signature Help, and navigate to source. If MCP is configured, confirm it serves the same package. These workflows must not require Jenkins/remote Git access or collection credentials.
 
