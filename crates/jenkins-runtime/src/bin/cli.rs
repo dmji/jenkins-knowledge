@@ -736,7 +736,7 @@ mod tests {
         fs::write(&path, "pipeline{agent any}").unwrap();
         let path = path.to_string_lossy().into_owned();
 
-        assert_eq!(dispatch_format(&[path.clone()]).unwrap(), 0);
+        assert_eq!(dispatch_format(std::slice::from_ref(&path)).unwrap(), 0);
         assert_eq!(fs::read_to_string(&path).unwrap(), "pipeline{agent any}");
         assert_eq!(
             dispatch_format(&[path.clone(), "--write".into()]).unwrap(),
