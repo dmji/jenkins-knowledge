@@ -676,6 +676,9 @@ mod tests {
         assert!(!zsh_completion().contains("jk"));
         assert!(fish_completion().contains("complete -c jenkins-knowledge"));
         assert!(!fish_completion().contains("complete -c jk"));
+        assert!(bash_completion().contains("format lint"));
+        assert!(zsh_completion().contains("format lint"));
+        assert!(fish_completion().contains("format lint"));
     }
 
     #[test]
