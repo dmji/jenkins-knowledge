@@ -18,10 +18,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         );
     }
 
-    const serverPath = configuration.get<string>('serverPath', 'jenkins-lsp');
+    const defaultServerPath = process.platform === 'win32' ? 'jenkins-knowledge.exe' : 'jenkins-knowledge';
+    const serverPath = configuration.get<string>('serverPath', defaultServerPath);
     const serverOptions: ServerOptions = {
         command: serverPath,
-        args: [],
+        args: ['lsp', 'start'],
         options: { cwd: folder.uri.fsPath }
     };
     const clientOptions: LanguageClientOptions = {
@@ -42,7 +43,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
     client = new LanguageClient('jenkinsKnowledge', 'Jenkins Knowledge', serverOptions, clientOptions);
     context.subscriptions.push(client);
-    await client.start();
+    try {
+        await client.start();
+    } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        void vscode.window.showErrorMessage(
+            `Jenkins Knowledge could not start LSP server '${serverPath} lsp start': ${reason}. Check jenkinsKnowledge.serverPath and ensure the executable is installed and accessible.`
+        );
+        client = undefined;
+        return;
+    }
 
     context.subscriptions.push(vscode.commands.registerCommand('jenkinsKnowledge.reload', async () => {
         const current = vscode.workspace.getConfiguration('jenkinsKnowledge');
@@ -64,5 +74,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 }
 
 export async function deactivate(): Promise<void> {
-    await client?.stop();
+    const activeClient = client;
+    client = undefined;
+    await activeClient?.stop();
 }
