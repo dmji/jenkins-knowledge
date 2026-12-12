@@ -510,6 +510,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn generated_completions_only_register_the_canonical_command() {
+        assert!(bash_completion().contains("jenkins-knowledge"));
+        assert!(!bash_completion().contains(" jk"));
+        assert!(zsh_completion().contains("#compdef jenkins-knowledge"));
+        assert!(!zsh_completion().contains("jk"));
+        assert!(fish_completion().contains("complete -c jenkins-knowledge"));
+        assert!(!fish_completion().contains("complete -c jk"));
+    }
+
+    #[test]
     fn color_auto_respects_terminal_and_no_color_convention() {
         assert!(!color_enabled(ColorMode::Auto, false));
         assert!(!color_enabled(ColorMode::Never, true));
