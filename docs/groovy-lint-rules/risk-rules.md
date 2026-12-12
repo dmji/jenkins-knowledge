@@ -75,6 +75,8 @@ These rules inspect potentially dangerous APIs and control-flow patterns. Their 
 
 ## Jenkins-specific prioritization
 
+The upstream ruleset is broader than the risks present in a Jenkinsfile. Keep a generic Groovy profile and a Jenkins profile distinct; do not activate server, JDBC, or thread-management assumptions merely because the source is Groovy.
+
 - NoScriptBindings deserves a dedicated Jenkins-aware analysis path because unqualified script assignments can become shared binding state across Pipeline executions. Do not equate every unqualified identifier with a binding write.
 - SystemExit and process/thread lifecycle rules should be scoped by source role. A Jenkinsfile's shell step is not a JVM process API call.
 - Generic concurrency rules should not be presented as Pipeline runtime guarantees. Jenkins CPS and executor scheduling have different semantics from an ordinary long-lived Java server.
