@@ -85,14 +85,22 @@ fn duplicate_map_key_diagnostics(document: &GroovyDocument) -> Vec<LintDiagnosti
     let nodes = document.nodes();
     let mut diagnostics = Vec::new();
     for map_index in 0..nodes.len() {
-        if nodes[map_index].kind != "map_literal" { continue; }
+        if nodes[map_index].kind != "map_literal" {
+            continue;
+        }
         let mut seen = HashSet::new();
         for entry_index in &nodes[map_index].children {
             let entry = &nodes[*entry_index];
-            if entry.kind != "map_entry" { continue; }
-            let Some(key_index) = field_child(entry, &nodes, "key") else { continue; };
+            if entry.kind != "map_entry" {
+                continue;
+            }
+            let Some(key_index) = field_child(entry, &nodes, "key") else {
+                continue;
+            };
             let key = &nodes[key_index];
-            let Some(identity) = literal_identity(document.source(), key) else { continue; };
+            let Some(identity) = literal_identity(document.source(), key) else {
+                continue;
+            };
             if !seen.insert(identity) {
                 diagnostics.push(LintDiagnostic {
                     rule_id: "groovy/duplicate-map-key",
@@ -110,14 +118,22 @@ fn duplicate_switch_case_diagnostics(document: &GroovyDocument) -> Vec<LintDiagn
     let nodes = document.nodes();
     let mut diagnostics = Vec::new();
     for switch_index in 0..nodes.len() {
-        if nodes[switch_index].kind != "switch_block" { continue; }
+        if nodes[switch_index].kind != "switch_block" {
+            continue;
+        }
         let mut seen = HashSet::new();
         for case_index in &nodes[switch_index].children {
             let case = &nodes[*case_index];
-            if !matches!(case.kind.as_str(), "switch_case" | "switch_arrow_case") { continue; }
-            let Some(value_index) = field_child(case, &nodes, "value") else { continue; };
+            if !matches!(case.kind.as_str(), "switch_case" | "switch_arrow_case") {
+                continue;
+            }
+            let Some(value_index) = field_child(case, &nodes, "value") else {
+                continue;
+            };
             let value = &nodes[value_index];
-            let Some(identity) = literal_identity(document.source(), value) else { continue; };
+            let Some(identity) = literal_identity(document.source(), value) else {
+                continue;
+            };
             if !seen.insert(identity) {
                 diagnostics.push(LintDiagnostic {
                     rule_id: "groovy/duplicate-switch-case",
@@ -132,7 +148,11 @@ fn duplicate_switch_case_diagnostics(document: &GroovyDocument) -> Vec<LintDiagn
 }
 
 fn field_child(parent: &SyntaxNode, nodes: &[SyntaxNode], field: &str) -> Option<usize> {
-    parent.children.iter().copied().find(|index| nodes[*index].field_name.as_deref() == Some(field))
+    parent
+        .children
+        .iter()
+        .copied()
+        .find(|index| nodes[*index].field_name.as_deref() == Some(field))
 }
 
 // Compare source spellings only; Groovy coercion and numeric suffix equivalence require evaluation.
@@ -142,7 +162,9 @@ fn literal_identity(source: &str, node: &SyntaxNode) -> Option<String> {
         "number_literal" => Some(format!("number:{text}")),
         "boolean_literal" => Some(format!("boolean:{text}")),
         "null_literal" => Some("null".into()),
-        "string_literal" if text.starts_with('\'') && text.ends_with('\'') => Some(format!("string:{text}")),
+        "string_literal" if text.starts_with('\'') && text.ends_with('\'') => {
+            Some(format!("string:{text}"))
+        },
         _ => None,
     }
 }
@@ -206,32 +228,51 @@ mod tests {
     #[test]
     fn reports_duplicate_literal_map_keys() {
         let diagnostics = lint_source("def values = ['name': 1, 'name': 2, 3: 'a', 3: 'b']\n");
-        assert_eq!(diagnostics.iter().filter(|item| item.rule_id == "groovy/duplicate-map-key").count(), 2);
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|item| item.rule_id == "groovy/duplicate-map-key")
+                .count(),
+            2
+        );
     }
 
     #[test]
     fn ignores_dynamic_map_keys_and_distinct_literals() {
         let diagnostics = lint_source("def key = 'name'\ndef values = [(key): 1, (key): 2, 'one': 1, 'two': 2]\n");
-        assert!(!diagnostics.iter().any(|item| item.rule_id == "groovy/duplicate-map-key"));
+        assert!(!diagnostics
+            .iter()
+            .any(|item| item.rule_id == "groovy/duplicate-map-key"));
     }
 
     #[test]
     fn reports_duplicate_switch_case_literals_across_case_styles() {
         let diagnostics = lint_source("switch (value) { case 'a': break; case 'a' -> break; case 2: break; case 2 -> break }\n");
-        assert_eq!(diagnostics.iter().filter(|item| item.rule_id == "groovy/duplicate-switch-case").count(), 2);
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|item| item.rule_id == "groovy/duplicate-switch-case")
+                .count(),
+            2
+        );
     }
 
     #[test]
     fn does_not_compare_dynamic_switch_labels() {
         let diagnostics = lint_source("switch (value) { case first: break; case second: break }\n");
-        assert!(!diagnostics.iter().any(|item| item.rule_id == "groovy/duplicate-switch-case"));
+        assert!(!diagnostics
+            .iter()
+            .any(|item| item.rule_id == "groovy/duplicate-switch-case"));
     }
 
     #[test]
     fn duplicate_literal_ranges_are_utf16_correct() {
         let source = "def map = ['é': 1, 'é': 2]\n";
         let diagnostics = lint_source(source);
-        let duplicate = diagnostics.iter().find(|item| item.rule_id == "groovy/duplicate-map-key").unwrap();
+        let duplicate = diagnostics
+            .iter()
+            .find(|item| item.rule_id == "groovy/duplicate-map-key")
+            .unwrap();
         assert_eq!(&source[duplicate.range.bytes.clone()], "'é'");
         assert_eq!(duplicate.range.start.character, 19);
     }
@@ -239,6 +280,9 @@ mod tests {
     #[test]
     fn suppresses_duplicate_rules_for_parser_recovery_trees() {
         let diagnostics = lint_source("def map = ['x': 1, 'x':\n");
-        assert!(!diagnostics.iter().any(|item| item.rule_id == "groovy/duplicate-map-key" || item.rule_id == "groovy/duplicate-switch-case"));
+        assert!(!diagnostics.iter().any(|item| {
+            item.rule_id == "groovy/duplicate-map-key"
+                || item.rule_id == "groovy/duplicate-switch-case"
+        }));
     }
 }
