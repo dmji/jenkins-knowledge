@@ -27,6 +27,7 @@ Both paths produce the same package contract and use the same offline Runtime. T
 - [Deployment acceptance checklist]({{ '/reference-deployment/acceptance-tests.html' | relative_url }}) — validate an integration before rollout.
 - [Detailed deployment reference]({{ '/reference-deployment/index.html' | relative_url }}) — focused pages for individual operations.
 - [Optional demo environment]({{ '/reference-deployment/demo-environment/walkthrough.html' | relative_url }}) — disposable Jenkins 2.356 / Java 17 fixture, not a production prerequisite.
+- [Groovy lint rule catalog]({{ '/groovy-lint-rules/README.html' | relative_url }}) — CodeNarc rule inventory, static-analysis applicability, Jenkins CPS constraints, and native implementation mapping.
 
 ## Product components
 
@@ -39,7 +40,6 @@ Both paths produce the same package contract and use the same offline Runtime. T
 ## Publishing
 
 The site is built from `docs/` and deployed by the **Documentation Pages** GitHub Actions workflow. Pull requests validate the site without publishing it; merges to `master` trigger deployment.
-
 
 ## Editor snippets
 

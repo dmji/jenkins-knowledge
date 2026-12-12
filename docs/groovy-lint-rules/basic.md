@@ -1,6 +1,6 @@
 # Basic CodeNarc rules
 
-This page summarizes the upstream Basic rules and evaluates whether their intent can be reproduced by a non-executing Rust analyzer. The upstream category contains 43 rules in the reviewed index. Names below are upstream identifiers; descriptions are concise paraphrases, not copied rule text.
+This page summarizes the upstream Basic rules and evaluates whether their intent can be reproduced by a non-executing Rust analyzer. The upstream category contains 44 rules in the reviewed index. Names below are upstream identifiers; descriptions are concise paraphrases, not copied rule text.
 
 Legend: **Implement** = syntax/local-flow evidence is usually enough; **Contextual** = requires stronger semantic/type evidence; **Defer** = not safe as a default diagnostic without additional evidence.
 
