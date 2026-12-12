@@ -5,11 +5,11 @@ This directory tracks upstream [CodeNarc](https://codenarc.org/) as a requiremen
 ## Upstream baseline
 
 - References: [CodeNarc Rule Index](https://codenarc.org/codenarc-rule-index.html) and [alphabetical index](https://codenarc.org/codenarc-rule-index-by-name.html).
-- Snapshot reviewed: 2026-12-12.
-- The upstream index reports **406 rules**. This is a dated upstream inventory, not the number implemented by jenkins-knowledge.
+- Snapshot reviewed: 2026-12-12; the listed rule set corresponds to the CodeNarc 4.0.0-era published index.
+- The upstream index reports **406 rules**. The catalog now accounts for all 406 identifiers in the published category/name indexes; this is not the number implemented by jenkins-knowledge.
 - CodeNarc's own descriptions and configurable behavior remain authoritative; this catalog paraphrases rule intent and adds implementation assessments.
 
-The upstream index groups rules into Basic, Braces, Comments, Concurrency, Convention, Design, DRY, Enhanced, Exceptions, Formatting, Generic, Grails, Groovyism, Imports, JDBC, Jenkins, JUnit/Spock, Logging, Naming, Security, Serialization, Size/Complexity, Unnecessary, and Unused. Jenkins contains CPS- and serialization-related checks that generic Groovy lint tools cannot replace with ordinary syntax rules.
+The upstream index groups rules into Basic, Braces, Comments, Concurrency, Convention, Design, DRY, Enhanced, Exceptions, Formatting, Generic, Grails, Groovyism, Imports, JDBC, Jenkins, JUnit/Spock, Logging, Naming, Security, Serialization, Size/Complexity, Unnecessary, and Unused. Jenkins contains CPS- and serialization-related checks that generic Groovy lint tools cannot replace with ordinary syntax rules. The CodeNarc 4.1.0 changelog is still marked TODO and lists additional planned rules; those are tracked separately and are not included in this 4.0.0-era inventory.
 
 ## Rule group documents
 
