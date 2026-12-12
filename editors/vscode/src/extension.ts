@@ -50,7 +50,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         void vscode.window.showErrorMessage(
             `Jenkins Knowledge could not start LSP server '${serverPath} lsp start': ${reason}. Check jenkinsKnowledge.serverPath and ensure the executable is installed and accessible.`
         );
+        const failedClient = client;
         client = undefined;
+        try {
+            await failedClient?.stop();
+        } catch {
+            // Preserve the original startup error shown above.
+        }
         return;
     }
 
