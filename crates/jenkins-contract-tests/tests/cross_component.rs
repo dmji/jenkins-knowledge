@@ -242,15 +242,27 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
         &mut writer,
         &json!({
             "jsonrpc":"2.0",
+            "method":"textDocument/didSave",
+            "params":{"textDocument":{"uri":ordinary_uri}}
+        }),
+    );
+    lsp_write(
+        &mut writer,
+        &json!({
+            "jsonrpc":"2.0",
             "id":12,
             "method":"textDocument/completion",
             "params":{"textDocument":{"uri":ordinary_uri},"position":{"line":1,"character":8}}
         }),
     );
-    assert!(lsp_response(&mut reader, 12)["result"]["items"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    let (completion, save_notifications) = lsp_response_with_notifications(&mut reader, 12);
+    assert!(completion["result"]["items"].as_array().unwrap().is_empty());
+    assert!(save_notifications.iter().any(|message| {
+        message["method"] == "textDocument/publishDiagnostics"
+            && message["params"]["diagnostics"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|item| item["code"] == "groovy/unused-local"))
+    }));
 
     lsp_write(
         &mut writer,
