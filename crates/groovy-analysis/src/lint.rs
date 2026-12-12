@@ -644,9 +644,8 @@ mod tests {
 
     #[test]
     fn analyzes_nested_catch_blocks_independently() {
-        let diagnostics = lint_source(
-            "try {} catch (Exception outer) { try {} catch (Exception inner) {} }\n",
-        );
+        let diagnostics =
+            lint_source("try {} catch (Exception outer) { try {} catch (Exception inner) {} }\n");
         assert_eq!(
             diagnostics
                 .iter()
