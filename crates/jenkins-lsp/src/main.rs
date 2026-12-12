@@ -4048,13 +4048,6 @@ fn handle_request(
     Ok(())
 }
 
-fn main() {
-    if let Err(error) = serve() {
-        eprintln!("jenkins-lsp: {error}");
-        process::exit(1);
-    }
-}
-
 pub fn serve() -> Result<(), Box<dyn Error>> {
     let (connection, io_threads) = Connection::stdio();
     let (initialize_id, initialization) = connection.initialize_start()?;
