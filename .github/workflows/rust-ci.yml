@@ -113,7 +113,8 @@ jobs:
       - name: Build unified CLI, LSP support executable, and extension-host fixture packages
         run: |
           rm -rf target/vscode-acceptance-primary target/vscode-acceptance-alternate
-          cargo --locked build -p jenkins-runtime --bin jenkins-knowledge -p jenkins-lsp
+          cargo --locked build -p jenkins-runtime --bin jenkins-knowledge
+          cargo --locked build -p jenkins-lsp
           cargo --locked run -p knowledge-builder -- build crates/jenkins-contract-tests/tests/fixtures/primary/profile.yml target/vscode-acceptance-primary
           cargo --locked run -p knowledge-builder -- build crates/jenkins-contract-tests/tests/fixtures/alternate/profile.yml target/vscode-acceptance-alternate
 
