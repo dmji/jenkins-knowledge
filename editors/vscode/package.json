@@ -46,8 +46,8 @@
       "properties": {
         "jenkinsKnowledge.serverPath": {
           "type": "string",
-          "default": "jenkins-knowledge",
-          "description": "Path to the jenkins-knowledge executable; the extension runs lsp start."
+          "default": "",
+          "description": "Path to the jenkins-knowledge executable; leave empty to use the platform default. The extension runs lsp start."
         },
         "jenkinsKnowledge.packagePath": {
           "type": "string",
