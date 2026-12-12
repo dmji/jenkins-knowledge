@@ -17,7 +17,7 @@ vim.fn.exepath = original_exepath
 local config = vim.lsp.config.jenkins_knowledge
 assert(config, "LSP config was not registered")
 assert(config.cmd[1] == "/tmp/jenkins-knowledge", "server executable was not configured")
-assert(vim.deep_equal({ unpack(config.cmd) }, { "/tmp/jenkins-knowledge", "lsp", "start" }), "unified LSP command arguments were not configured")
+assert(config.cmd[2] == "lsp" and config.cmd[3] == "start" and #config.cmd == 3, "unified LSP command arguments were not configured")
 assert(config.init_options.packagePath == vim.fn.fnamemodify(
   "/tmp/jenkins-knowledge-package", ":p"
 ), "package path was not passed to initialize")
