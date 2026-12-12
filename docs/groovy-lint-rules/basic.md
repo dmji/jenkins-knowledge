@@ -59,8 +59,9 @@ The initial implementation batches add these conservative diagnostics in `groovy
 - `groovy/duplicate-switch-case` — duplicate exact literal labels within one switch block.
 - `groovy/assignment-in-condition` — assignment expressions in if/while/do-while/for condition slots; for-loop init/update clauses are excluded.
 - `groovy/constant-condition` — literal boolean conditions in if and ternary expressions; loop conditions are intentionally excluded.
+- `groovy/unreachable-statement` — statements following direct return/throw/break/continue within the same block.
 
-Duplicate rules skip dynamic expressions and parser-recovery trees. Literal identity uses exact source spelling; numeric coercion and semantically equivalent alternate spellings are not inferred. Assignment checks report the operator token and skip closure bodies nested inside conditions. Constant-condition checks only recognize literal `true` and `false`; they do not model Groovy truthiness or evaluate expressions.
+Duplicate rules skip dynamic expressions and parser-recovery trees. Literal identity uses exact source spelling; numeric coercion and semantically equivalent alternate spellings are not inferred. Assignment checks report the operator token and skip closure bodies nested inside conditions. Constant-condition checks only recognize literal `true` and `false`; they do not model Groovy truthiness or evaluate expressions. Unreachable-statement analysis is block-local and does not infer exits from conditionals, switch branches, try/finally, or method calls.
 
 ## Recommended native rule IDs
 

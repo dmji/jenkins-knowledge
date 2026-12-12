@@ -72,6 +72,7 @@ pub fn lint(document: &GroovyDocument) -> Vec<LintDiagnostic> {
     diagnostics.extend(duplicate_switch_case_diagnostics(document));
     diagnostics.extend(assignment_in_condition_diagnostics(document));
     diagnostics.extend(constant_condition_diagnostics(document));
+    diagnostics.extend(unreachable_statement_diagnostics(document));
 
     diagnostics.sort_by(|left, right| {
         left.range
@@ -222,6 +223,45 @@ fn constant_condition_diagnostics(document: &GroovyDocument) -> Vec<LintDiagnost
         });
     }
     diagnostics
+}
+
+fn unreachable_statement_diagnostics(document: &GroovyDocument) -> Vec<LintDiagnostic> {
+    let nodes = document.nodes();
+    let mut diagnostics = Vec::new();
+    for block_index in 0..nodes.len() {
+        if nodes[block_index].kind != "block" {
+            continue;
+        }
+        let mut has_unconditional_exit = false;
+        for child_index in &nodes[block_index].children {
+            let child = &nodes[*child_index];
+            if !child.named || is_comment_node(&child.kind) {
+                continue;
+            }
+            if has_unconditional_exit {
+                diagnostics.push(LintDiagnostic {
+                    rule_id: "groovy/unreachable-statement",
+                    severity: LintSeverity::Warning,
+                    message: "statement is unreachable after an unconditional exit".into(),
+                    range: child.range.clone(),
+                });
+            } else if is_unconditional_exit(&child.kind) {
+                has_unconditional_exit = true;
+            }
+        }
+    }
+    diagnostics
+}
+
+fn is_unconditional_exit(kind: &str) -> bool {
+    matches!(
+        kind,
+        "return_statement" | "throw_statement" | "break_statement" | "continue_statement"
+    )
+}
+
+fn is_comment_node(kind: &str) -> bool {
+    matches!(kind, "line_comment" | "block_comment" | "groovydoc_comment")
 }
 
 fn field_child(parent: &SyntaxNode, nodes: &[SyntaxNode], field: &str) -> Option<usize> {
@@ -484,5 +524,69 @@ mod tests {
         assert!(!diagnostics
             .iter()
             .any(|item| item.rule_id == "groovy/constant-condition"));
+    }
+    #[test]
+    fn reports_statements_after_return_and_throw() {
+        let diagnostics = lint_source(
+            "def first() { return 1; println 'dead' }\ndef second() { throw error; println 'dead' }\n",
+        );
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|item| item.rule_id == "groovy/unreachable-statement")
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn reports_statements_after_break_and_continue() {
+        let diagnostics = lint_source(
+            "while (true) { break; println 'dead' }\nfor (item in items) { continue; println item }\n",
+        );
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|item| item.rule_id == "groovy/unreachable-statement")
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn ignores_comments_and_conditional_exits() {
+        let diagnostics = lint_source(
+            "def run() { if (flag) { return; println 'dead' } println 'reachable' }\ndef other() { return; // note\n println 'dead' }\n",
+        );
+        let findings = diagnostics
+            .iter()
+            .filter(|item| item.rule_id == "groovy/unreachable-statement")
+            .collect::<Vec<_>>();
+        assert_eq!(findings.len(), 2);
+        assert!(findings.iter().all(|item| {
+            item.message == "statement is unreachable after an unconditional exit"
+        }));
+    }
+
+    #[test]
+    fn analyzes_nested_blocks_without_leaking_exit_state() {
+        let diagnostics = lint_source(
+            "def run() { if (flag) { return; println 'nested dead' } println 'outer reachable' }\n",
+        );
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|item| item.rule_id == "groovy/unreachable-statement")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn suppresses_unreachable_findings_for_parser_recovery() {
+        let diagnostics = lint_source("def run() { return; println 'dead'\n");
+        assert!(!diagnostics
+            .iter()
+            .any(|item| item.rule_id == "groovy/unreachable-statement"));
     }
 }
