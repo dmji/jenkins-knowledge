@@ -8,7 +8,7 @@ The Jenkins Knowledge command-line interface provides one namespace-based entry 
 The unified command is built from the `jenkins-knowledge` Cargo package:
 
 ```sh
-cargo build --release --bin jenkins-knowledge -p jenkins-knowledge -p knowledge-builder -p catalog-validator
+cargo build --release -p jenkins-knowledge
 ```
 
 The CLI bundle exposes `jenkins-knowledge` (and its `jk` alias) as the sole user-facing command. The LSP server is linked into the unified executable; no separate LSP binary is installed. Runtime queries execute in-process; no standalone Runtime CLI is installed.
