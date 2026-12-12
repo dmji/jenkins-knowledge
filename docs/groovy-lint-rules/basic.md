@@ -53,12 +53,13 @@ Legend: **Implement** = syntax/local-flow evidence is usually enough; **Contextu
 
 ## Native implementation status
 
-The first implementation batch adds these conservative diagnostics in `groovy-analysis::lint`:
+The initial implementation batches add these conservative diagnostics in `groovy-analysis::lint`:
 
 - `groovy/duplicate-map-key` — duplicate exact literal keys within one map literal.
 - `groovy/duplicate-switch-case` — duplicate exact literal labels within one switch block.
+- `groovy/assignment-in-condition` — assignment expressions in if/while/do-while/for condition slots; for-loop init/update clauses are excluded.
 
-Both rules skip dynamic expressions and parser-recovery trees. Literal identity currently uses exact source spelling; numeric coercion and semantically equivalent alternate spellings are intentionally not inferred.
+Duplicate rules skip dynamic expressions and parser-recovery trees. Literal identity uses exact source spelling; numeric coercion and semantically equivalent alternate spellings are not inferred. Assignment checks report the operator token and skip closure bodies nested inside conditions.
 
 ## Recommended native rule IDs
 
