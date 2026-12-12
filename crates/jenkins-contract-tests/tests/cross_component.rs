@@ -235,7 +235,9 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
         .iter()
         .any(|diagnostic| diagnostic["code"] == "groovy/unused-local"));
     assert!(!ordinary_diagnostics.iter().any(|diagnostic| {
-        diagnostic["code"].as_str().is_some_and(|code| code.starts_with("jenkins."))
+        diagnostic["code"]
+            .as_str()
+            .is_some_and(|code| code.starts_with("jenkins."))
     }));
 
     lsp_write(
@@ -261,7 +263,11 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
         message["method"] == "textDocument/publishDiagnostics"
             && message["params"]["diagnostics"]
                 .as_array()
-                .is_some_and(|items| items.iter().any(|item| item["code"] == "groovy/unused-local"))
+                .is_some_and(|items| {
+                    items
+                        .iter()
+                        .any(|item| item["code"] == "groovy/unused-local")
+                })
     }));
 
     lsp_write(
