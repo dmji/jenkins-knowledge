@@ -155,6 +155,7 @@ jobs:
           grep -q 'bin/knowledge-builder' "target/$ARCHIVE.contents"
           grep -q 'bin/catalog-validator' "target/$ARCHIVE.contents"
           grep -q 'bin/jenkins-knowledge' "target/$ARCHIVE.contents"
+          ! grep -qE '(^|/)bin/jk([./]|$)' "target/$ARCHIVE.contents"
           grep -q 'bin/jenkins-mcp' "target/$ARCHIVE.contents"
           grep -q 'bin/jenkins-lsp' "target/$ARCHIVE.contents"
           grep -q 'bin/groovy-stubs' "target/$ARCHIVE.contents"
@@ -196,6 +197,7 @@ jobs:
           "$BUILDER" plan profiles/prebuilt-jenkins-2.356.yml > target/builder-plan.json
           "$PYTHON" -c 'import json; p=json.load(open("target/builder-plan.json")); assert p'
           "$UNIFIED" --help
+          "$UNIFIED" --version
           "$UNIFIED" runtime --help
           "$UNIFIED" completion generate bash > target/jenkins-knowledge-completion.bash
           grep -q "complete -F" target/jenkins-knowledge-completion.bash
@@ -320,6 +322,7 @@ jobs:
             grep -q 'bin/knowledge-builder' "$archive.contents"
             grep -q 'bin/catalog-validator' "$archive.contents"
             grep -q 'bin/jenkins-knowledge' "$archive.contents"
+            ! grep -qE '(^|/)bin/jk([./]|$)' "$archive.contents"
             grep -q 'bin/jenkins-mcp' "$archive.contents"
             grep -q 'bin/jenkins-lsp' "$archive.contents"
             grep -q 'bin/groovy-stubs' "$archive.contents"
