@@ -88,7 +88,7 @@ printf '%s\n' "$mcp_response" | grep -q '"name":"search_api"'
 echo "Checking VS Code -> containerized LSP -> local Knowledge Package..."
 npm --prefix "$ROOT/editors/vscode" ci --ignore-scripts --no-audit --no-fund
 npm --prefix "$ROOT/editors/vscode" test
-export JENKINS_LSP_PATH="$DEMO_DIR/bin/jenkins-lsp"
+export JENKINS_KNOWLEDGE_PATH="$DEMO_DIR/bin/jenkins-knowledge"
 export JENKINS_KNOWLEDGE_LIVE_PACKAGE=/package/knowledge-package
 export JENKINS_KNOWLEDGE_LIVE_PACKAGE_REMOTE=true
 export JENKINS_KNOWLEDGE_LIVE_PROFILE=jenkins-2356-demo
