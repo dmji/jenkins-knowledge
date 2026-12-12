@@ -106,6 +106,14 @@ mod tests {
     }
 
     #[test]
+    fn reports_write_only_locals() {
+        let diagnostics = lint_source("def value = 1\nvalue = 2\n");
+        assert!(diagnostics
+            .iter()
+            .any(|item| item.rule_id == "groovy/unused-local"));
+    }
+
+    #[test]
     fn does_not_guess_about_unresolved_dynamic_references() {
         let diagnostics = lint_source("def value = 1\ndynamicCall(value)\n");
         assert!(!diagnostics.iter().any(|item| item.rule_id == "groovy/unused-local"));
