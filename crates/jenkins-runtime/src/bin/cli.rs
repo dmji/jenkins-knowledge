@@ -340,8 +340,7 @@ fn dispatch_format(args: &[String]) -> Result<u8, String> {
     let source = read_source(&path)?;
     let formatted = groovy_syntax::formatter::format_groovy(&source, &options)?;
     if write {
-        fs::write(&path, formatted)
-            .map_err(|error| format!("cannot write '{path}': {error}"))?;
+        fs::write(&path, formatted).map_err(|error| format!("cannot write '{path}': {error}"))?;
     } else {
         print!("{formatted}");
     }
@@ -360,11 +359,11 @@ fn dispatch_lint(args: &[String]) -> Result<u8, String> {
     while index < args.len() {
         match args[index].as_str() {
             "--format" => {
-                output_format = args
-                    .get(index + 1)
-                    .ok_or("missing value for --format")?;
+                output_format = args.get(index + 1).ok_or("missing value for --format")?;
                 if !matches!(output_format, "text" | "json") {
-                    return Err(format!("unsupported lint format '{output_format}'; expected text or json"));
+                    return Err(format!(
+                        "unsupported lint format '{output_format}'; expected text or json"
+                    ));
                 }
                 index += 1;
             }
@@ -379,10 +378,8 @@ fn dispatch_lint(args: &[String]) -> Result<u8, String> {
 
     let path = path.ok_or("lint requires a source file path")?;
     let source = read_source(&path)?;
-    let document = groovy_syntax::GroovyDocument::new(
-        source,
-        groovy_syntax::PositionEncoding::Utf16,
-    )?;
+    let document =
+        groovy_syntax::GroovyDocument::new(source, groovy_syntax::PositionEncoding::Utf16)?;
     let diagnostics = groovy_analysis::lint::lint(&document);
 
     if output_format == "json" {
@@ -741,7 +738,10 @@ mod tests {
 
         assert_eq!(dispatch_format(&[path.clone()]).unwrap(), 0);
         assert_eq!(fs::read_to_string(&path).unwrap(), "pipeline{agent any}");
-        assert_eq!(dispatch_format(&[path.clone(), "--write".into()]).unwrap(), 0);
+        assert_eq!(
+            dispatch_format(&[path.clone(), "--write".into()]).unwrap(),
+            0
+        );
         assert_ne!(fs::read_to_string(&path).unwrap(), "pipeline{agent any}");
     }
 
