@@ -11,7 +11,7 @@ The extension requires two separate runtime inputs:
 
 Configure `jenkinsKnowledge.serverPath` and `jenkinsKnowledge.packagePath` as described below. The VSIX does not bundle either dependency.
 
-This is a thin VS Code client for the Rust language server in `crates/jenkins-lsp`. It coexists with installed Groovy tooling; ordinary Groovy parsing and language features remain the responsibility of that tooling. Jenkinsfile documents receive Pipeline catalog intelligence. Shared Library `.groovy` sources receive catalog features only when their local Git remote and repository-relative path match a pinned source file in the selected Knowledge Package; unrelated Groovy files remain isolated.
+This is a thin VS Code client for the Rust language server in `crates/jenkins-lsp` library. It coexists with installed Groovy tooling; ordinary Groovy parsing and language features remain the responsibility of that tooling. Jenkinsfile documents receive Pipeline catalog intelligence. Shared Library `.groovy` sources receive catalog features only when their local Git remote and repository-relative path match a pinned source file in the selected Knowledge Package; unrelated Groovy files remain isolated.
 
 ## Build
 
@@ -51,7 +51,7 @@ The package path is resolved relative to the workspace. Set `jenkinsKnowledge.gr
 
 ## Extension-host acceptance
 
-The reproducible acceptance suite launches a pinned VS Code 1.91.0 extension host with the real release `jenkins-lsp` binary. It starts from the Deep package collected from the ephemeral Jenkins 2.356 controller, then explicitly reloads deterministic primary and alternate packages built by Builder.
+The reproducible acceptance suite launches a pinned VS Code 1.91.0 extension host with the real release `jenkins-knowledge lsp start` command. It starts from the Deep package collected from the ephemeral Jenkins 2.356 controller, then explicitly reloads deterministic primary and alternate packages built by Builder.
 
 From the repository root, after `tests/jenkins-2.356/run.sh` has completed:
 
