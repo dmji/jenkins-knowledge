@@ -44,6 +44,7 @@ pub fn lint(document: &GroovyDocument) -> Vec<LintDiagnostic> {
     }
 
     let model = SemanticModel::analyze(document);
+    diagnostics.extend(unused_import_diagnostics(&model));
     for symbol in model
         .symbols
         .iter()
@@ -83,6 +84,45 @@ pub fn lint(document: &GroovyDocument) -> Vec<LintDiagnostic> {
             .cmp(&right.range.bytes.start)
             .then_with(|| left.rule_id.cmp(right.rule_id))
     });
+    diagnostics
+}
+
+fn unused_import_diagnostics(model: &SemanticModel) -> Vec<LintDiagnostic> {
+    let mut diagnostics = Vec::new();
+    for import in &model.imports {
+        if import.is_wildcard {
+            continue;
+        }
+        let import_symbol = model
+            .symbols
+            .iter()
+            .find(|symbol| symbol.kind == SymbolKind::Import && symbol.range == import.range)
+            .map(|symbol| symbol.id);
+        let used = if import.is_static {
+            model.references.iter().any(|reference| {
+                reference.name == import.name
+                    && matches!(reference.kind, ReferenceKind::Variable | ReferenceKind::MethodCall)
+            })
+        } else {
+            let Some(import_symbol) = import_symbol else {
+                continue;
+            };
+            model.references.iter().any(|reference| {
+                reference.name == import.name
+                    && reference.kind == ReferenceKind::Type
+                    && (reference.resolved_symbol == Some(import_symbol)
+                        || reference.candidates.contains(&import_symbol))
+            })
+        };
+        if !used {
+            diagnostics.push(LintDiagnostic {
+                rule_id: "groovy/unused-import",
+                severity: LintSeverity::Warning,
+                message: format!("import '{}' is never used", import.qualified_name),
+                range: import.range.clone(),
+            });
+        }
+    }
     diagnostics
 }
 
@@ -764,5 +804,58 @@ mod tests {
         assert!(!diagnostics
             .iter()
             .any(|item| item.rule_id == "groovy/swallowed-thread-death"));
+    }
+    #[test]
+    fn reports_unused_explicit_type_imports() {
+        let diagnostics = lint_source("import java.util.Date\nclass Demo {}\n");
+        let diagnostic = diagnostics
+            .iter()
+            .find(|item| item.rule_id == "groovy/unused-import")
+            .unwrap();
+        assert!(diagnostic.message.contains("java.util.Date"));
+    }
+
+    #[test]
+    fn keeps_used_type_imports_and_aliases() {
+        let diagnostics = lint_source(
+            "import java.util.Date\nimport java.time.Instant as Moment\nclass Demo { Date date; Moment now }\n",
+        );
+        assert!(!diagnostics
+            .iter()
+            .any(|item| item.rule_id == "groovy/unused-import"));
+    }
+
+    #[test]
+    fn detects_unused_static_imports_and_keeps_referenced_aliases() {
+        let unused = lint_source("import static demo.Util.answer\nclass Demo {}\n");
+        assert!(unused
+            .iter()
+            .any(|item| item.rule_id == "groovy/unused-import"));
+        let used = lint_source(
+            "import static demo.Util.answer as response\nclass Demo { def run() { println response } }\n",
+        );
+        assert!(!used
+            .iter()
+            .any(|item| item.rule_id == "groovy/unused-import"));
+    }
+
+    #[test]
+    fn skips_regular_and_static_wildcard_imports() {
+        let diagnostics = lint_source(
+            "import java.util.*\nimport static demo.Util.*\nclass Demo {}\n",
+        );
+        assert!(!diagnostics
+            .iter()
+            .any(|item| item.rule_id == "groovy/unused-import"));
+    }
+
+    #[test]
+    fn local_shadowing_does_not_count_as_type_import_usage() {
+        let diagnostics = lint_source(
+            "import java.util.Date\nclass Demo { def run() { def Date = 1; println Date } }\n",
+        );
+        assert!(diagnostics
+            .iter()
+            .any(|item| item.rule_id == "groovy/unused-import"));
     }
 }
