@@ -3200,6 +3200,22 @@ fn publish_diagnostics(
     let mut diagnostics = diagnostics_for_document(runtime, uri, text);
     if is_groovy_document_uri(uri) {
         diagnostics.extend(groovy_missing_import_diagnostics(index, uri, text));
+        if let Ok(document) = GroovyDocument::new(text, PositionEncoding::Utf16) {
+            diagnostics.extend(groovy_analysis::lint::lint(&document).into_iter().map(|diagnostic| {
+                let severity = match diagnostic.severity {
+                    groovy_analysis::lint::LintSeverity::Error => 1,
+                    groovy_analysis::lint::LintSeverity::Warning => 2,
+                    groovy_analysis::lint::LintSeverity::Information => 3,
+                };
+                json!({
+                    "range": lsp_range(&diagnostic.range),
+                    "severity": severity,
+                    "code": diagnostic.rule_id,
+                    "source": "jenkins-knowledge",
+                    "message": diagnostic.message
+                })
+            }));
+        }
     }
     let notification = Notification::new(
         "textDocument/publishDiagnostics".into(),
