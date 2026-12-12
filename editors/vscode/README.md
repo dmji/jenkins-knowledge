@@ -6,10 +6,10 @@ Download `jenkins-knowledge-0.1.0.vsix` from the [GitHub Releases](https://githu
 
 The extension requires two separate runtime inputs:
 
-- The `jenkins-lsp` executable from the platform-specific tool bundle matching your operating system and CPU architecture.
+- The `jenkins-knowledge` executable from the platform-specific tool bundle matching your operating system and CPU architecture.
 - A valid Knowledge Package directory, either the published reference package or one built from your own Jenkins instance.
 
-Configure `jenkinsKnowledge.serverPath` and `jenkinsKnowledge.packagePath` as described below. The VSIX does not bundle either dependency.
+Configure `jenkinsKnowledge.serverPath` (the unified CLI executable) and `jenkinsKnowledge.packagePath` as described below. The VSIX does not bundle either dependency.
 
 This is a thin VS Code client for the Rust language server in `crates/jenkins-lsp`. It coexists with installed Groovy tooling; ordinary Groovy parsing and language features remain the responsibility of that tooling. Jenkinsfile documents receive Pipeline catalog intelligence. Shared Library `.groovy` sources receive catalog features only when their local Git remote and repository-relative path match a pinned source file in the selected Knowledge Package; unrelated Groovy files remain isolated.
 
@@ -30,7 +30,7 @@ Set the following workspace settings:
 
 ```json
 {
-  "jenkinsKnowledge.serverPath": "target/release/jenkins-lsp",
+  "jenkinsKnowledge.serverPath": "target/release/jenkins-knowledge",
   "jenkinsKnowledge.packagePath": "target/fixture-package",
   "jenkinsKnowledge.profile": "fixture",
   "jenkinsKnowledge.groovyVersion": "2.4.21",
@@ -97,8 +97,8 @@ cp crates/jenkins-contract-tests/tests/fixtures/primary/{profile.yml,catalog.jso
 sed -i 's#https://example.test/fixture-library.git#https://github.com/example/fixture-library.git#' target/vscode-acceptance-fixture/catalog.json
 rm -rf target/vscode-acceptance-package
 cargo --locked run -p knowledge-builder -- build target/vscode-acceptance-fixture/profile.yml target/vscode-acceptance-package
-cargo --locked build -p jenkins-lsp
-JENKINS_LSP_PATH="$PWD/target/debug/jenkins-lsp" \
+cargo --locked build -p jenkins-runtime --bin jenkins-knowledge -p jenkins-lsp
+JENKINS_KNOWLEDGE_PATH="$PWD/target/debug/jenkins-knowledge" \
 JENKINS_KNOWLEDGE_PACKAGE="$PWD/target/vscode-acceptance-package" \
 xvfb-run -a npm --prefix editors/vscode test
 ```
