@@ -2,6 +2,17 @@
 
 These upstream rule groups primarily encode configurable style policy. They matter for npm-groovy-lint parity, but they should not all become default diagnostics: teams differ on naming, explicit types, brace layout, whitespace, and preferred Groovy idioms.
 
+## Braces rules
+
+These four upstream rules require braces around control-flow bodies. They are structural lint rules rather than whitespace-only formatting checks; adding braces automatically is safe only when the parser can prove statement boundaries and dangling-else behavior.
+
+| Upstream rule | Intent | Native assessment |
+|---|---|---|
+| ElseBlockBraces | Require braces around else-branch statements. | Optional lint policy; safe fix only for an unambiguous single statement. |
+| ForStatementBraces | Require braces around for-loop bodies. | Optional lint policy; preserve loop body scope and labels. |
+| IfStatementBraces | Require braces around if/else branch bodies. | Optional lint policy; preserve dangling-else binding. |
+| WhileStatementBraces | Require braces around while-loop bodies. | Optional lint policy; preserve loop body scope and labels. |
+
 ## Formatting rules
 
 The formatting rules should be implemented through the shared formatter wherever possible. A formatter should own transformations; lint should report a style violation only for check-only workflows or when a source pattern cannot safely be rewritten.
