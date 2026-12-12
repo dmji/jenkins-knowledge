@@ -5,9 +5,9 @@ edition = "2021"
 publish = false
 
 [dependencies]
-jenkins-lsp = { path = "../jenkins-lsp" }
 groovy-analysis = { path = "../groovy-analysis" }
 groovy-syntax = { path = "../groovy-syntax" }
+jenkins-lsp = { path = "../jenkins-lsp" }
 jenkins-runtime = { path = "../jenkins-runtime" }
 serde_json = "1"
 
