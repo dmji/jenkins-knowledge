@@ -528,7 +528,8 @@ mod tests {
 
     #[test]
     fn package_directory_requires_a_manifest_with_catalog_reference() {
-        let root = env::temp_dir().join(format!("jenkins-knowledge-cli-test-{}", std::process::id()));
+        let root =
+            env::temp_dir().join(format!("jenkins-knowledge-cli-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("manifest.json"), r#"{"profile":"test"}"#).unwrap();
