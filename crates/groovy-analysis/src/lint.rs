@@ -197,7 +197,10 @@ fn constant_condition_diagnostics(document: &GroovyDocument) -> Vec<LintDiagnost
     let nodes = document.nodes();
     let mut diagnostics = Vec::new();
     for index in 0..nodes.len() {
-        if !matches!(nodes[index].kind.as_str(), "if_statement" | "ternary_expression") {
+        if !matches!(
+            nodes[index].kind.as_str(),
+            "if_statement" | "ternary_expression"
+        ) {
             continue;
         }
         let Some(condition_index) = field_child(&nodes[index], &nodes, "condition") else {
@@ -207,7 +210,10 @@ fn constant_condition_diagnostics(document: &GroovyDocument) -> Vec<LintDiagnost
         if condition.kind != "boolean_literal" {
             continue;
         }
-        let value = document.source().get(condition.range.bytes.clone()).unwrap_or("");
+        let value = document
+            .source()
+            .get(condition.range.bytes.clone())
+            .unwrap_or("");
         diagnostics.push(LintDiagnostic {
             rule_id: "groovy/constant-condition",
             severity: LintSeverity::Warning,
@@ -441,8 +447,12 @@ mod tests {
                 .count(),
             4
         );
-        assert!(diagnostics.iter().any(|item| item.message == "condition is always true"));
-        assert!(diagnostics.iter().any(|item| item.message == "condition is always false"));
+        assert!(diagnostics
+            .iter()
+            .any(|item| item.message == "condition is always true"));
+        assert!(diagnostics
+            .iter()
+            .any(|item| item.message == "condition is always false"));
     }
 
     #[test]
