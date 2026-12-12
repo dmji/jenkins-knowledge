@@ -29,6 +29,8 @@ A credible native implementation needs these layers:
 
 ## Relationship to the Knowledge Package
 
+The upstream Jenkins rules are enhanced-classpath checks: CodeNarc expects analyzed application classes and referenced classes to be available. That dependency is a useful parity boundary to document, not a reason to introduce a JVM/classpath requirement into the Rust runtime. The native implementation should consume explicit package metadata and report which parts of the upstream behavior it can prove.
+
 The Knowledge Package is a natural source for controller/plugin version and Pipeline step metadata, but it is not automatically sufficient for all CPS rules. A package-backed analysis should record the package identity and compatibility profile used. Rules that depend on local library source or JDK classes must state those additional inputs explicitly.
 
 Suggested rule IDs:
