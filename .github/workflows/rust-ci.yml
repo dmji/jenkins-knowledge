@@ -110,10 +110,10 @@ jobs:
       - name: Cache Cargo registry, git dependencies, and build artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: Build LSP and extension-host fixture packages
+      - name: Build unified CLI, LSP support executable, and extension-host fixture packages
         run: |
           rm -rf target/vscode-acceptance-primary target/vscode-acceptance-alternate
-          cargo --locked build -p jenkins-lsp
+          cargo --locked build -p jenkins-runtime --bin jenkins-knowledge -p jenkins-lsp
           cargo --locked run -p knowledge-builder -- build crates/jenkins-contract-tests/tests/fixtures/primary/profile.yml target/vscode-acceptance-primary
           cargo --locked run -p knowledge-builder -- build crates/jenkins-contract-tests/tests/fixtures/alternate/profile.yml target/vscode-acceptance-alternate
 
@@ -133,7 +133,7 @@ jobs:
 
       - name: Run VS Code extension-host acceptance tests
         env:
-          JENKINS_LSP_PATH: ${{ github.workspace }}/target/debug/jenkins-lsp
+          JENKINS_KNOWLEDGE_PATH: ${{ github.workspace }}/target/debug/jenkins-knowledge
           JENKINS_KNOWLEDGE_PRIMARY_PACKAGE: ${{ github.workspace }}/target/vscode-acceptance-primary
           JENKINS_KNOWLEDGE_ALTERNATE_PACKAGE: ${{ github.workspace }}/target/vscode-acceptance-alternate
         run: xvfb-run -a npm --prefix editors/vscode run test:host
