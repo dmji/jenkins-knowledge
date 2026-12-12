@@ -1,14 +1,14 @@
 # CodeNarc Jenkins CPS rules
 
-CodeNarc has a dedicated Jenkins ruleset containing seven checks. These are not generic Groovy lint rules: they reason about Jenkins Pipeline's CPS transformation, serialization boundary, and non-CPS methods. The native analyzer must keep them in a Jenkins-only diagnostic domain and must not emit them for arbitrary Groovy files.
+CodeNarc has a dedicated Jenkins ruleset containing seven checks. These are not generic Groovy lint rules: they reason about Jenkins Pipeline's CPS transformation, serialization boundary, and non-CPS methods. The native analyzer keeps them in a Jenkins-only diagnostic domain and must not emit them for arbitrary Groovy files.
 
 ## Rule inventory
 
 | Upstream rule | Intent | Required evidence | Native assessment |
 |---|---|---|---|
 | ClassNotSerializable | Require user-defined classes used in Pipeline libraries to be Serializable. | Jenkins scope, class hierarchy, package/classpath | **Contextual**; apply only to verified Pipeline/Shared Library code and only when package/type resolution is complete. |
-| ClosureInGString | Flag CPS-transformed closures embedded in GString interpolation, which can fail at runtime. | GString AST, closure AST, Jenkins CPS scope | **Implement** for direct closure interpolation patterns; do not flag ordinary method calls that return a value. |
-| CpsCallFromNonCpsMethod | Flag calls from non-CPS methods into CPS-transformed methods/steps. | Annotation resolution, method/call graph, Pipeline step metadata | **Contextual**; requires resolving @NonCPS, library methods, and step signatures. Dynamic receivers remain unknown. |
+| ClosureInGString | Flag CPS-transformed closures embedded in GString interpolation, which can fail at runtime. | GString AST, closure AST, Jenkins CPS scope | **Implemented** for direct closure interpolation patterns in Jenkinsfiles; ordinary method calls returning values are not flagged. |
+| CpsCallFromNonCpsMethod | Flag calls from non-CPS methods into CPS-transformed methods/steps. | @NonCPS recognition, local declarations, verified Pipeline step metadata | **Conservative initial slice implemented**; see supported subset below. |
 | ExpressionInCpsMethodNotSerializable | Flag values/expressions live across CPS suspension that cannot be serialized. | CPS control flow, liveness, resolved types, serialization model | **Defer/contextual**; this is a data-flow and type-analysis problem, not a local AST pattern. |
 | ForbiddenCallInCpsMethod | Flag non-CPS library methods called with CPS-transformed closure arguments. | Resolved method owner/signature, CPS closure context, compatibility metadata | **Contextual**; requires a maintained method compatibility catalog and overload resolution. |
 | ObjectOverrideOnlyNonCpsMethods | Require overrides of non-CPS platform methods to be marked non-CPS. | Resolved override target, annotations, method signature | **Contextual**; only report when the overridden declaration is known. |
@@ -17,6 +17,18 @@ CodeNarc has a dedicated Jenkins ruleset containing seven checks. These are not 
 ## Native implementation status
 
 - `jenkins/cps/closure-in-gstring` detects a closure literal used directly as a GString brace-interpolation value in Jenkinsfile documents. It is syntax-only and does not require a Knowledge Package. Ordinary Groovy files are explicitly excluded. Shared Library source support is deferred until the LSP diagnostic scope is wired to the verified source-snapshot matcher.
+- `jenkins/cps-call-from-noncps` detects a deliberately narrow set of calls from `@NonCPS` methods in Jenkinsfile documents.
+
+### CpsCallFromNonCps supported subset
+
+The initial implementation recognizes both `@NonCPS` and `@groovy.transform.NonCPS` method annotations. Within such a method it reports an unqualified call only when the target is proven by one of these sources:
+
+1. Exactly one same-file local method declaration with that name, provided the target is not itself annotated `@NonCPS`.
+2. Exactly one verified Pipeline step symbol in the active Knowledge Package, with verified symbol evidence.
+
+The diagnostic code is `jenkins/cps-call-from-noncps`; its range points to the called method identifier. It is emitted only for Jenkinsfile documents.
+
+The implementation intentionally does **not** infer calls through explicit/dynamic receivers, method pointers, ambiguous local overloads, unresolved or unverified package symbols, nested closures, or parser-recovery trees. It does not resolve Shared Library methods, external classes, overload signatures, or arbitrary dynamic dispatch. Absence of a diagnostic is therefore not proof that a Pipeline is CPS-safe; it means this conservative resolver did not establish a supported violation.
 
 ## Why CPS analysis is separate
 
@@ -49,24 +61,25 @@ Suggested rule IDs:
 
 These are proposals; retain any existing stable IDs in the implementation.
 
-## Safe initial rollout
+## Safe rollout
 
 1. Enable the direct ClosureInGString pattern only for Jenkins-scoped sources.
-2. Add explicit @NonCPS boundary recognition and tests for calls into CPS methods.
-3. Build a versioned registry for known non-CPS methods and Pipeline steps.
+2. Add explicit @NonCPS boundary recognition and conservative calls into proven CPS targets. **Implemented as the initial CpsCallFromNonCps slice described above.**
+3. Build a versioned registry for known non-CPS methods and Pipeline steps, and expand call resolution only where evidence is authoritative.
 4. Add type/serialization checks only when the package and classpath model can justify them.
 5. Keep uncertain results as informational or suppressed diagnostics, never as hard errors.
 
 ## Test matrix
 
 - Jenkinsfile vs ordinary Groovy file (scope isolation).
-- @NonCPS method calling local CPS method and Pipeline step.
-- Pipeline step invoked through script variable vs dynamic receiver.
+- @NonCPS method calling local CPS method and verified Pipeline step.
+- Local @NonCPS target is excluded.
+- Pipeline step invoked through a dynamic receiver is excluded.
+- Ambiguous local overloads, unresolved/unverified package symbols, nested closures, and parser-recovery regions are excluded.
 - GString closure interpolation vs a normal GString expression.
 - Closure passed to known CPS-safe vs known non-CPS method.
 - Serializable and non-serializable values live across a Pipeline suspension point.
-- Overloaded methods where only one overload is CPS transformed.
-- Missing package/type metadata and parser-recovery regions.
+- Missing package/type metadata.
 
 ## Sources
 
