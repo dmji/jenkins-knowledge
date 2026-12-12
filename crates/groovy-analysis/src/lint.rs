@@ -338,6 +338,9 @@ fn swallowed_thread_death_diagnostics(document: &GroovyDocument) -> Vec<LintDiag
 
 fn contains_direct_rethrow(index: usize, name: &str, source: &str, nodes: &[SyntaxNode]) -> bool {
     let node = &nodes[index];
+    if node.kind == "closure" {
+        return false;
+    }
     if node.kind == "throw_statement" {
         return node.children.iter().any(|child_index| {
             let child = &nodes[*child_index];
@@ -744,7 +747,7 @@ mod tests {
     #[test]
     fn ignores_other_catch_types_multicatch_and_different_throw_variables() {
         let diagnostics = lint_source(
-            "try {} catch (Exception error) { log(error) }\ntry {} catch (ThreadDeath death | Exception error) { log(death) }\ntry {} catch (ThreadDeath death) { throw other }\n",
+            "try {} catch (Exception error) { log(error) }\ntry {} catch (ThreadDeath | Exception death) { log(death) }\ntry {} catch (ThreadDeath death) { throw other }\n",
         );
         assert_eq!(
             diagnostics
