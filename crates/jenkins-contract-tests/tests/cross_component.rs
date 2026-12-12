@@ -224,7 +224,12 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
     let ordinary_diagnostics = notifications
         .iter()
         .filter(|message| message["method"] == "textDocument/publishDiagnostics")
-        .flat_map(|message| message["params"]["diagnostics"].as_array().into_iter().flatten())
+        .flat_map(|message| {
+            message["params"]["diagnostics"]
+                .as_array()
+                .into_iter()
+                .flatten()
+        })
         .collect::<Vec<_>>();
     assert!(ordinary_diagnostics
         .iter()
