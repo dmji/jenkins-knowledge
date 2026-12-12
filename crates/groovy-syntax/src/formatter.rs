@@ -96,7 +96,8 @@ pub fn format_groovy(source: &str, options: &FormatOptions) -> Result<String, St
 
         match text {
             "{" => {
-                if !line_start && !ends_with_space(&output) && !matches!(previous, "(" | "[" | ".") {
+                if !line_start && !ends_with_space(&output) && !matches!(previous, "(" | "[" | ".")
+                {
                     push_space(&mut output);
                 }
                 write_indent(&mut output, depth, &unit, &mut line_start);
@@ -211,15 +212,48 @@ fn is_block_comment(text: &str) -> bool {
 }
 
 fn is_control_keyword(value: &str) -> bool {
-    matches!(value, "if" | "for" | "while" | "switch" | "catch" | "synchronized")
+    matches!(
+        value,
+        "if" | "for" | "while" | "switch" | "catch" | "synchronized"
+    )
 }
 
 fn is_operator(value: &str) -> bool {
     matches!(
         value,
-        "=" | "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "===" | "!==" | "<" | ">" |
-        "<=" | ">=" | "&&" | "||" | "!" | "?" | "?:=" | "+=" | "-=" | "*=" | "/=" |
-        "->" | "as" | "in" | "|>" | "&" | "|" | "^" | "<<" | ">>" | ">>>" | "??"
+        "=" | "+"
+            | "-"
+            | "*"
+            | "/"
+            | "%"
+            | "=="
+            | "!="
+            | "==="
+            | "!=="
+            | "<"
+            | ">"
+            | "<="
+            | ">="
+            | "&&"
+            | "||"
+            | "!"
+            | "?"
+            | "?:="
+            | "+="
+            | "-="
+            | "*="
+            | "/="
+            | "->"
+            | "as"
+            | "in"
+            | "|>"
+            | "&"
+            | "|"
+            | "^"
+            | "<<"
+            | ">>"
+            | ">>>"
+            | "??"
     )
 }
 
@@ -248,7 +282,11 @@ fn write_indent(output: &mut String, depth: usize, unit: &str, line_start: &mut 
 }
 
 fn push_space(output: &mut String) {
-    if !output.is_empty() && !ends_with_space(output) && !output.ends_with('\n') && !output.ends_with('\r') {
+    if !output.is_empty()
+        && !ends_with_space(output)
+        && !output.ends_with('\n')
+        && !output.ends_with('\r')
+    {
         output.push(' ');
     }
 }
@@ -288,11 +326,8 @@ mod tests {
 
     #[test]
     fn preserves_statement_line_breaks() {
-        let formatted = format_groovy(
-            "def first = 1\ndef second = 2",
-            &FormatOptions::default(),
-        )
-        .unwrap();
+        let formatted =
+            format_groovy("def first = 1\ndef second = 2", &FormatOptions::default()).unwrap();
         assert!(formatted.contains("1\n"));
         assert!(formatted.contains("def second"));
     }
@@ -314,7 +349,11 @@ mod tests {
     fn supports_tabs_and_crlf() {
         let formatted = format_groovy(
             "class Example{void run(){println 'ok'}}",
-            &FormatOptions { indent_width: 2, use_tabs: true, crlf: true },
+            &FormatOptions {
+                indent_width: 2,
+                use_tabs: true,
+                crlf: true,
+            },
         )
         .unwrap();
         assert!(formatted.contains("\r\n\t"));
