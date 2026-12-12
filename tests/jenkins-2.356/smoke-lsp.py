@@ -85,7 +85,7 @@ def main():
         )
 
         process = subprocess.Popen(
-            [str(binary)],
+            [str(binary), "lsp", "start"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
