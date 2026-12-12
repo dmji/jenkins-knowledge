@@ -1,21 +1,25 @@
 # Groovy lint rule catalog
 
-This directory tracks the behavior of upstream [CodeNarc](https://codenarc.org/) as a requirements and comparison source for the native Rust linter. It is not a promise of compatibility and does not introduce a CodeNarc/JVM dependency.
+This directory tracks upstream [CodeNarc](https://codenarc.org/) as a requirements and comparison source for the native Rust linter. It is not a promise of compatibility and does not introduce a CodeNarc/JVM dependency.
 
 ## Upstream baseline
 
-- Reference: [CodeNarc Rule Index](https://codenarc.org/codenarc-rule-index.html) and [alphabetical index](https://codenarc.org/codenarc-rule-index-by-name.html).
+- References: [CodeNarc Rule Index](https://codenarc.org/codenarc-rule-index.html) and [alphabetical index](https://codenarc.org/codenarc-rule-index-by-name.html).
 - Snapshot reviewed: 2026-12-12.
-- The upstream index reports **406 rules**. Treat this as a dated upstream inventory, not as the count implemented by jenkins-knowledge.
-- CodeNarc's own descriptions and configurable rule behavior remain authoritative; this catalog paraphrases their intent and adds a jenkins-knowledge implementation assessment.
+- The upstream index reports **406 rules**. This is a dated upstream inventory, not the number implemented by jenkins-knowledge.
+- CodeNarc's own descriptions and configurable behavior remain authoritative; this catalog paraphrases rule intent and adds implementation assessments.
 
-The upstream index groups rules into Basic, Braces, Comments, Concurrency, Convention, Design, DRY, Enhanced, Exceptions, Formatting, Generic, Grails, Groovyism, Imports, JDBC, Jenkins, JUnit/Spock, Logging, Naming, Security, Serialization, Size/Complexity, Unnecessary, and Unused. The Jenkins group is especially relevant: it contains CPS- and serialization-related checks that generic Groovy lint tools cannot replace with ordinary syntax rules.
+The upstream index groups rules into Basic, Braces, Comments, Concurrency, Convention, Design, DRY, Enhanced, Exceptions, Formatting, Generic, Grails, Groovyism, Imports, JDBC, Jenkins, JUnit/Spock, Logging, Naming, Security, Serialization, Size/Complexity, Unnecessary, and Unused. Jenkins contains CPS- and serialization-related checks that generic Groovy lint tools cannot replace with ordinary syntax rules.
 
-## Documents
+## Rule group documents
 
 - [Basic rules](basic.md) — likely defects, suspicious constructs, and correctness checks.
 - [Imports and unused-code rules](imports-unused.md) — imports, dead declarations, and symbol-use analysis.
-- Further groups will be added in separate PRs: formatting/conventions/naming; exceptions/security/concurrency; design/DRY/Groovyism; Jenkins CPS; framework-specific and metric-dependent rules.
+- [Formatting, convention, and naming rules](style.md) — formatter responsibilities and configurable style policy.
+- [Jenkins CPS rules](jenkins-cps.md) — Jenkins-specific continuation-passing and serialization constraints.
+- [Security, concurrency, and exception rules](risk-rules.md) — risky APIs, synchronization, and exception-handling patterns.
+
+Remaining upstream groups to assess: Braces (covered by formatting), Comments, Design, DRY, Enhanced, Generic, Grails, Groovyism, JDBC, JUnit/Spock, Logging, Serialization, Size/Complexity, and Unnecessary. Some are framework-specific, depend on bytecode/coverage/classpath, or need further rule-by-rule review before an implementation commitment.
 
 ## Classification vocabulary
 
@@ -48,6 +52,7 @@ Each rule is assessed using these dimensions:
 5. Empty catch blocks and suspicious exception swallowing.
 6. Duplicate/unused imports and unused local declarations, with conservative scope resolution.
 7. Formatting and whitespace checks through the shared formatter, not duplicate lint diagnostics.
+8. Jenkins CPS checks only after Jenkins source scoping, method resolution, and package/type metadata are available.
 
 The ordering intentionally favors low-false-positive checks over matching the full upstream rule count.
 
