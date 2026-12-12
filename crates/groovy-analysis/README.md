@@ -32,3 +32,7 @@ The parser exposes parent/child indices and grammar field names as owned metadat
 ## Performance
 
 The test suite analyzes 32 copies of the representative Shared Library fixture, builds the workspace class index, and reports elapsed time in the test log. This is a repeatable measurement rather than a runner-dependent hard latency assertion. The LSP workspace scanner is bounded to 2,000 Groovy/Jenkinsfile documents and 2 MiB per file, skips generated/dependency directories, and incrementally replaces the index entry on open/change/close.
+
+## Static linting
+
+The `lint` module exposes `lint(&GroovyDocument)` and returns stable rule IDs, severity, messages, and source ranges. The initial rules report parser errors (`groovy/syntax-error`) and high-confidence unread local declarations (`groovy/unused-local`). Semantic findings are skipped for parser-recovery trees, and unresolved same-name references suppress unused-local findings rather than guessing about dynamic Groovy behavior. Linting is read-only and never evaluates scripts.
