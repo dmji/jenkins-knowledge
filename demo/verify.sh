@@ -92,6 +92,7 @@ export JENKINS_KNOWLEDGE_PATH="$DEMO_DIR/bin/jenkins-knowledge"
 export JENKINS_KNOWLEDGE_LIVE_PACKAGE=/package/knowledge-package
 export JENKINS_KNOWLEDGE_LIVE_PACKAGE_REMOTE=true
 export JENKINS_KNOWLEDGE_LIVE_PROFILE=jenkins-2356-demo
+export JENKINS_KNOWLEDGE_LIVE_EXPECTED_STEP=echo
 export JENKINS_KNOWLEDGE_LIVE_ONLY=true
 export VSCODE_TEST_VERSION=1.91.0
 if command -v xvfb-run >/dev/null 2>&1; then
