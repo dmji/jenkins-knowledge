@@ -9,7 +9,6 @@
 !/target/release/jenkins-knowledge
 !/target/release/jenkins-mcp
 !/target/release/groovy-stubs
-!/target/release/jenkins-lsp
 **/node_modules
 **/out
 **/.env*

@@ -47,6 +47,17 @@ grep -q 'release_tag:' "$demo"
 grep -q 'jenkins-knowledge-0.1.0.vsix' "$rust_ci"
 grep -q 'jenkins-knowledge-0.1.0.vsix' "$prebuilt"
 grep -q 'shared-key: prebuilt-tool-bundle-' "$prebuilt"
-grep -q 'cargo build --locked --release --package knowledge-builder --package catalog-validator --package jenkins-runtime --package jenkins-lsp --bins' "$prebuilt"
+grep -q 'cargo build --locked --release --package knowledge-builder --package catalog-validator --package jenkins-runtime --package jenkins-knowledge' "$prebuilt"
+
+grep -q 'autobins = false' crates/jenkins-lsp/Cargo.toml
+grep -q 'pub use server::serve' crates/jenkins-lsp/src/lib.rs
+grep -q 'jenkins-lsp = { path = "../jenkins-lsp" }' crates/jenkins-knowledge/Cargo.toml
+if grep -q 'name = "jenkins-knowledge"' crates/jenkins-runtime/Cargo.toml; then
+  echo "The unified executable must not be built from the Runtime package." >&2
+  exit 1
+fi
+grep -q 'jenkins_lsp::serve()' crates/jenkins-runtime/src/bin/cli.rs
+grep -Fq "args: ['lsp', 'start']" editors/vscode/src/extension.ts
+grep -Fq 'cmd = { executable, "lsp", "start" }' editors/neovim/lua/jenkins_knowledge.lua
 
 echo "CI platform and workflow policy checks passed"

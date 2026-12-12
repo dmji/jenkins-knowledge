@@ -36,7 +36,7 @@ def parse_frames(data):
 
 def main():
     if len(sys.argv) != 3:
-        raise SystemExit("usage: smoke-lsp.py <jenkins-lsp-binary> <knowledge-package-dir>")
+        raise SystemExit("usage: smoke-lsp.py <jenkins-knowledge-binary> <knowledge-package-dir>")
 
     binary = Path(sys.argv[1]).resolve()
     package = Path(sys.argv[2]).resolve()
@@ -85,7 +85,7 @@ def main():
         )
 
         process = subprocess.Popen(
-            [str(binary)],
+            [str(binary), "lsp", "start"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

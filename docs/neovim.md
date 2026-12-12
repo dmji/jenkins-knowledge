@@ -6,12 +6,12 @@ title: Neovim integration
 
 The concise editor-facing installation and configuration entry point is [editors/neovim/README.md](../editors/neovim/README.md). This page retains the detailed setup walkthrough and manual acceptance checklist.
 
-Jenkins Knowledge provides a small Lua setup module for the existing `jenkins-lsp` executable. The module configures the native Neovim LSP client; it does not implement catalog lookup in Lua. The LSP reads a local Knowledge Package and does not connect to Jenkins.
+Jenkins Knowledge provides a small Lua setup module for the unified `jenkins-knowledge` executable. The module configures the native Neovim LSP client; it does not implement catalog lookup in Lua. The LSP reads a local Knowledge Package and does not connect to Jenkins.
 
 ## Prerequisites
 
 - Neovim **0.12.6**.
-- The `jenkins-lsp` executable from the matching [Jenkins Knowledge tool bundle](https://github.com/dmji/jenkins-knowledge/releases).
+- The `jenkins-knowledge` executable from the matching [Jenkins Knowledge tool bundle](https://github.com/dmji/jenkins-knowledge/releases).
 - A built Knowledge Package directory containing `manifest.json`. Use a package collected from the target Jenkins controller for controller-specific assistance.
 - An absolute path to the executable if it is not on `PATH`, and an absolute package path.
 
@@ -33,13 +33,13 @@ vim.pack.add({
 })
 
 require("jenkins_knowledge").setup({
-  server_path = "/opt/jenkins-knowledge/bin/jenkins-lsp",
+  server_path = "/opt/jenkins-knowledge/bin/jenkins-knowledge",
   package_path = "/srv/jenkins-knowledge/production-pipelines",
   profile = "production-pipelines",
 })
 ```
 
-If `jenkins-lsp` is available on `PATH`, `server_path` may be omitted. `profile` is optional; when supplied, it must match the profile recorded in the package.
+If `jenkins-knowledge` is available on `PATH`, `server_path` may be omitted. `profile` is optional; when supplied, it must match the profile recorded in the package.
 
 The module registers Jenkinsfile filename patterns as the `groovy` filetype, configures `vim.lsp.config`, and enables the `jenkins_knowledge` client for Groovy buffers. The client attaches to ordinary Groovy files as well so the Rust LSP can check whether a file belongs to a pinned Shared Library source snapshot; unrelated files receive no Jenkins-specific catalog suggestions.
 
@@ -55,7 +55,7 @@ return {
     config = function(plugin)
       vim.opt.rtp:prepend(plugin.dir .. "/editors/neovim")
       require("jenkins_knowledge").setup({
-        server_path = "/opt/jenkins-knowledge/bin/jenkins-lsp",
+        server_path = "/opt/jenkins-knowledge/bin/jenkins-knowledge",
         package_path = "/srv/jenkins-knowledge/production-pipelines",
         profile = "production-pipelines",
       })
@@ -87,7 +87,7 @@ Open an unrelated `.groovy` file and confirm that the LSP client may attach but 
 
 ## Troubleshooting
 
-- **No client starts:** run `jenkins-lsp` from a terminal to verify that the executable can start; check `server_path` and execute permissions.
+- **No client starts:** run `jenkins-knowledge lsp start` from a terminal to verify that the executable can start; check `server_path` and execute permissions.
 - **Package cannot be opened:** confirm that `package_path` is an absolute path to a built package directory containing `manifest.json`.
 - **Profile mismatch:** remove the optional `profile` setting or set it to the exact package profile.
 - **No completion or hover in a Groovy source file:** confirm its canonical path is listed in `manifest.sourceFiles`, its repository-relative path matches the entry, and a local Git remote matches the recorded repository URL. Confirm the selected package contains the requested symbol.

@@ -4,7 +4,7 @@ title: AI agent and IDE interfaces
 
 # AI agent and IDE workflows over one Knowledge Package
 
-Neovim users can follow the dedicated [Neovim 0.12.6 and LazyVim setup guide]({{ '/neovim.html' | relative_url }}). It uses the same `jenkins-lsp` server as VS Code.
+Neovim users can follow the dedicated [Neovim 0.12.6 and LazyVim setup guide]({{ '/neovim.html' | relative_url }}). It uses the same `jenkins-knowledge lsp start` command as VS Code.
 
 Jenkins Knowledge has two complementary user workflows over one selected Knowledge Package:
 
@@ -30,7 +30,7 @@ Skill + CLI, LSP, and MCP read the same package and preserve its profile, source
 
 ## LSP: editor assistance for Jenkinsfiles and Shared Library sources
 
-The LSP executable is jenkins-lsp. It communicates using LSP framing over stdin/stdout and receives the package selection in the LSP initialize options; it does not accept a --package command-line flag.
+The LSP server is embedded in `jenkins-knowledge` and starts with `jenkins-knowledge lsp start`. It communicates using LSP framing over stdin/stdout and receives the package selection in the LSP initialize options; it does not accept a --package command-line flag.
 
 ### Supported editor features
 
@@ -82,7 +82,7 @@ Configure the extension in the workspace settings:
 
 ~~~json
 {
-  "jenkinsKnowledge.serverPath": "/opt/jenkins-knowledge/tools/bin/jenkins-lsp",
+  "jenkinsKnowledge.serverPath": "/opt/jenkins-knowledge/tools/bin/jenkins-knowledge",
   "jenkinsKnowledge.packagePath": "/srv/jenkins-knowledge/production-pipelines",
   "jenkinsKnowledge.profile": "production-pipelines",
   "files.associations": {
@@ -93,14 +93,14 @@ Configure the extension in the workspace settings:
 }
 ~~~
 
-- serverPath points to the jenkins-lsp executable (or a command available on PATH).
+- serverPath points to the jenkins-knowledge executable (or a command available on PATH).
 - packagePath is an absolute path or a path relative to the workspace root. It must point to a built package directory containing manifest.json.
 - profile is optional; when set, it must exactly match the profile recorded in the package manifest.
 - The extension passes packagePath, profile, and workspaceRoot to the LSP during initialization. It does not start Builder.
 
 Use **Jenkins Knowledge: Reload Knowledge Package** after changing the selected package. The extension sends jenkinsKnowledge/reload; a successful reload switches the Runtime, while a failed reload clears the previous package and its diagnostics instead of leaving stale symbols visible. Configuration changes are also handled through workspace/didChangeConfiguration. For Neovim 0.12.6 and LazyVim setup, see the [dedicated guide]({{ '/neovim.html' | relative_url }}).
 
-For another LSP-compatible editor, launch jenkins-lsp with no arguments and send the package selection in initialize.initializationOptions:
+For another LSP-compatible editor, launch `jenkins-knowledge lsp start` and send the package selection in initialize.initializationOptions:
 
 ~~~json
 {
@@ -261,7 +261,7 @@ OpenCode connects to local MCP servers over stdio. Its current configuration for
 ~~~sh
 npm install -g @opencode/cli
 ~~~
-2. Download the platform tool bundle for Linux x86_64 or Windows x86_64 from the [Jenkins Knowledge Releases](https://github.com/dmji/jenkins-knowledge/releases) page. Each bundle contains knowledge-builder, jenkins-knowledge, jenkins-mcp, jenkins-lsp, and groovy-stubs under bin/.
+2. Download the platform tool bundle for Linux x86_64 or Windows x86_64 from the [Jenkins Knowledge Releases](https://github.com/dmji/jenkins-knowledge/releases) page. Each bundle contains knowledge-builder, jenkins-knowledge, jenkins-mcp, and groovy-stubs under bin/.
 3. Verify the archive's adjacent .sha256 file before extracting it. On Linux use sha256sum -c; on Windows use Get-FileHash as shown below.
 4. Select a Knowledge Package directory containing manifest.json. For a quick demonstration, download the separate reference-package archive from the same release and verify its adjacent checksum. For useful controller-specific answers, an administrator must first build a package from the user's own Jenkins instance and configured Shared Libraries.
 
@@ -304,7 +304,7 @@ $MCP = (Resolve-Path "tools/bin/jenkins-mcp.exe").Path
 The project-provided reference package is a fixed Jenkins 2.356 / Java 17 demonstration snapshot. It is not a current inventory of your controller. If the matching release archive is not yet published, build the MCP executable from the source checkout:
 
 ~~~sh
-cargo build --locked --release --manifest-path crates/jenkins-knowledge/Cargo.toml --bin jenkins-mcp
+cargo build --locked --release --manifest-path crates/jenkins-runtime/Cargo.toml --bin jenkins-mcp
 ~~~
 
 Use bin/jenkins-mcp from the extracted tool bundle as the command path (bin/jenkins-mcp.exe on Windows). To collect your own package, configure a Builder profile and run the Builder from the repository with JENKINS_USERNAME and JENKINS_API_TOKEN supplied to the process:

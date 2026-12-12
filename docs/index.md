@@ -12,7 +12,7 @@ Jenkins Knowledge separates administrator-controlled collection from two develop
 
 ## Choose your starting point
 
-- **No Jenkins controller to collect from?** Start with a [published prebuilt package]({{ '/prebuilt-packages.html' | relative_url }}). Releases include the package, Linux x86_64 and Windows x86_64 tool bundles, and one platform-independent VS Code VSIX. The VSIX still requires the matching platform `jenkins-lsp` executable and a Knowledge Package. Browse the [GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases).
+- **No Jenkins controller to collect from?** Start with a [published prebuilt package]({{ '/prebuilt-packages.html' | relative_url }}). Releases include the package, Linux x86_64 and Windows x86_64 tool bundles, and one platform-independent VS Code VSIX. The VSIX still requires the matching platform `jenkins-knowledge` executable and a Knowledge Package. Browse the [GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases).
 - **Need knowledge from your own Jenkins?** Follow the [custom deployment guide]({{ '/reference-deployment/guide.html' | relative_url }}). An administrator configures Builder for the real controller, Java runtime, plugin inventory, and Shared Libraries; developers consume the resulting package locally.
 
 Both paths produce the same package contract and use the same offline Runtime. The [optional local demo]({{ '/reference-deployment/demo-environment/walkthrough.html' | relative_url }}) is a disposable Builder example, not a prerequisite for the prebuilt path.

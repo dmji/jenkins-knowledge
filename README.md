@@ -115,13 +115,13 @@ The output contains `catalog.json`, `manifest.json`, and (when configured Shared
 A package directory contains `manifest.json`, the catalog file named by its `catalog` field (currently `catalog.json`), and any pinned Shared Library source payloads declared by `manifest.sourceFiles`. Runtime embeds the manifest and catalog schemas in the executable, verifies every file listed in `manifest.checksums` with SHA-256 before parsing the catalog, and rejects packages with missing or mismatched files, malformed or duplicate checksum entries, unsafe paths, or symbolic links. Schema loading and package validation are independent of the process working directory. It performs no Jenkins, Git, or network access.
 
 ```sh
-cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package search deploy
-cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package --profile fixture list --kind step
-cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package get deployApp
-cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package examples deployApp
-cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package step sh
-cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package source-files --source platform-lib
-cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- runtime --package target/fixture-package symbol-source platform-lib:deployApp
+cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- runtime --package target/fixture-package search deploy
+cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- runtime --package target/fixture-package --profile fixture list --kind step
+cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- runtime --package target/fixture-package get deployApp
+cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- runtime --package target/fixture-package examples deployApp
+cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- runtime --package target/fixture-package step sh
+cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- runtime --package target/fixture-package source-files --source platform-lib
+cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- runtime --package target/fixture-package symbol-source platform-lib:deployApp
 ```
 
 The optional `--profile` must match the package manifest; selecting another profile requires selecting its package explicitly. Results include the source snapshot, profile, and confidence.
@@ -149,7 +149,7 @@ The server exposes search_api, get_api_details, list_api, get_usage_examples, an
 Build the Builder and Runtime release binaries once before packaging either image. Both images consume these same workspace artifacts; Docker does not compile Rust:
 
 ```sh
-cargo --locked build --release -p knowledge-builder -p jenkins-runtime
+cargo --locked build --release -p knowledge-builder -p jenkins-runtime -p jenkins-knowledge
 docker build -f Dockerfile.builder -t jenkins-knowledge-builder .
 docker build -f Dockerfile.runtime -t jenkins-knowledge-runtime .
 ```
@@ -181,9 +181,9 @@ An optional Docker Compose environment starts an isolated Jenkins 2.356/Java 17 
 
 ## VS Code integration
 
-The VS Code extension is distributed as one platform-independent VSIX. It uses the platform-specific `jenkins-lsp` executable and an explicitly selected Knowledge Package. The LSP provides Pipeline completion, Signature Help, hover, navigation, and evidence-based diagnostics in Jenkinsfiles. It enables Shared Library completion/hover/navigation/signatures in local `.groovy` files only when the Git remote and repository-relative path match a pinned source snapshot in the selected package; unrelated Groovy projects retain their normal Groovy tooling without Jenkins-specific suggestions. The same LSP features are available in Neovim 0.12.6 through its built-in client. The Neovim plugin lives under `editors/neovim/`; add that subdirectory to Neovim's runtime path when installing the monorepo through a plugin manager.
+The VS Code extension is distributed as one platform-independent VSIX. It uses the platform-specific `jenkins-knowledge` executable and an explicitly selected Knowledge Package. The LSP provides Pipeline completion, Signature Help, hover, navigation, and evidence-based diagnostics in Jenkinsfiles. It enables Shared Library completion/hover/navigation/signatures in local `.groovy` files only when the Git remote and repository-relative path match a pinned source snapshot in the selected package; unrelated Groovy projects retain their normal Groovy tooling without Jenkins-specific suggestions. The same LSP features are available in Neovim 0.12.6 through its built-in client. The Neovim plugin lives under `editors/neovim/`; add that subdirectory to Neovim's runtime path when installing the monorepo through a plugin manager.
 
-Install the VSIX through **Extensions: Install from VSIX...**, then configure `jenkinsKnowledge.serverPath` and `jenkinsKnowledge.packagePath`. See [VS Code setup and smoke tests](editors/vscode/README.md), the [Neovim integration entry point](editors/neovim/README.md), the [detailed Neovim guide](docs/neovim.md), and the [editor snippet reference](docs/editor-snippets.md). Build the server with `cargo --locked build --release -p jenkins-lsp`. The [Groovy LSP parity fixture suite](docs/groovy-lsp-parity.md) documents deterministic capability regression tests and the upstream comparison status.
+Install the VSIX through **Extensions: Install from VSIX...**, then configure `jenkinsKnowledge.serverPath` and `jenkinsKnowledge.packagePath`. See [VS Code setup and smoke tests](editors/vscode/README.md), the [Neovim integration entry point](editors/neovim/README.md), the [detailed Neovim guide](docs/neovim.md), and the [editor snippet reference](docs/editor-snippets.md). Build the unified CLI and embedded LSP with `cargo --locked build --release -p jenkins-knowledge`. The [Groovy LSP parity fixture suite](docs/groovy-lsp-parity.md) documents deterministic capability regression tests and the upstream comparison status.
 
 
 ## Choose a Knowledge Package
