@@ -358,11 +358,10 @@ jobs:
           The VSIX is platform-independent and is published once for all supported
           operating systems; it does not include platform binaries or a Knowledge
           Package. Install the matching platform tool bundle and configure
-          `jenkinsKnowledge.serverPath` to its `jenkins-lsp` executable and
+          `jenkinsKnowledge.serverPath` to its `jenkins-knowledge` executable and
           `jenkinsKnowledge.packagePath` to a Knowledge Package directory.
           The package may be the reference package from this release or one built
-          from your own Jenkins instance. The extension requires the
-          `jenkins-knowledge` executable and a valid Knowledge Package to provide
+          from your own Jenkins instance. The extension runs `jenkins-knowledge lsp start` and requires a valid Knowledge Package to provide
           Jenkins catalog features.
 
           ## AI agent workflow: Skill + unified CLI
