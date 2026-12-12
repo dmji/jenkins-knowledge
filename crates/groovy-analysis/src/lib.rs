@@ -9,10 +9,10 @@ use std::collections::{HashMap, HashSet};
 use groovy_syntax::{GroovyDocument, PositionEncoding, SyntaxNode, SyntaxRange};
 
 pub mod closure;
-pub mod lint;
 pub mod gdk;
 pub mod java_classpath;
 pub mod knowledge_package;
+pub mod lint;
 pub use gdk::{ExtensionMethod, GdkIndex, GroovyVersion};
 pub use java_classpath::{index_classpath, ClasspathDiagnostic, JavaClasspathIndex};
 pub use knowledge_package::KnowledgePackageIndex;
