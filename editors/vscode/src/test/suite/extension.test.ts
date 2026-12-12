@@ -122,12 +122,13 @@ suite('Jenkins Knowledge VS Code extension host acceptance', function () {
             "node {\n  sh 'echo from Jenkins 2.356'\n  example1()\n}\n"
         );
 
+        const expectedStep = process.env.JENKINS_KNOWLEDGE_LIVE_EXPECTED_STEP || 'sh';
         const stepLabels = await waitFor(
             () => completionLabels(document, new vscode.Position(1, 4)),
-            labels => labels.includes('sh'),
-            'Jenkins 2.356 Pipeline GDSL completion'
+            labels => labels.includes(expectedStep),
+            `Jenkins 2.356 Pipeline GDSL completion (${expectedStep})`
         );
-        assert.ok(stepLabels.includes('sh'));
+        assert.ok(stepLabels.includes(expectedStep));
 
         const globalLabels = await waitFor(
             () => completionLabels(document, new vscode.Position(2, 7)),
