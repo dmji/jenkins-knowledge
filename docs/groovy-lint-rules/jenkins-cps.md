@@ -14,6 +14,10 @@ CodeNarc has a dedicated Jenkins ruleset containing seven checks. These are not 
 | ObjectOverrideOnlyNonCpsMethods | Require overrides of non-CPS platform methods to be marked non-CPS. | Resolved override target, annotations, method signature | **Contextual**; only report when the overridden declaration is known. |
 | ParameterOrReturnTypeNotSerializable | Require CPS method parameters and return types to satisfy Jenkins serialization requirements. | Jenkins scope, resolved type hierarchy, CPS method classification | **Contextual**; unresolved/dynamic types must remain unknown. |
 
+## Native implementation status
+
+- `jenkins/cps/closure-in-gstring` detects a closure literal used directly as a GString brace-interpolation value in Jenkinsfile documents. It is syntax-only and does not require a Knowledge Package. Ordinary Groovy files are explicitly excluded. Shared Library source support is deferred until the LSP diagnostic scope is wired to the verified source-snapshot matcher.
+
 ## Why CPS analysis is separate
 
 Jenkins Pipeline transforms eligible Groovy code into continuations so execution can be paused and resumed. That changes the rules for method/closure interaction and for values retained between suspension points. A normal Groovy parser can identify syntax, but it cannot prove CPS compatibility from syntax alone.

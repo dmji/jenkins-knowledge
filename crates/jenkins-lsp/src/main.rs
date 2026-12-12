@@ -3042,22 +3042,61 @@ fn diagnostic_for(
     })
 }
 
+fn closure_in_gstring_diagnostics(document: &GroovyDocument) -> Vec<Value> {
+    if !document.diagnostics().is_empty() {
+        return Vec::new();
+    }
+    let nodes = document.nodes();
+    let mut diagnostics = Vec::new();
+    for index in 0..nodes.len() {
+        if nodes[index].kind != "gstring_brace_interpolation" {
+            continue;
+        }
+        let Some(value_index) = nodes[index]
+            .children
+            .iter()
+            .copied()
+            .find(|child| nodes[*child].field_name.as_deref() == Some("value"))
+        else {
+            continue;
+        };
+        let value = &nodes[value_index];
+        if value.kind != "closure" {
+            continue;
+        }
+        diagnostics.push(json!({
+            "range": lsp_range(&value.range),
+            "severity": 2,
+            "code": "jenkins.cps.closure-in-gstring",
+            "source": "Jenkins Knowledge",
+            "message": "A closure literal inside a GString interpolation is not CPS-safe in Jenkins Pipeline."
+        }));
+    }
+    diagnostics
+}
+
 fn diagnostics_for_document(runtime: Option<&Runtime>, uri: &str, text: &str) -> Vec<Value> {
     let mut diagnostics = Vec::new();
-    if is_groovy_document_uri(uri) && text.len() <= 2 * 1024 * 1024 {
-        if let Ok(document) = GroovyDocument::new(text, PositionEncoding::Utf16) {
-            diagnostics.extend(document.diagnostics().into_iter().map(|diagnostic| json!({
-                "range": lsp_range(&diagnostic.range),
-                "severity": 1,
-                "code": "groovy.syntax",
-                "source": "Groovy",
-                "message": diagnostic.message
-            })));
-        }
+    let document = if is_groovy_document_uri(uri) && text.len() <= 2 * 1024 * 1024 {
+        GroovyDocument::new(text, PositionEncoding::Utf16).ok()
+    } else {
+        None
+    };
+    if let Some(document) = &document {
+        diagnostics.extend(document.diagnostics().into_iter().map(|diagnostic| json!({
+            "range": lsp_range(&diagnostic.range),
+            "severity": 1,
+            "code": "groovy.syntax",
+            "source": "Groovy",
+            "message": diagnostic.message
+        })));
     }
     if diagnostics.len() >= 200 || !is_jenkinsfile_uri(uri) {
         diagnostics.truncate(200);
         return diagnostics;
+    }
+    if let Some(document) = &document {
+        diagnostics.extend(closure_in_gstring_diagnostics(document));
     }
     let Some(runtime) = runtime else { return diagnostics; };
     let Some(tokens) = scan_identifiers(text) else { return diagnostics; };
@@ -3066,7 +3105,6 @@ fn diagnostics_for_document(runtime: Option<&Runtime>, uri: &str, text: &str) ->
         if let Some(name) = symbol["name"].as_str() { by_name.entry(name).or_default().push(symbol); }
     }
     let mut details = HashMap::<String, Value>::new();
-    let mut diagnostics = Vec::new();
     for token in &tokens {
         let Some(candidates) = by_name.get(token.name.as_str()) else { continue; };
         if candidates.len() != 1 { continue; }
@@ -5536,6 +5574,34 @@ mod tests {
         assert!(diagnostics_for_document(runtime.as_ref(), "file:///workspace/Jenkinsfile", "node {\n  profileBOnly()\n}").is_empty());
         fs::remove_dir_all(first).unwrap();
         fs::remove_dir_all(second).unwrap();
+    }
+
+    #[test]
+    fn closure_in_gstring_diagnostic_is_limited_to_jenkinsfiles() {
+        let source = "def message = \"result: ${ { -> echo('x') } }\"";
+        let jenkins = diagnostics_for_document(None, "file:///workspace/Jenkinsfile", source);
+        assert!(jenkins.iter().any(|item| item["code"] == "jenkins.cps.closure-in-gstring"));
+        let ordinary = diagnostics_for_document(None, "file:///workspace/Example.groovy", source);
+        assert!(!ordinary
+            .iter()
+            .any(|item| item["code"] == "jenkins.cps.closure-in-gstring"));
+    }
+
+    #[test]
+    fn closure_in_gstring_ignores_regular_interpolation_and_recovery_trees() {
+        let ordinary = GroovyDocument::new(
+            "def message = \"result: ${echo('x')}\"",
+            PositionEncoding::Utf16,
+        )
+        .unwrap();
+        assert!(closure_in_gstring_diagnostics(&ordinary).is_empty());
+
+        let malformed = GroovyDocument::new(
+            "def message = \"result: ${ { -> echo('x') }",
+            PositionEncoding::Utf16,
+        )
+        .unwrap();
+        assert!(closure_in_gstring_diagnostics(&malformed).is_empty());
     }
 
     #[test]
