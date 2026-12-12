@@ -547,11 +547,11 @@ mod tests {
 
     #[test]
     fn sibling_executable_name_is_platform_aware() {
-        let path = sibling_path(Path::new("/tmp"), "jenkins-lsp");
+        let path = sibling_path(Path::new("/tmp"), "jenkins-mcp");
         #[cfg(windows)]
-        assert!(path.ends_with("jenkins-lsp.exe"));
+        assert!(path.ends_with("jenkins-mcp.exe"));
         #[cfg(not(windows))]
-        assert!(path.ends_with("jenkins-lsp"));
+        assert!(path.ends_with("jenkins-mcp"));
     }
 
     #[test]
