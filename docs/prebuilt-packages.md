@@ -146,13 +146,13 @@ MCP exposes the same read-only search/details APIs and catalog resources. The `j
 
 Install the platform-independent VS Code extension once from the same release. Download `jenkins-knowledge-0.1.0.vsix`, open the Extensions view in VS Code, select the `...` menu, choose **Extensions: Install from VSIX...**, and select the file. The same VSIX works on both supported operating systems; no per-platform extension builds are needed.
 
-The extension is a client for the unified `jenkins-knowledge` CLI. It does not bundle the CLI or package data. Download and extract the matching platform tool bundle, then configure `jenkinsKnowledge.serverPath` to the extracted `jenkins-knowledge` path and `jenkinsKnowledge.packagePath` to the selected Knowledge Package directory. The package can be the reference package described above or a custom package collected from your own Jenkins instance. Both the LSP executable and a valid package are required for Jenkins catalog features.
+The extension is a client for the unified `jenkins-knowledge` CLI. It does not bundle the CLI or package data. Download and extract the matching platform tool bundle, then configure `jenkinsKnowledge.serverPath` to the extracted `jenkins-knowledge` path and `jenkinsKnowledge.packagePath` to the selected Knowledge Package directory. The package can be the reference package described above or a custom package collected from your own Jenkins instance. The unified CLI and a valid package are required for Jenkins catalog features.
 
-The bundle includes the `jenkins-lsp` executable. Configure the VS Code extension to use the same local package:
+The tool bundle also carries the LSP implementation executable used internally by the unified CLI; editors must not invoke or configure it directly. Configure the VS Code extension to use the unified CLI and the same local package:
 
 ```json
 {
-  "jenkinsKnowledge.serverPath": "/absolute/path/to/tools/bin/jenkins-lsp",
+  "jenkinsKnowledge.serverPath": "/absolute/path/to/tools/bin/jenkins-knowledge",
   "jenkinsKnowledge.packagePath": "/absolute/path/to/prebuilt-package",
   "jenkinsKnowledge.profile": "jenkins-2356-prebuilt",
   "files.associations": {
