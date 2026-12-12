@@ -3,7 +3,7 @@
 //! The formatter operates on Tree-sitter leaf tokens and never evaluates source.
 //! It refuses parser-recovery trees rather than risking changes to malformed code.
 
-use crate::{GroovyDocument, PositionEncoding, SyntaxNode};
+use crate::{GroovyDocument, PositionEncoding};
 
 /// Formatting options shared by CLI and editor integrations.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -62,7 +62,7 @@ pub fn format_groovy(source: &str, options: &FormatOptions) -> Result<String, St
             continue;
         }
 
-        if is_line_comment(token, text) {
+        if is_line_comment(text) {
             if !line_start {
                 push_space(&mut output);
             }
@@ -73,7 +73,7 @@ pub fn format_groovy(source: &str, options: &FormatOptions) -> Result<String, St
             previous = text;
             continue;
         }
-        if is_block_comment(token, text) {
+        if is_block_comment(text) {
             if !line_start && !ends_with_space(&output) {
                 push_space(&mut output);
             }
@@ -192,12 +192,12 @@ pub fn format_groovy(source: &str, options: &FormatOptions) -> Result<String, St
     Ok(output)
 }
 
-fn is_line_comment(node: &SyntaxNode, text: &str) -> bool {
-    node.kind == "comment" && text.starts_with("//")
+fn is_line_comment(text: &str) -> bool {
+    text.starts_with("//")
 }
 
-fn is_block_comment(node: &SyntaxNode, text: &str) -> bool {
-    node.kind == "comment" && text.starts_with("/*")
+fn is_block_comment(text: &str) -> bool {
+    text.starts_with("/*")
 }
 
 fn is_control_keyword(value: &str) -> bool {
