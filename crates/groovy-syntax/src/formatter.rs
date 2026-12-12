@@ -50,6 +50,7 @@ pub fn format_groovy(source: &str, options: &FormatOptions) -> Result<String, St
     let mut depth = 0usize;
     let mut parens = 0usize;
     let mut previous = "";
+    let mut previous_end = 0usize;
     let mut line_start = true;
 
     for (index, token) in tokens.iter().enumerate() {
@@ -62,6 +63,12 @@ pub fn format_groovy(source: &str, options: &FormatOptions) -> Result<String, St
             continue;
         }
 
+        let gap = &source[previous_end..token.range.bytes.start];
+        if !line_start && text != "}" && (gap.contains('\n') || gap.contains('\r')) {
+            push_newline(&mut output, newline);
+            line_start = true;
+        }
+
         if is_line_comment(text) {
             if !line_start {
                 push_space(&mut output);
@@ -71,6 +78,7 @@ pub fn format_groovy(source: &str, options: &FormatOptions) -> Result<String, St
             push_newline(&mut output, newline);
             line_start = true;
             previous = text;
+            previous_end = token.range.bytes.end;
             continue;
         }
         if is_block_comment(text) {
@@ -82,6 +90,7 @@ pub fn format_groovy(source: &str, options: &FormatOptions) -> Result<String, St
             push_space(&mut output);
             line_start = false;
             previous = text;
+            previous_end = token.range.bytes.end;
             continue;
         }
 
@@ -180,6 +189,7 @@ pub fn format_groovy(source: &str, options: &FormatOptions) -> Result<String, St
             }
         }
         previous = text;
+        previous_end = token.range.bytes.end;
     }
 
     trim_spaces(&mut output);
@@ -274,6 +284,17 @@ mod tests {
             format_groovy(&formatted, &FormatOptions::default()).unwrap(),
             formatted
         );
+    }
+
+    #[test]
+    fn preserves_statement_line_breaks() {
+        let formatted = format_groovy(
+            "def first = 1\ndef second = 2",
+            &FormatOptions::default(),
+        )
+        .unwrap();
+        assert!(formatted.contains("1\n"));
+        assert!(formatted.contains("def second"));
     }
 
     #[test]
