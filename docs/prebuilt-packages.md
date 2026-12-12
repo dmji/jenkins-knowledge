@@ -11,7 +11,7 @@ A prebuilt package is a convenience snapshot for one declared reference environm
 
 ### Available releases
 
-Published assets are listed on the [Jenkins Knowledge GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases). Each versioned release contains the portable Knowledge Package, ready-to-run platform tool bundles for Linux x86_64 and Windows x86_64, and one platform-independent VS Code VSIX. Each tool bundle contains knowledge-builder, jenkins-knowledge, jenkins-mcp, jenkins-lsp, and groovy-stubs; the executables are separate from the package data. The VSIX is not platform-specific and is not rebuilt per operating system.
+Published assets are listed on the [Jenkins Knowledge GitHub Releases page](https://github.com/dmji/jenkins-knowledge/releases). Each versioned release contains the portable Knowledge Package, ready-to-run platform tool bundles for Linux x86_64 and Windows x86_64, and one platform-independent VS Code VSIX. Each tool bundle contains knowledge-builder, jenkins-knowledge, jenkins-mcp, the internal jenkins-lsp companion, and groovy-stubs; the executables are separate from the package data. The VSIX is not platform-specific and is not rebuilt per operating system.
 
 The current reference profile is Jenkins 2.356 / Java 17 with the exact plugin versions recorded in the release catalog. The asset name includes both the product release version and the reference environment identifier:
 
