@@ -73,6 +73,7 @@ pub fn lint(document: &GroovyDocument) -> Vec<LintDiagnostic> {
     diagnostics.extend(assignment_in_condition_diagnostics(document));
     diagnostics.extend(constant_condition_diagnostics(document));
     diagnostics.extend(unreachable_statement_diagnostics(document));
+    diagnostics.extend(empty_catch_diagnostics(document));
 
     diagnostics.sort_by(|left, right| {
         left.range
@@ -262,6 +263,36 @@ fn is_unconditional_exit(kind: &str) -> bool {
 
 fn is_comment_node(kind: &str) -> bool {
     matches!(kind, "line_comment" | "block_comment" | "groovydoc_comment")
+}
+
+fn empty_catch_diagnostics(document: &GroovyDocument) -> Vec<LintDiagnostic> {
+    let nodes = document.nodes();
+    let mut diagnostics = Vec::new();
+    for index in 0..nodes.len() {
+        if nodes[index].kind != "catch_clause" {
+            continue;
+        }
+        let Some(body_index) = field_child(&nodes[index], &nodes, "body") else {
+            continue;
+        };
+        let body = &nodes[body_index];
+        if body.kind != "block" {
+            continue;
+        }
+        let has_statement = body.children.iter().any(|child_index| {
+            let child = &nodes[*child_index];
+            child.named && !is_comment_node(&child.kind)
+        });
+        if !has_statement {
+            diagnostics.push(LintDiagnostic {
+                rule_id: "groovy/empty-catch",
+                severity: LintSeverity::Warning,
+                message: "catch block is empty".into(),
+                range: body.range.clone(),
+            });
+        }
+    }
+    diagnostics
 }
 
 fn field_child(parent: &SyntaxNode, nodes: &[SyntaxNode], field: &str) -> Option<usize> {
@@ -588,5 +619,47 @@ mod tests {
         assert!(!diagnostics
             .iter()
             .any(|item| item.rule_id == "groovy/unreachable-statement"));
+    }
+    #[test]
+    fn reports_empty_and_comment_only_catch_blocks() {
+        let diagnostics = lint_source(
+            "try { work() } catch (Exception error) {}\ntry { work() } catch (Exception error) { // ignored\n }\n",
+        );
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|item| item.rule_id == "groovy/empty-catch")
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn ignores_catch_blocks_with_statements() {
+        let diagnostics = lint_source("try { work() } catch (Exception error) { log(error) }\n");
+        assert!(!diagnostics
+            .iter()
+            .any(|item| item.rule_id == "groovy/empty-catch"));
+    }
+
+    #[test]
+    fn analyzes_nested_catch_blocks_independently() {
+        let diagnostics =
+            lint_source("try {} catch (Exception outer) { try {} catch (Exception inner) {} }\n");
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|item| item.rule_id == "groovy/empty-catch")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn suppresses_empty_catch_findings_for_parser_recovery() {
+        let diagnostics = lint_source("try {} catch (Exception error) {\n");
+        assert!(!diagnostics
+            .iter()
+            .any(|item| item.rule_id == "groovy/empty-catch"));
     }
 }

@@ -60,8 +60,9 @@ The initial implementation batches add these conservative diagnostics in `groovy
 - `groovy/assignment-in-condition` — assignment expressions in if/while/do-while/for condition slots; for-loop init/update clauses are excluded.
 - `groovy/constant-condition` — literal boolean conditions in if and ternary expressions; loop conditions are intentionally excluded.
 - `groovy/unreachable-statement` — statements following direct return/throw/break/continue within the same block.
+- `groovy/empty-catch` — catch clauses with no executable statements, including comment-only bodies.
 
-Duplicate rules skip dynamic expressions and parser-recovery trees. Literal identity uses exact source spelling; numeric coercion and semantically equivalent alternate spellings are not inferred. Assignment checks report the operator token and skip closure bodies nested inside conditions. Constant-condition checks only recognize literal `true` and `false`; they do not model Groovy truthiness or evaluate expressions. Unreachable-statement analysis is block-local and does not infer exits from conditionals, switch branches, try/finally, or method calls.
+Duplicate rules skip dynamic expressions and parser-recovery trees. Literal identity uses exact source spelling; numeric coercion and semantically equivalent alternate spellings are not inferred. Assignment checks report the operator token and skip closure bodies nested inside conditions. Constant-condition checks only recognize literal `true` and `false`; they do not model Groovy truthiness or evaluate expressions. Unreachable-statement analysis is block-local and does not infer exits from conditionals, switch branches, try/finally, or method calls. Empty-catch checks require only the catch body structure and do not assume that logging or rethrowing is always required.
 
 ## Recommended native rule IDs
 
