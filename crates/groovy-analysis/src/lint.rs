@@ -74,6 +74,7 @@ pub fn lint(document: &GroovyDocument) -> Vec<LintDiagnostic> {
     diagnostics.extend(constant_condition_diagnostics(document));
     diagnostics.extend(unreachable_statement_diagnostics(document));
     diagnostics.extend(empty_catch_diagnostics(document));
+    diagnostics.extend(swallowed_thread_death_diagnostics(document));
 
     diagnostics.sort_by(|left, right| {
         left.range
@@ -293,6 +294,60 @@ fn empty_catch_diagnostics(document: &GroovyDocument) -> Vec<LintDiagnostic> {
         }
     }
     diagnostics
+}
+
+fn swallowed_thread_death_diagnostics(document: &GroovyDocument) -> Vec<LintDiagnostic> {
+    let nodes = document.nodes();
+    let mut diagnostics = Vec::new();
+    for index in 0..nodes.len() {
+        if nodes[index].kind != "catch_clause" {
+            continue;
+        }
+        let Some(parameter_index) = field_child(&nodes[index], &nodes, "parameter") else {
+            continue;
+        };
+        let parameter = &nodes[parameter_index];
+        let Some(type_index) = field_child(parameter, &nodes, "type") else {
+            continue;
+        };
+        let exception_type = document.source().get(nodes[type_index].range.bytes.clone());
+        if !matches!(exception_type, Some("ThreadDeath" | "java.lang.ThreadDeath")) {
+            continue;
+        }
+        let Some(name_index) = field_child(parameter, &nodes, "name") else {
+            continue;
+        };
+        let Some(name) = document.source().get(nodes[name_index].range.bytes.clone()) else {
+            continue;
+        };
+        let Some(body_index) = field_child(&nodes[index], &nodes, "body") else {
+            continue;
+        };
+        if contains_direct_rethrow(body_index, name, document.source(), &nodes) {
+            continue;
+        }
+        diagnostics.push(LintDiagnostic {
+            rule_id: "groovy/swallowed-thread-death",
+            severity: LintSeverity::Warning,
+            message: "ThreadDeath is caught without rethrowing the caught exception".into(),
+            range: nodes[type_index].range.clone(),
+        });
+    }
+    diagnostics
+}
+
+fn contains_direct_rethrow(index: usize, name: &str, source: &str, nodes: &[SyntaxNode]) -> bool {
+    let node = &nodes[index];
+    if node.kind == "throw_statement" {
+        return node.children.iter().any(|child_index| {
+            let child = &nodes[*child_index];
+            child.kind == "identifier"
+                && source.get(child.range.bytes.clone()) == Some(name)
+        });
+    }
+    node.children
+        .iter()
+        .any(|child_index| contains_direct_rethrow(*child_index, name, source, nodes))
 }
 
 fn field_child(parent: &SyntaxNode, nodes: &[SyntaxNode], field: &str) -> Option<usize> {
@@ -661,5 +716,50 @@ mod tests {
         assert!(!diagnostics
             .iter()
             .any(|item| item.rule_id == "groovy/empty-catch"));
+    }
+    #[test]
+    fn reports_thread_death_caught_without_rethrow() {
+        let diagnostics = lint_source(
+            "try { work() } catch (ThreadDeath death) { log(death) }\ntry { work() } catch (java.lang.ThreadDeath stop) { return }\n",
+        );
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|item| item.rule_id == "groovy/swallowed-thread-death")
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn accepts_direct_rethrow_of_caught_thread_death() {
+        let diagnostics = lint_source(
+            "try { work() } catch (ThreadDeath death) { throw death }\n",
+        );
+        assert!(!diagnostics
+            .iter()
+            .any(|item| item.rule_id == "groovy/swallowed-thread-death"));
+    }
+
+    #[test]
+    fn ignores_other_catch_types_multicatch_and_different_throw_variables() {
+        let diagnostics = lint_source(
+            "try {} catch (Exception error) { log(error) }\ntry {} catch (ThreadDeath death | Exception error) { log(death) }\ntry {} catch (ThreadDeath death) { throw other }\n",
+        );
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|item| item.rule_id == "groovy/swallowed-thread-death")
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn suppresses_swallowed_thread_death_findings_for_parser_recovery() {
+        let diagnostics = lint_source("try {} catch (ThreadDeath death) { log(death)\n");
+        assert!(!diagnostics
+            .iter()
+            .any(|item| item.rule_id == "groovy/swallowed-thread-death"));
     }
 }
