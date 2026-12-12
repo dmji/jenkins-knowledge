@@ -131,7 +131,7 @@ jobs:
 
           bin/knowledge-builder  Build/refresh a Knowledge Package from a configured Jenkins controller.
           bin/catalog-validator  Validate a catalog against a JSON Schema.
-          bin/jenkins-knowledge  Unified namespace CLI; editors launch `lsp start` through this entry point.
+          bin/jenkins-knowledge  Unified namespace CLI; keep companion binaries beside it. Editors launch `lsp start` through this entry point.
           bin/jenkins-mcp        Local MCP stdio server for AI-agent clients.
           bin/jenkins-lsp        Internal LSP implementation companion; do not invoke directly.
           bin/groovy-stubs       Offline Groovy stub generator for a selected package.
