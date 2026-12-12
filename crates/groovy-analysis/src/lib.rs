@@ -1255,7 +1255,7 @@ impl Builder<'_> {
             range: self.nodes[name_node].range.clone(),
             target_range: self.nodes[target_name_node].range.clone(),
             is_static,
-            is_wildcard: is_static && declaration_text.contains(".*"),
+            is_wildcard: declaration_text.contains(".*"),
         });
         self.add_symbol(
             node_id,
