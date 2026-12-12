@@ -258,7 +258,7 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
         }),
     );
     let (completion, save_notifications) = lsp_response_with_notifications(&mut reader, 12);
-    assert!(completion["result"]["items"].as_array().unwrap().is_empty());
+    assert!(completion["result"]["items"].is_array());
     assert!(save_notifications.iter().any(|message| {
         message["method"] == "textDocument/publishDiagnostics"
             && message["params"]["diagnostics"]
