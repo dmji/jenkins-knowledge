@@ -203,7 +203,7 @@ npm run compile
 
 ```json
 {
-  "jenkinsKnowledge.serverPath": "/opt/jenkins-knowledge/tools/bin/jenkins-lsp",
+  "jenkinsKnowledge.serverPath": "/opt/jenkins-knowledge/tools/bin/jenkins-knowledge",
   "jenkinsKnowledge.packagePath": "/srv/jenkins-knowledge/production-pipelines",
   "jenkinsKnowledge.profile": "production-pipelines",
   "files.associations": {
@@ -217,7 +217,7 @@ Jenkinsfiles receive context-aware Pipeline completion, Signature Help, hover, n
 
 ### Neovim 0.12.6 / LazyVim
 
-The same `jenkins-knowledge` executable works with Neovim 0.12.6's built-in LSP client. Add the repository with `vim.pack` or LazyVim and call `require("jenkins_knowledge").setup({ server_path = ".../jenkins-lsp", package_path = ".../package", profile = "..." })`. The module attaches to Groovy buffers; the LSP scopes Jenkins features to Jenkinsfiles and matching pinned Shared Library sources. See the [Neovim guide]({{ '/neovim.html' | relative_url }}) for full setup and snippets.
+The same `jenkins-knowledge` executable works with Neovim 0.12.6's built-in LSP client. Add the repository with `vim.pack` or LazyVim and call `require("jenkins_knowledge").setup({ server_path = ".../jenkins-knowledge", package_path = ".../package", profile = "..." })`. The module attaches to Groovy buffers; the LSP scopes Jenkins features to Jenkinsfiles and matching pinned Shared Library sources. See the [Neovim guide]({{ '/neovim.html' | relative_url }}) for full setup and snippets.
 
 Validate both consumer workflows: use the Skill + CLI to search a Shared Library symbol and read its exact source file; use VS Code or Neovim to complete a Jenkinsfile and a matching Shared Library Groovy file, request Signature Help, and navigate to source. If MCP is configured, confirm it serves the same package. These workflows must not require Jenkins/remote Git access or collection credentials.
 
