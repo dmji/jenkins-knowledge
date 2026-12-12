@@ -48,6 +48,8 @@ The formatting rules should be implemented through the shared formatter wherever
 
 ### Formatter parity notes
 
+A parity checklist must distinguish the existence of an upstream rule from the ability to provide a safe automatic edit. Some checks are pure whitespace normalization; others (line length and declaration ordering) are policy diagnostics and should not be rewritten automatically.
+
 - The formatter must be idempotent and preserve comments, string literals, GStrings, regex literals, and line-ending policy.
 - Rules with configuration (brace placement, indentation, line length, blank lines, operator spacing) should map to formatter options, not independent lint implementations.
 - Some upstream formatting checks are file-based and can misread multiline strings. Token-aware formatting is required.
