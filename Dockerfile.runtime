@@ -11,7 +11,6 @@ RUN groupadd --system --gid 10001 runtime \
 COPY --chown=root:root --chmod=0555 target/release/jenkins-knowledge /usr/local/bin/jenkins-knowledge
 COPY --chown=root:root --chmod=0555 target/release/jenkins-mcp /usr/local/bin/jenkins-mcp
 COPY --chown=root:root --chmod=0555 target/release/groovy-stubs /usr/local/bin/groovy-stubs
-COPY --chown=root:root --chmod=0555 target/release/jenkins-lsp /usr/local/bin/jenkins-lsp
 WORKDIR /package
 USER runtime:runtime
 ENTRYPOINT ["jenkins-knowledge"]
