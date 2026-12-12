@@ -287,4 +287,29 @@ mod tests {
             .any(|item| item.rule_id == "groovy/duplicate-map-key"
                 || item.rule_id == "groovy/duplicate-switch-case"));
     }
+
+    #[test]
+    fn reports_duplicate_boolean_and_null_map_keys() {
+        let diagnostics = lint_source("def values = [true: 1, true: 2, null: 3, null: 4]\n");
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|item| item.rule_id == "groovy/duplicate-map-key")
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn analyzes_nested_map_literals_independently() {
+        let diagnostics = lint_source("def values = ['outer': ['inner': 1, 'inner': 2], 'outer': [:]]\n");
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|item| item.rule_id == "groovy/duplicate-map-key")
+                .count(),
+            2
+        );
+    }
+
 }
