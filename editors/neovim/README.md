@@ -1,11 +1,11 @@
 # Jenkins Knowledge for Neovim
 
-The Neovim integration is a self-contained Lua plugin under this directory. It configures Neovim's built-in LSP client for the existing Rust `jenkins-lsp` executable; it does not add a second language server, catalog implementation, or mandatory plugin dependency.
+The Neovim integration is a self-contained Lua plugin under this directory. It configures Neovim's built-in LSP client for the unified `jenkins-knowledge` executable; it does not add a second language server, catalog implementation, or mandatory plugin dependency.
 
 ## Requirements
 
 - Neovim **0.12.6** (the version used by the current integration and smoke test).
-- The `jenkins-lsp` executable from the matching [Jenkins Knowledge tool bundle](https://github.com/dmji/jenkins-knowledge/releases), or a locally built executable.
+- The `jenkins-knowledge` executable from the matching [Jenkins Knowledge tool bundle](https://github.com/dmji/jenkins-knowledge/releases), or a locally built executable.
 - A built Knowledge Package directory containing `manifest.json`.
 
 ## Install
@@ -26,7 +26,7 @@ vim.pack.add({
 })
 
 require("jenkins_knowledge").setup({
-  server_path = "/opt/jenkins-knowledge/bin/jenkins-lsp",
+  server_path = "/opt/jenkins-knowledge/bin/jenkins-knowledge",
   package_path = "/srv/jenkins-knowledge/production-pipelines",
   profile = "production-pipelines",
 })
@@ -44,7 +44,7 @@ return {
     config = function(plugin)
       vim.opt.rtp:prepend(plugin.dir .. "/editors/neovim")
       require("jenkins_knowledge").setup({
-        server_path = "/opt/jenkins-knowledge/bin/jenkins-lsp",
+        server_path = "/opt/jenkins-knowledge/bin/jenkins-knowledge",
         package_path = "/srv/jenkins-knowledge/production-pipelines",
         profile = "production-pipelines",
       })
