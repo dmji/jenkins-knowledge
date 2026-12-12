@@ -14,6 +14,7 @@ on:
       - "crates/catalog-validator/**"
       - "crates/jenkins-runtime/**"
       - "crates/jenkins-lsp/**"
+      - "crates/jenkins-knowledge/**"
       - "schemas/**"
       - "Cargo.toml"
       - "Cargo.lock"
