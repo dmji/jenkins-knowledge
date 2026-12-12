@@ -4,7 +4,7 @@ mod runtime_cli;
 
 use std::{
     env, fs,
-    io::{self, IsTerminal},
+    io::{self, IsTerminal, Read},
     path::{Path, PathBuf},
     process::{Command, ExitCode},
 };
@@ -90,6 +90,8 @@ fn run(mut args: Vec<String>) -> Result<u8, String> {
         "lsp" => dispatch_server("lsp", &args[1..]),
         "mcp" => dispatch_mcp(&args[1..]),
         "runtime" => dispatch_runtime(&args[1..]),
+        "format" => dispatch_format(&args[1..]),
+        "lint" => dispatch_lint(&args[1..]),
         "project" => dispatch_project(&args[1..]),
         "config" => dispatch_config(&args[1..]),
         "completion" => dispatch_completion(&args[1..]),
@@ -162,6 +164,8 @@ fn print_root_help(mode: ColorMode) {
     println!("  lsp         Start the Language Server Protocol server");
     println!("  mcp         Start the Model Context Protocol server");
     println!("  runtime     Search and inspect a Knowledge Package");
+    println!("  format      Format a Groovy source file");
+    println!("  lint        Run static Groovy lint rules");
     println!("  project     Build and validate Knowledge Packages");
     println!("  config      Inspect package configuration discovery");
     println!("  completion  Generate shell completion scripts");
@@ -175,6 +179,8 @@ fn print_root_help(mode: ColorMode) {
     println!("Examples:");
     println!("  jenkins-knowledge runtime search deploy");
     println!("  jenkins-knowledge runtime get deployApp --package ./package");
+    println!("  jenkins-knowledge format Jenkinsfile");
+    println!("  jenkins-knowledge lint Jenkinsfile");
     println!("  jenkins-knowledge lsp start");
     println!("  jenkins-knowledge mcp start --package ./package");
     println!("  jenkins-knowledge completion generate bash");
@@ -483,7 +489,7 @@ fn bash_completion() -> &'static str {
   local cur prev
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[COMP_CWORD-1]}"
-  local root="lsp mcp runtime project config completion version --help --version --color"
+  local root="lsp mcp runtime format lint project config completion version --help --version --color"
   local runtime="search list get examples step steps globals declarative types library-symbols plugin-symbols controller plugins sources source-files symbol-source source coverage compatibility"
   if [[ "${COMP_WORDS[1]}" == "runtime" && ${COMP_CWORD} -ge 2 ]]; then
     COMPREPLY=( $(compgen -W "${runtime}" -- "${cur}") )
@@ -497,12 +503,12 @@ complete -F _jenkins_knowledge jenkins-knowledge
 
 fn zsh_completion() -> &'static str {
     r#"#compdef jenkins-knowledge
-_arguments '1:command:(lsp mcp runtime project config completion version)' '*:argument:'
+_arguments '1:command:(lsp mcp runtime format lint project config completion version)' '*:argument:'
 "#
 }
 
 fn fish_completion() -> &'static str {
-    r#"complete -c jenkins-knowledge -f -a 'lsp mcp runtime project config completion version'
+    r#"complete -c jenkins-knowledge -f -a 'lsp mcp runtime format lint project config completion version'
 complete -c jenkins-knowledge -n '__fish_seen_subcommand_from runtime' -a 'search list get examples step steps globals declarative types library-symbols plugin-symbols controller plugins sources source-files symbol-source source coverage compatibility'
 "#
 }
