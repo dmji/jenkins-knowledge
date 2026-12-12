@@ -154,7 +154,7 @@ fn paint(value: &str, code: &str, enabled: bool) -> String {
 fn print_root_help(mode: ColorMode) {
     let color = color_enabled(mode, io::stdout().is_terminal());
     println!("{}", paint("Jenkins Knowledge", "1;36", color));
-    println!("Read-only Jenkins Pipeline knowledge for developers and tools.");
+    println!("Jenkins Pipeline knowledge and Groovy developer tools.");
     println!();
     println!(
         "Usage: jenkins-knowledge [--color auto|always|never] <command> [arguments] [options]"
