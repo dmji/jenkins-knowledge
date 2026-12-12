@@ -19,6 +19,8 @@ jenkins-knowledge
 ├── lsp start
 ├── mcp start
 ├── runtime <search|list|get|examples|step|steps|globals|declarative|types|...>
+├── format <FILE> [--write]
+├── lint <FILE> [--format text|json]
 ├── project <build|validate>
 ├── config <show|path>
 ├── completion generate <bash|zsh|fish>
@@ -30,6 +32,8 @@ Run `jenkins-knowledge --help` for the current command list. Every namespace sup
 ```sh
 jenkins-knowledge runtime --help
 jenkins-knowledge runtime search --help
+jenkins-knowledge format --help
+jenkins-knowledge lint --help
 jenkins-knowledge project --help
 ```
 
@@ -48,6 +52,14 @@ jenkins-knowledge runtime search deploy --package ./target/fixture-package
 # Package discovery also works when JENKINS_KNOWLEDGE_PACKAGE is set
 export JENKINS_KNOWLEDGE_PACKAGE="$PWD/target/fixture-package"
 jenkins-knowledge runtime search deploy
+
+# Format Groovy to stdout; --write is required to modify the file
+jenkins-knowledge format Jenkinsfile
+jenkins-knowledge format Jenkinsfile --write
+
+# Lint Groovy (exit 1 when findings exist); JSON is available for tooling
+jenkins-knowledge lint Jenkinsfile
+jenkins-knowledge lint Jenkinsfile --format json
 
 # Build and validate
 jenkins-knowledge project build profiles/fixture.yml target/fixture-package
@@ -113,7 +125,7 @@ Restart the shell or reload its completion configuration after installing.
 
 ## Migration
 
-The standalone Runtime CLI has been removed. Use `jenkins-knowledge runtime ...` for package queries; the former standalone Runtime command and argument forms are not supported. The optional `jenkins-mcp` executable remains a protocol adapter, not a legacy Runtime CLI entry point. No formatter command is exposed because the repository does not currently provide a Groovy formatter.
+The standalone Runtime CLI has been removed. Use `jenkins-knowledge runtime ...` for package queries; the former standalone Runtime command and argument forms are not supported. The optional `jenkins-mcp` executable remains a protocol adapter, not a legacy Runtime CLI entry point. Groovy formatting and linting are available directly through `jenkins-knowledge format` and `jenkins-knowledge lint`; neither command requires a Knowledge Package. Formatting writes to stdout by default and only changes a file when `--write` is supplied. Lint exits with status 1 when findings are present and supports text or JSON output.
 
 ## Optional local command alias
 
