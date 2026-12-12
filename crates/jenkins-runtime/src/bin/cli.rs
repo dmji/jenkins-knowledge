@@ -179,7 +179,6 @@ fn print_root_help(mode: ColorMode) {
     println!("  jenkins-knowledge mcp start --package ./package");
     println!("  jenkins-knowledge completion generate bash");
     println!();
-    println!("Short alias: jk");
 }
 
 fn namespace_help(namespace: &str) {
@@ -490,21 +489,19 @@ fn bash_completion() -> &'static str {
     COMPREPLY=( $(compgen -W "${root}" -- "${cur}") )
   fi
 }
-complete -F _jenkins_knowledge jenkins-knowledge jk
+complete -F _jenkins_knowledge jenkins-knowledge
 "#
 }
 
 fn zsh_completion() -> &'static str {
-    r#"#compdef jenkins-knowledge jk
+    r#"#compdef jenkins-knowledge
 _arguments '1:command:(lsp mcp runtime project config completion version)' '*:argument:'
 "#
 }
 
 fn fish_completion() -> &'static str {
     r#"complete -c jenkins-knowledge -f -a 'lsp mcp runtime project config completion version'
-complete -c jk -f -a 'lsp mcp runtime project config completion version'
 complete -c jenkins-knowledge -n '__fish_seen_subcommand_from runtime' -a 'search list get examples step steps globals declarative types library-symbols plugin-symbols controller plugins sources source-files symbol-source source coverage compatibility'
-complete -c jk -n '__fish_seen_subcommand_from runtime' -a 'search list get examples step steps globals declarative types library-symbols plugin-symbols controller plugins sources source-files symbol-source source coverage compatibility'
 "#
 }
 
