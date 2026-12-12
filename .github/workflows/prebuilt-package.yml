@@ -100,7 +100,7 @@ jobs:
           path: smoke-helpers
       - name: Build all user-facing executables
         run: |
-          cargo build --locked --release --package knowledge-builder --package catalog-validator --package jenkins-runtime --package jenkins-knowledge --bin jenkins-knowledge
+          cargo build --locked --release --package knowledge-builder --package catalog-validator --package jenkins-runtime --package jenkins-knowledge
       - name: Package platform binaries and verify checksum
         shell: bash
         env:
