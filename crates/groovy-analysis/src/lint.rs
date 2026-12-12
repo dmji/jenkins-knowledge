@@ -239,7 +239,9 @@ mod tests {
 
     #[test]
     fn ignores_dynamic_map_keys_and_distinct_literals() {
-        let diagnostics = lint_source("def key = 'name'\ndef values = [(key): 1, (key): 2, 'one': 1, 'two': 2]\n");
+        let diagnostics = lint_source(
+            "def key = 'name'\ndef values = [(key): 1, (key): 2, 'one': 1, 'two': 2]\n",
+        );
         assert!(!diagnostics
             .iter()
             .any(|item| item.rule_id == "groovy/duplicate-map-key"));
@@ -280,9 +282,9 @@ mod tests {
     #[test]
     fn suppresses_duplicate_rules_for_parser_recovery_trees() {
         let diagnostics = lint_source("def map = ['x': 1, 'x':\n");
-        assert!(!diagnostics.iter().any(|item| {
-            item.rule_id == "groovy/duplicate-map-key"
-                || item.rule_id == "groovy/duplicate-switch-case"
-        }));
+        assert!(!diagnostics
+            .iter()
+            .any(|item| item.rule_id == "groovy/duplicate-map-key"
+                || item.rule_id == "groovy/duplicate-switch-case"));
     }
 }
