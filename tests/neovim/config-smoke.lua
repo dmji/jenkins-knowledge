@@ -25,6 +25,15 @@ assert(config.init_options.profile == "smoke-test", "profile was not passed to i
 assert(vim.lsp.is_enabled("jenkins_knowledge"), "LSP config was not enabled")
 assert(type(config.on_error) == "function", "LSP process errors must be reported")
 assert(type(config.on_exit) == "function", "unexpected LSP exits must be reported")
+local process_notifications = {}
+local notify = vim.notify
+vim.notify = function(message, level) process_notifications[#process_notifications + 1] = { message, level } end
+config.on_error(1, "spawn failed")
+config.on_exit(1, 0)
+vim.notify = notify
+assert(#process_notifications == 2, "process startup and exit failures should notify the user")
+assert(process_notifications[1][1]:find("spawn failed"), "startup error should include process failure")
+assert(process_notifications[2][1]:find("exit code 1"), "unexpected exit should include exit status")
 assert(vim.tbl_contains(config.filetypes, "groovy"), "Groovy filetype is not enabled")
 
 assert(vim.filetype.match({ filename = "Jenkinsfile" }) == "groovy")
