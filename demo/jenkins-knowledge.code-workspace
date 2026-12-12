@@ -3,7 +3,7 @@
     { "path": ".." }
   ],
   "settings": {
-    "jenkinsKnowledge.serverPath": "demo/bin/jenkins-lsp",
+    "jenkinsKnowledge.serverPath": "demo/bin/jenkins-knowledge",
     "jenkinsKnowledge.packagePath": "/package/knowledge-package",
     "jenkinsKnowledge.profile": "jenkins-2356-demo",
     "files.associations": {
