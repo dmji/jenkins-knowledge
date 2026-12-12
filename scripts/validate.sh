@@ -41,6 +41,9 @@ fi
 changed_rust="$(git diff --name-only "$base_sha" "$actual_sha" -- '*.rs')"
 if [ -n "$changed_rust" ]; then
   printf '%s\n' "$changed_rust" | while IFS= read -r path; do
+    if [ ! -f "$path" ]; then
+      continue
+    fi
     if git cat-file -e "$base_sha:$path" 2>/dev/null; then
       base_file="$(mktemp "${TMPDIR:-/tmp}/rustfmt-base-XXXXXX.rs")"
       git show "$base_sha:$path" > "$base_file"
