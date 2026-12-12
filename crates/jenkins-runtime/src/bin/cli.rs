@@ -4,7 +4,7 @@ mod runtime_cli;
 
 use std::{
     env, fs,
-    io::{self, IsTerminal},
+    io::{self, IsTerminal, Read},
     path::{Path, PathBuf},
     process::{Command, ExitCode},
 };
@@ -90,6 +90,8 @@ fn run(mut args: Vec<String>) -> Result<u8, String> {
         "lsp" => dispatch_server("lsp", &args[1..]),
         "mcp" => dispatch_mcp(&args[1..]),
         "runtime" => dispatch_runtime(&args[1..]),
+        "format" => dispatch_format(&args[1..]),
+        "lint" => dispatch_lint(&args[1..]),
         "project" => dispatch_project(&args[1..]),
         "config" => dispatch_config(&args[1..]),
         "completion" => dispatch_completion(&args[1..]),
@@ -152,16 +154,18 @@ fn paint(value: &str, code: &str, enabled: bool) -> String {
 fn print_root_help(mode: ColorMode) {
     let color = color_enabled(mode, io::stdout().is_terminal());
     println!("{}", paint("Jenkins Knowledge", "1;36", color));
-    println!("Read-only Jenkins Pipeline knowledge for developers and tools.");
+    println!("Jenkins Pipeline knowledge and Groovy developer tools.");
     println!();
     println!(
-        "Usage: jenkins-knowledge [--color auto|always|never] <namespace> <command> [options]"
+        "Usage: jenkins-knowledge [--color auto|always|never] <command> [arguments] [options]"
     );
     println!();
     println!("{}", paint("Namespaces:", "1", color));
     println!("  lsp         Start the Language Server Protocol server");
     println!("  mcp         Start the Model Context Protocol server");
     println!("  runtime     Search and inspect a Knowledge Package");
+    println!("  format      Format a Groovy source file");
+    println!("  lint        Run static Groovy lint rules");
     println!("  project     Build and validate Knowledge Packages");
     println!("  config      Inspect package configuration discovery");
     println!("  completion  Generate shell completion scripts");
@@ -175,6 +179,8 @@ fn print_root_help(mode: ColorMode) {
     println!("Examples:");
     println!("  jenkins-knowledge runtime search deploy");
     println!("  jenkins-knowledge runtime get deployApp --package ./package");
+    println!("  jenkins-knowledge format Jenkinsfile");
+    println!("  jenkins-knowledge lint Jenkinsfile");
     println!("  jenkins-knowledge lsp start");
     println!("  jenkins-knowledge mcp start --package ./package");
     println!("  jenkins-knowledge completion generate bash");
@@ -291,6 +297,154 @@ fn runtime_command_help(command: &str) -> Result<(), String> {
     }
     println!("\nOptions:\n  -p, --package <PATH>  Knowledge Package directory or manifest.json [auto-detected]\n      --profile <NAME>  Require the package profile to match\n      --kind <KIND>     Filter by symbol kind\n      --source <ID>     Filter by source ID\n      --controller <ID> Filter by controller ID, name, or URL\n      --source-kind <KIND> Filter by source kind\n      --context <NAME>  Filter by Pipeline context\n      --plugin <ID>     Filter by plugin ID\n      --owner <NAME>    Filter by owner\n      --type <TYPE>     Filter by type\n      --confidence <LEVEL> Filter by confidence\n      --limit <N>       Maximum results (1..=100)\n      --offset <N>      Result offset (0..=10000)\n      --format json|text Output format [default: json]\n      --start-line <N> --end-line <N>  Select an inclusive source line range\n      --max-bytes <N>   Maximum source bytes (1..=1048576)\n      --byte-offset <N> Source byte offset\n  -h, --help            Print this help");
     Ok(())
+}
+
+fn dispatch_format(args: &[String]) -> Result<u8, String> {
+    if args.is_empty() || args == ["--help"] || args == ["-h"] {
+        println!("Usage: jenkins-knowledge format <FILE> [--write] [--indent N] [--tabs] [--crlf]\n\nFormat Groovy source and write the result to stdout. Use --write to replace the input file.");
+        return Ok(0);
+    }
+
+    let mut path = None;
+    let mut write = false;
+    let mut options = groovy_syntax::formatter::FormatOptions::default();
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--write" => write = true,
+            "--tabs" => options.use_tabs = true,
+            "--crlf" => options.crlf = true,
+            "--indent" => {
+                let value = args.get(index + 1).ok_or("missing value for --indent")?;
+                options.indent_width = value
+                    .parse::<usize>()
+                    .map_err(|_| format!("invalid indentation width '{value}'"))?;
+                if !(1..=16).contains(&options.indent_width) {
+                    return Err("--indent must be between 1 and 16".into());
+                }
+                index += 1;
+            }
+            option if option.starts_with('-') && option != "-" => {
+                return Err(format!("unknown format option '{option}'"));
+            }
+            value if path.is_none() => path = Some(value.to_owned()),
+            value => return Err(format!("unexpected format argument '{value}'")),
+        }
+        index += 1;
+    }
+
+    let path = path.ok_or("format requires a source file path")?;
+    if write && path == "-" {
+        return Err("--write cannot be used with stdin".into());
+    }
+    let source = read_source(&path)?;
+    let formatted = groovy_syntax::formatter::format_groovy(&source, &options)?;
+    if write {
+        fs::write(&path, formatted).map_err(|error| format!("cannot write '{path}': {error}"))?;
+    } else {
+        print!("{formatted}");
+    }
+    Ok(0)
+}
+
+fn dispatch_lint(args: &[String]) -> Result<u8, String> {
+    if args.is_empty() || args == ["--help"] || args == ["-h"] {
+        println!("Usage: jenkins-knowledge lint <FILE> [--format text|json]\n\nRun static Groovy lint rules. Exit status: 0 clean, 1 findings, 2 invocation or runtime error.");
+        return Ok(0);
+    }
+
+    let mut path = None;
+    let mut output_format = "text";
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--format" => {
+                output_format = args.get(index + 1).ok_or("missing value for --format")?;
+                if !matches!(output_format, "text" | "json") {
+                    return Err(format!(
+                        "unsupported lint format '{output_format}'; expected text or json"
+                    ));
+                }
+                index += 1;
+            }
+            option if option.starts_with('-') && option != "-" => {
+                return Err(format!("unknown lint option '{option}'"));
+            }
+            value if path.is_none() => path = Some(value.to_owned()),
+            value => return Err(format!("unexpected lint argument '{value}'")),
+        }
+        index += 1;
+    }
+
+    let path = path.ok_or("lint requires a source file path")?;
+    let source = read_source(&path)?;
+    let document =
+        groovy_syntax::GroovyDocument::new(source, groovy_syntax::PositionEncoding::Utf16)?;
+    let diagnostics = groovy_analysis::lint::lint(&document);
+
+    if output_format == "json" {
+        let items = diagnostics
+            .iter()
+            .map(|diagnostic| {
+                serde_json::json!({
+                    "ruleId": diagnostic.rule_id,
+                    "severity": match diagnostic.severity {
+                        groovy_analysis::lint::LintSeverity::Error => "error",
+                        groovy_analysis::lint::LintSeverity::Warning => "warning",
+                        groovy_analysis::lint::LintSeverity::Information => "information",
+                    },
+                    "message": diagnostic.message,
+                    "range": {
+                        "start": {
+                            "line": diagnostic.range.start.line,
+                            "character": diagnostic.range.start.character,
+                        },
+                        "end": {
+                            "line": diagnostic.range.end.line,
+                            "character": diagnostic.range.end.character,
+                        },
+                    },
+                })
+            })
+            .collect::<Vec<_>>();
+        let output = serde_json::to_string_pretty(&serde_json::json!({
+            "path": path,
+            "diagnostics": items,
+        }))
+        .map_err(|error| error.to_string())?;
+        println!("{output}");
+    } else {
+        for diagnostic in &diagnostics {
+            let severity = match diagnostic.severity {
+                groovy_analysis::lint::LintSeverity::Error => "error",
+                groovy_analysis::lint::LintSeverity::Warning => "warning",
+                groovy_analysis::lint::LintSeverity::Information => "info",
+            };
+            println!(
+                "{}:{}:{}: {} [{}] {}",
+                path,
+                diagnostic.range.start.line + 1,
+                diagnostic.range.start.character + 1,
+                severity,
+                diagnostic.rule_id,
+                diagnostic.message
+            );
+        }
+    }
+
+    Ok(if diagnostics.is_empty() { 0 } else { 1 })
+}
+
+fn read_source(path: &str) -> Result<String, String> {
+    if path == "-" {
+        let mut source = String::new();
+        io::stdin()
+            .read_to_string(&mut source)
+            .map_err(|error| format!("cannot read stdin: {error}"))?;
+        Ok(source)
+    } else {
+        fs::read_to_string(path).map_err(|error| format!("cannot read '{path}': {error}"))
+    }
 }
 
 fn dispatch_project(args: &[String]) -> Result<u8, String> {
@@ -483,7 +637,7 @@ fn bash_completion() -> &'static str {
   local cur prev
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[COMP_CWORD-1]}"
-  local root="lsp mcp runtime project config completion version --help --version --color"
+  local root="lsp mcp runtime format lint project config completion version --help --version --color"
   local runtime="search list get examples step steps globals declarative types library-symbols plugin-symbols controller plugins sources source-files symbol-source source coverage compatibility"
   if [[ "${COMP_WORDS[1]}" == "runtime" && ${COMP_CWORD} -ge 2 ]]; then
     COMPREPLY=( $(compgen -W "${runtime}" -- "${cur}") )
@@ -497,12 +651,12 @@ complete -F _jenkins_knowledge jenkins-knowledge
 
 fn zsh_completion() -> &'static str {
     r#"#compdef jenkins-knowledge
-_arguments '1:command:(lsp mcp runtime project config completion version)' '*:argument:'
+_arguments '1:command:(lsp mcp runtime format lint project config completion version)' '*:argument:'
 "#
 }
 
 fn fish_completion() -> &'static str {
-    r#"complete -c jenkins-knowledge -f -a 'lsp mcp runtime project config completion version'
+    r#"complete -c jenkins-knowledge -f -a 'lsp mcp runtime format lint project config completion version'
 complete -c jenkins-knowledge -n '__fish_seen_subcommand_from runtime' -a 'search list get examples step steps globals declarative types library-symbols plugin-symbols controller plugins sources source-files symbol-source source coverage compatibility'
 "#
 }
@@ -519,6 +673,9 @@ mod tests {
         assert!(!zsh_completion().contains("jk"));
         assert!(fish_completion().contains("complete -c jenkins-knowledge"));
         assert!(!fish_completion().contains("complete -c jk"));
+        assert!(bash_completion().contains("format lint"));
+        assert!(zsh_completion().contains("format lint"));
+        assert!(fish_completion().contains("format lint"));
     }
 
     #[test]
@@ -570,6 +727,31 @@ mod tests {
 
         let discovered = normalize_package_args(&["search".into()], "./discovered".into());
         assert_eq!(discovered, ["--package", "./discovered", "search"]);
+    }
+
+    #[test]
+    fn format_command_only_rewrites_with_explicit_write_flag() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Jenkinsfile");
+        fs::write(&path, "pipeline{agent any}").unwrap();
+        let path = path.to_string_lossy().into_owned();
+
+        assert_eq!(dispatch_format(std::slice::from_ref(&path)).unwrap(), 0);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "pipeline{agent any}");
+        assert_eq!(
+            dispatch_format(&[path.clone(), "--write".into()]).unwrap(),
+            0
+        );
+        assert_ne!(fs::read_to_string(&path).unwrap(), "pipeline{agent any}");
+    }
+
+    #[test]
+    fn lint_command_returns_one_when_findings_exist() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Unused.groovy");
+        fs::write(&path, "def unused = 1").unwrap();
+        let path = path.to_string_lossy().into_owned();
+        assert_eq!(dispatch_lint(&[path]).unwrap(), 1);
     }
 
     #[test]

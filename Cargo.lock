@@ -868,6 +868,8 @@ dependencies = [
 name = "jenkins-knowledge"
 version = "0.1.0"
 dependencies = [
+ "groovy-analysis",
+ "groovy-syntax",
  "jenkins-lsp",
  "jenkins-runtime",
  "serde_json",
