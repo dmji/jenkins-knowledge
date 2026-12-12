@@ -1,6 +1,12 @@
 -- Run with: nvim --headless -u NONE -l tests/neovim/config-smoke.lua
 package.path = "editors/neovim/lua/?.lua;" .. package.path
 
+local notifications = {}
+local original_notify = vim.notify
+vim.notify = function(message, level)
+  table.insert(notifications, { message = message, level = level })
+end
+
 local setup = require("jenkins_knowledge").setup
 setup({
   server_path = "/tmp/jenkins-knowledge",
@@ -11,7 +17,13 @@ setup({
 local config = vim.lsp.config.jenkins_knowledge
 assert(config, "LSP config was not registered")
 assert(config.cmd[1] == "/tmp/jenkins-knowledge", "server executable was not configured")
+assert(notifications[1].message:match("jenkins%-knowledge"), "missing executable should produce an actionable notification")
+assert(notifications[1].level == vim.log.levels.ERROR, "missing executable should be reported as an error")
 assert(config.cmd[2] == "lsp" and config.cmd[3] == "start", "unified LSP command arguments were not configured")
+config.on_exit(127, 0)
+assert(vim.wait(1000, function() return #notifications > 1 end), "process startup failure should produce an exit notification")
+assert(notifications[2].message:match("lsp start") and notifications[2].message:match("127"), "exit notification should include command and exit code")
+vim.notify = original_notify
 assert(config.init_options.packagePath == vim.fn.fnamemodify(
   "/tmp/jenkins-knowledge-package", ":p"
 ), "package path was not passed to initialize")
