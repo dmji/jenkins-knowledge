@@ -14,6 +14,7 @@ on:
       - "crates/catalog-validator/**"
       - "schemas/catalog.schema.json"
       - "crates/jenkins-lsp/**"
+      - "crates/jenkins-knowledge/**"
       - "crates/jenkins-contract-tests/**"
       - "Cargo.lock"
   workflow_dispatch:
