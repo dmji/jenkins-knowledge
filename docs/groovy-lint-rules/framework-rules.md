@@ -61,7 +61,11 @@ JDBC rules should not be enabled merely because a Groovy source imports java.sql
 | UseAssertTrueInsteadOfAssertEquals | Prefer assertTrue/assertFalse when assertEquals compares to boolean constants. | Optional; account for overloads and message arguments. |
 | UseAssertTrueInsteadOfNegation | Prefer assertTrue(condition) over assertFalse(!condition). | Optional; exact assertion API required. |
 
-## Upcoming CodeNarc 4.1.0 rules (not in the 4.0.0-era 406-rule baseline)\n\nThe upstream changelog currently marks 4.1.0 as TODO and lists these planned rules: OneTopLevelClass (one top-level type per file), SpockUnnecessaryUnroll (avoid redundant @Unroll when Spock 2 already unrolls), SpockUnnecessaryAssert (avoid explicit assert where Spock already provides an implicit condition), and SpockMissingReason (require a reason for disabled/pending/isolated Spock features). These are not part of the published 406-rule index snapshot; re-evaluate them when CodeNarc 4.1.0 is released.\n\n## Framework activation model
+## Upcoming CodeNarc 4.1.0 rules (not in the 4.0.0-era 406-rule baseline)
+
+The upstream changelog currently marks 4.1.0 as TODO and lists these planned rules: OneTopLevelClass (one top-level type per file), SpockUnnecessaryUnroll (avoid redundant @Unroll when Spock 2 already unrolls), SpockUnnecessaryAssert (avoid explicit assert where Spock already provides an implicit condition), and SpockMissingReason (require a reason for disabled/pending/isolated Spock features). These are not part of the published 406-rule index snapshot; re-evaluate them when CodeNarc 4.1.0 is released.
+
+## Framework activation model
 
 Framework-specific rule activation must be explicit and evidence-backed:
 
