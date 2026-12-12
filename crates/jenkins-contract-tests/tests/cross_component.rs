@@ -226,7 +226,9 @@ fn run_lsp(primary: &Path, alternate: &Path, expected: &Value) {
         .filter(|message| message["method"] == "textDocument/publishDiagnostics")
         .flat_map(|message| message["params"]["diagnostics"].as_array().into_iter().flatten())
         .collect::<Vec<_>>();
-    assert!(ordinary_diagnostics.iter().any(|diagnostic| diagnostic["code"] == "groovy/unused-local"));
+    assert!(ordinary_diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic["code"] == "groovy/unused-local"));
     assert!(!ordinary_diagnostics.iter().any(|diagnostic| {
         diagnostic["code"].as_str().is_some_and(|code| code.starts_with("jenkins."))
     }));
