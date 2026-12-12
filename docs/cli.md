@@ -119,10 +119,18 @@ The standalone Runtime CLI has been removed. Use `jenkins-knowledge runtime ...`
 
 The release contains only the canonical `jenkins-knowledge` executable. If you prefer the shorter `jk` command, create an alias in your own shell; it is not installed or managed by Jenkins Knowledge.
 
-**Linux (Bash, Zsh, or Fish):** add this to your shell startup file (for example, `~/.bashrc`, `~/.zshrc`, or `~/.config/fish/config.fish`):
+**Linux (Bash or Zsh):** add this to `~/.bashrc` or `~/.zshrc`:
 
 ```sh
 alias jk=jenkins-knowledge
+```
+
+**Fish:** add this to `~/.config/fish/config.fish`:
+
+```fish
+function jk
+    jenkins-knowledge $argv
+end
 ```
 
 **Windows (PowerShell):** add this function to your PowerShell profile (create it with `New-Item -ItemType File -Force $PROFILE` if needed):
