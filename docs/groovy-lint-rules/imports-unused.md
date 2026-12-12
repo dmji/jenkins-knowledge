@@ -36,6 +36,12 @@ CodeNarc documents these as file-based checks rather than ordinary AST-based rul
 | `UnusedPrivateMethodParameter` | Report unused parameters of private methods/constructors. | groovy / symbols | **Implement** when lexical binding is certain; nested closures and inner classes must be included in reference analysis. |
 | `UnusedVariable` | Report local variables that are assigned but never read. | groovy / symbols + scopes | **Implement** for lexical locals with correct shadowing and closure capture; assignment alone is not a read. |
 
+## Native implementation status
+
+- `groovy/unused-local` is already implemented using resolved lexical bindings and separate read/write access.
+- `groovy/unused-import` now covers explicit type imports and explicit static imports. Alias names are honored; static imports are considered used when a same-name static member reference occurs. Both ordinary and static wildcard imports are intentionally excluded because individual member use cannot be proven from the import declaration alone.
+- The semantic import model marks wildcard imports independently of `static`, so regular package wildcards are not mistaken for explicit single-type imports.
+
 ## Important differences from a text-based implementation
 
 CodeNarc documents limitations in its unused/import checks, including wildcard imports, name collisions across scopes, and references expressed through Groovy dynamic syntax. The native analyzer should use those limitations as test cases rather than inherit them.
@@ -72,7 +78,7 @@ These are mapping proposals. Existing IDs in the implementation take precedence 
 
 1. Confirm current local/parameter binding identity and read/write tracking.
 2. Add unused local detection with shadowing, closure capture, and UTF-16 diagnostic range fixtures.
-3. Add duplicate imports and unused imports with alias/static-import fixtures.
+3. Add duplicate imports and unused imports with alias/static-import fixtures. The initial unused-import implementation deliberately skips wildcard imports and treats same-name static references conservatively.
 4. Add unused parameters and private members only after method/property reference modeling is reliable.
 5. Add configurable convention rules (wildcard imports, implicit imports) separately from correctness-oriented rules.
 
