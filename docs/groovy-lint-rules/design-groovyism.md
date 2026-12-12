@@ -71,7 +71,7 @@ These rules encourage Groovy idioms or detect Groovy-specific semantic traps. Mo
 | ExplicitCallToMinusMethod | Prefer - over direct minus(). | Optional; resolve overloads. |
 | ExplicitCallToModMethod | Prefer % over direct mod(). | Optional; resolve overloads. |
 | ExplicitCallToMultiplyMethod | Prefer * over direct multiply(). | Optional; resolve overloads. |
-| ExplicitCallToOrMethod | Prefer | over direct or(). | Optional; direct calls can be meaningful in DSLs. |
+| ExplicitCallToOrMethod | Prefer the bitwise-or operator over direct or(). | Optional; direct calls can be meaningful in DSLs. |
 | ExplicitCallToPlusMethod | Prefer + over direct plus(). | Optional; resolve overloads. |
 | ExplicitCallToPowerMethod | Prefer ** over direct power(). | Optional; resolve overloads. |
 | ExplicitCallToPutAtMethod | Prefer indexed assignment over direct putAt(). | Optional; resolve overloads and map semantics. |
