@@ -147,7 +147,7 @@ Do not distribute Builder credentials or local snapshot-cache contents. Mount th
 
 ## 5. Configure local consumers
 
-Consumers need the package and their local executable, not access to Jenkins or remote Git. The platform tool bundle provides knowledge-builder, jenkins-knowledge, jenkins-mcp, jenkins-lsp, and groovy-stubs for Linux x86_64 and Windows x86_64. The VS Code VSIX is a separate platform-independent release asset. Download and verify the bundle as described in [prebuilt packages]({{ '/prebuilt-packages.html' | relative_url }}). The commands below use the extracted tools/bin directory. Use the [AI agent and IDE interface guide]({{ '/interfaces.html' | relative_url }}) for the Skill + CLI workflow, editor setup, optional MCP schemas, and OpenCode configuration.
+Consumers need the package and their local executable, not access to Jenkins or remote Git. The platform tool bundle provides knowledge-builder, jenkins-knowledge, jenkins-mcp, an internal LSP companion, and groovy-stubs for Linux x86_64 and Windows x86_64. The VS Code VSIX is a separate platform-independent release asset. Download and verify the bundle as described in [prebuilt packages]({{ '/prebuilt-packages.html' | relative_url }}). The commands below use the extracted tools/bin directory. Use the [AI agent and IDE interface guide]({{ '/interfaces.html' | relative_url }}) for the Skill + CLI workflow, editor setup, optional MCP schemas, and OpenCode configuration.
 
 ### Skill + unified CLI (default AI workflow)
 
