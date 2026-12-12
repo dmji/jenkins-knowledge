@@ -3075,6 +3075,141 @@ fn closure_in_gstring_diagnostics(document: &GroovyDocument) -> Vec<Value> {
     diagnostics
 }
 
+fn non_cps_call_diagnostics(document: &GroovyDocument, runtime: Option<&Runtime>) -> Vec<Value> {
+    if !document.diagnostics().is_empty() {
+        return Vec::new();
+    }
+
+    let nodes = document.nodes();
+    let source = document.source();
+    let mut local_methods = HashMap::<String, Vec<bool>>::new();
+
+    for (index, node) in nodes.iter().enumerate() {
+        if node.kind != "method_declaration" {
+            continue;
+        }
+        let Some(name_index) = node.children.iter().copied()
+            .find(|child| nodes[*child].field_name.as_deref() == Some("name"))
+        else {
+            continue;
+        };
+        let Some(name) = source.get(nodes[name_index].range.bytes.clone()) else {
+            continue;
+        };
+        local_methods.entry(name.to_owned())
+            .or_default()
+            .push(method_is_non_cps(index, &nodes, source));
+    }
+
+    let verified_steps = runtime.map(|runtime| {
+        let mut steps = HashMap::<&str, usize>::new();
+        for symbol in runtime.symbols() {
+            if symbol["kind"] != "step"
+                || symbol["confidence"].as_str() != Some("verified")
+                || !has_verified_symbol_evidence(symbol)
+            {
+                continue;
+            }
+            if let Some(name) = symbol["name"].as_str() {
+                *steps.entry(name).or_default() += 1;
+            }
+        }
+        steps
+    });
+
+    let mut diagnostics = Vec::new();
+    for (index, node) in nodes.iter().enumerate() {
+        if node.kind != "method_invocation" {
+            continue;
+        }
+        // Only implicit-receiver calls are provable in this first slice.
+        if node.children.iter().any(|child| nodes[*child].field_name.as_deref() == Some("object")) {
+            continue;
+        }
+        let Some(function_index) = node.children.iter().copied()
+            .find(|child| nodes[*child].field_name.as_deref() == Some("function"))
+        else {
+            continue;
+        };
+        let function = &nodes[function_index];
+        if function.kind != "identifier" {
+            continue;
+        }
+        let Some(name) = source.get(function.range.bytes.clone()) else {
+            continue;
+        };
+        let Some(enclosing_method) = enclosing_noncps_method(index, &nodes, source) else {
+            continue;
+        };
+
+        let local = local_methods.get(name);
+        let is_non_cps_call = match local {
+            Some(declarations) if declarations.len() == 1 => !declarations[0],
+            Some(_) => false,
+            None => verified_steps.as_ref()
+                .and_then(|steps| steps.get(name))
+                .is_some_and(|count| *count == 1),
+        };
+        if !is_non_cps_call {
+            continue;
+        }
+
+        diagnostics.push(json!({
+            "range": lsp_range(&function.range),
+            "severity": 2,
+            "code": "jenkins/cps-call-from-noncps",
+            "source": "Jenkins Knowledge",
+            "message": format!("Non-CPS method '{}' calls '{}' which may be CPS-transformed.", enclosing_method, name)
+        }));
+    }
+    diagnostics
+}
+
+fn enclosing_noncps_method(
+    node_index: usize,
+    nodes: &[SyntaxNode],
+    source: &str,
+) -> Option<String> {
+    let mut parent = nodes[node_index].parent;
+    while let Some(index) = parent {
+        let node = &nodes[index];
+        if node.kind == "closure" {
+            return None;
+        }
+        if node.kind == "method_declaration" {
+            if !method_is_non_cps(index, nodes, source) {
+                return None;
+            }
+            let name_index = node.children.iter().copied()
+                .find(|child| nodes[*child].field_name.as_deref() == Some("name"))?;
+            return source.get(nodes[name_index].range.bytes.clone()).map(str::to_owned);
+        }
+        parent = node.parent;
+    }
+    None
+}
+
+fn method_is_non_cps(method_index: usize, nodes: &[SyntaxNode], source: &str) -> bool {
+    let mut pending = vec![method_index];
+    while let Some(index) = pending.pop() {
+        let node = &nodes[index];
+        if node.kind.contains("annotation") {
+            if let Some(text) = source.get(node.range.bytes.clone()) {
+                let normalized = text.chars().filter(|character| !character.is_whitespace())
+                    .collect::<String>();
+                if normalized == "@NonCPS"
+                    || normalized == "@groovy.transform.NonCPS"
+                    || normalized.ends_with(".NonCPS")
+                {
+                    return true;
+                }
+            }
+        }
+        pending.extend(node.children.iter().copied());
+    }
+    false
+}
+
 fn diagnostics_for_document(runtime: Option<&Runtime>, uri: &str, text: &str) -> Vec<Value> {
     let mut diagnostics = Vec::new();
     let document = if is_groovy_document_uri(uri) && text.len() <= 2 * 1024 * 1024 {
@@ -3097,6 +3232,9 @@ fn diagnostics_for_document(runtime: Option<&Runtime>, uri: &str, text: &str) ->
     }
     if let Some(document) = &document {
         diagnostics.extend(closure_in_gstring_diagnostics(document));
+    }
+    if let (Some(document), Some(runtime)) = (&document, runtime) {
+        diagnostics.extend(non_cps_call_diagnostics(document, Some(runtime)));
     }
     let Some(runtime) = runtime else { return diagnostics; };
     let Some(tokens) = scan_identifiers(text) else { return diagnostics; };
@@ -5585,6 +5723,52 @@ mod tests {
         assert!(!ordinary
             .iter()
             .any(|item| item["code"] == "jenkins.cps.closure-in-gstring"));
+    }
+
+    #[test]
+    fn non_cps_methods_report_unqualified_calls_to_unique_local_cps_methods() {
+        let source = "class Script { @NonCPS def run() { helper() } def helper() {} }";
+        let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
+        let diagnostics = non_cps_call_diagnostics(&document, None);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0]["code"], "jenkins/cps-call-from-noncps");
+        let start = source.find("helper()").unwrap();
+        assert_eq!(diagnostics[0]["range"]["start"]["character"], start as u64);
+    }
+
+    #[test]
+    fn non_cps_calls_skip_annotated_ambiguous_and_dynamic_targets() {
+        let source = "class Script { @NonCPS def run() { safe(); overloaded(); steps.echo('x'); ordinary() } @NonCPS def safe() {} def overloaded(String value) {} def overloaded(Integer value) {} def ordinary() {} }";
+        let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
+        let diagnostics = non_cps_call_diagnostics(&document, None);
+        assert_eq!(diagnostics.len(), 1);
+        assert!(diagnostics[0]["message"].as_str().unwrap().contains("'ordinary'"));
+    }
+
+    #[test]
+    fn non_cps_calls_to_pipeline_steps_require_one_verified_package_symbol() {
+        let runtime = fixture_runtime("cps-step-profile");
+        let source = "class Script { @groovy.transform.NonCPS def run() { sh('make') } }";
+        let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
+        let diagnostics = non_cps_call_diagnostics(&document, Some(&runtime));
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0]["code"], "jenkins/cps-call-from-noncps");
+
+        let without_package = non_cps_call_diagnostics(&document, None);
+        assert!(without_package.is_empty());
+    }
+
+    #[test]
+    fn non_cps_call_diagnostics_ignore_parser_recovery_and_nested_closures() {
+        let malformed = GroovyDocument::new(
+            "class Script { @NonCPS def run() { helper( } }",
+            PositionEncoding::Utf16,
+        ).unwrap();
+        assert!(non_cps_call_diagnostics(&malformed, None).is_empty());
+
+        let source = "class Script { @NonCPS def run() { def callback = { helper() } } def helper() {} }";
+        let document = GroovyDocument::new(source, PositionEncoding::Utf16).unwrap();
+        assert!(non_cps_call_diagnostics(&document, None).is_empty());
     }
 
     #[test]
