@@ -9,7 +9,7 @@ This is an optional, disposable demonstration environment. It starts its own Jen
 - The exact plugin dependency closure from tests/jenkins-2.356/plugins.lock.json, including SHA-256 verification.
 - A local Jenkins jenkins-knowledge-demo Pipeline job.
 - A Builder container that collects from the local controller using the read-only reader account and pins the GSA Shared Library to commit 7dfe2ab4bf7123b6aea29b0ec92caa2277cea5de.
-- A read-only Runtime container, an MCP stdio service, and an LSP executable exposed to VS Code through demo/bin/jenkins-lsp.
+- A read-only Runtime container, an MCP stdio service, and the unified CLI exposed to VS Code through demo/bin/jenkins-knowledge.
 
 The Jenkins service is published only on 127.0.0.1. It has explicit CPU/memory limits. Jenkins home and the Knowledge Package use separate named volumes. The generated admin/reader passwords are stored in the local, mode-0600 demo/.env; API tokens stay inside the Jenkins home volume. The Builder uses only the Overall/Read, Item/Read, and View/Read reader token. The admin token is used only to trigger the disposable demo Pipeline.
 
@@ -61,7 +61,7 @@ Then open the demo workspace:
 
     code --extensionDevelopmentPath="$PWD/editors/vscode" "$PWD/demo/jenkins-knowledge.code-workspace"
 
-The workspace file selects /package/knowledge-package inside the Runtime container and starts demo/bin/jenkins-lsp, which forwards the VS Code language-server stdio stream into that container. Open demo/Jenkinsfile.demo and try example1() to see the pinned Shared Library completion, hover details, and definition link. The Jenkins job created at startup is a separate inline Pipeline smoke test.
+The workspace file selects /package/knowledge-package inside the Runtime container and starts demo/bin/jenkins-knowledge lsp start, which forwards the VS Code language-server stdio stream into that container. Open demo/Jenkinsfile.demo and try example1() to see the pinned Shared Library completion, hover details, and definition link. The Jenkins job created at startup is a separate inline Pipeline smoke test.
 
 For a standalone MCP client, configure its stdio command as:
 
