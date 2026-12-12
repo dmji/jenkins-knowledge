@@ -87,12 +87,12 @@ cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- completion gene
 cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- completion generate zsh | grep -q '#compdef'
 cargo --locked run -p jenkins-runtime --bin jenkins-knowledge -- completion generate fish | grep -q 'complete -c jk'
 cargo --locked build -p jenkins-runtime --bin jenkins-mcp
-cargo --locked build -p jenkins-lsp
+cargo --locked build -p jenkins-knowledge
 npm --prefix editors/vscode ci --ignore-scripts --no-audit --no-fund
 npm --prefix editors/vscode test
 
 
-cargo --locked build --release -p knowledge-builder -p catalog-validator -p jenkins-runtime -p jenkins-lsp --bins
+cargo --locked build --release -p knowledge-builder -p catalog-validator -p jenkins-runtime -p jenkins-knowledge --bin jenkins-knowledge
 docker build --file Dockerfile.builder --tag jenkins-knowledge-builder:local .
 docker build --file Dockerfile.runtime --tag jenkins-knowledge-runtime:local .
 BUILDER_IMAGE=jenkins-knowledge-builder:local RUNTIME_IMAGE=jenkins-knowledge-runtime:local bash .github/scripts/container-smoke.sh
