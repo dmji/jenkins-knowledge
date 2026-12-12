@@ -27,6 +27,3 @@ path = "src/bin/groovy-stubs.rs"
 name = "jenkins-knowledge"
 path = "src/bin/jenkins-knowledge.rs"
 
-[[bin]]
-name = "jk"
-path = "src/bin/jk.rs"
