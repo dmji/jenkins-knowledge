@@ -149,7 +149,7 @@ The server exposes search_api, get_api_details, list_api, get_usage_examples, an
 Build the Builder and Runtime release binaries once before packaging either image. Both images consume these same workspace artifacts; Docker does not compile Rust:
 
 ```sh
-cargo --locked build --release -p knowledge-builder -p jenkins-runtime
+cargo --locked build --release -p knowledge-builder -p jenkins-runtime -p jenkins-knowledge
 docker build -f Dockerfile.builder -t jenkins-knowledge-builder .
 docker build -f Dockerfile.runtime -t jenkins-knowledge-runtime .
 ```
