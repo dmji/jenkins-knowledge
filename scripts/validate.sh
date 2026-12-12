@@ -41,6 +41,9 @@ fi
 changed_rust="$(git diff --name-only "$base_sha" "$actual_sha" -- '*.rs')"
 if [ -n "$changed_rust" ]; then
   printf '%s\n' "$changed_rust" | while IFS= read -r path; do
+    if [ ! -f "$path" ]; then
+      continue
+    fi
     if git cat-file -e "$base_sha:$path" 2>/dev/null; then
       base_file="$(mktemp "${TMPDIR:-/tmp}/rustfmt-base-XXXXXX.rs")"
       git show "$base_sha:$path" > "$base_file"
@@ -76,16 +79,16 @@ diff -ru target/fixture-package target/fixture-package-repeat
 cargo --locked run -p catalog-validator -- target/fixture-package/catalog.json schemas/catalog.schema.json
 cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- runtime --package target/fixture-package search deploy
 cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- --help
-cargo --locked run -p jenkins-runtime --bin jk -- --version
+cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- --version
 JENKINS_KNOWLEDGE_PACKAGE=target/fixture-package cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- runtime search deploy
 JENKINS_KNOWLEDGE_PACKAGE=/missing cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- runtime search deploy --package target/fixture-package
 rm -rf target/cli-package
 cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- project build profiles/fixture.yml target/cli-package
 cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- project validate target/cli-package/catalog.json schemas/catalog.schema.json
-JENKINS_KNOWLEDGE_PACKAGE=target/fixture-package cargo --locked run -p jenkins-runtime --bin jk -- config show
+JENKINS_KNOWLEDGE_PACKAGE=target/fixture-package cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- config show
 cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- completion generate bash | grep -q 'complete -F'
 cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- completion generate zsh | grep -q '#compdef'
-cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- completion generate fish | grep -q 'complete -c jk'
+cargo --locked run -p jenkins-knowledge --bin jenkins-knowledge -- completion generate fish | grep -q 'complete -c jenkins-knowledge'
 cargo --locked build -p jenkins-runtime --bin jenkins-mcp
 cargo --locked build -p jenkins-knowledge
 npm --prefix editors/vscode ci --ignore-scripts --no-audit --no-fund
