@@ -61,3 +61,9 @@ The default scan limits are 2,000 files, 2 MiB per file, and 64 MiB total per sc
 ```
 
 The `include` entries are filename matches or path suffixes; `exclude` entries are relative paths or directory names. Common generated, build, dependency, and VCS directories remain excluded by default. Configuration changes are picked up through `workspace/didChangeConfiguration`. Clients can query `jenkinsKnowledge/indexStatus` for readiness, indexed document count, pending event count, and active workspace-root count.
+
+## Formatting and linting
+
+The server advertises `textDocument/formatting` and delegates to the shared Groovy formatter. It honors the client's indentation width and tabs/spaces preference, and returns a single full-document edit only when the result changes. Files outside Groovy/Jenkinsfile scope and documents with parser errors are left unchanged.
+
+Groovy syntax and static lint diagnostics are published together on open/change. Stable rule IDs include `groovy/syntax-error` and `groovy/unused-local`; unresolved dynamic references are not treated as certain errors. These generic Groovy rules also work in ordinary `.groovy` files, while Jenkins-specific diagnostics remain restricted to Jenkinsfiles and verified Shared Library sources.
